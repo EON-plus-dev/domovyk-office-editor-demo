@@ -212,13 +212,14 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
   .paper h1 { font-size: 32px; }
 }
 </style>
+<style>.format-notice{padding:10px 18px;background:#fff8e6;border-bottom:1px solid #e8d39b;color:#5a4520;font:13px/1.45 Arial,sans-serif}.format-notice a{color:#684ab2;text-decoration:underline}</style>
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand"><div class="brand-mark" data-icon="brand"></div><span>Домовик<span class="brand-accent">:офіс</span></span></div>
       <div class="top-actions">
-        <button id="open" class="button secondary" type="button" data-icon="folder" aria-label="Відкрити файл" title="Відкрити файл">Відкрити файл</button>
+        <button id="open" class="button secondary" type="button" data-icon="folder" aria-label="Відкрити DOCX або XLSX" title="Підтримуються DOCX і XLSX">Відкрити DOCX/XLSX</button>
         <button id="download" class="button primary" type="button" data-icon="download">Завантажити</button>
       </div>
       <input id="file" type="file" accept=".docx,.xlsx" hidden>
@@ -246,6 +247,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
         <span class="save-state" id="save-state"></span>
       </div>
       <div class="toolbar" id="toolbar" role="group" aria-label="Інструменти редагування"></div>
+      <div class="format-notice" role="note">Це автономний приклад для DOCX і XLSX. Перегляд складних документів Word спрощений: таблиці, відступи та сторінки можуть відрізнятися від Word/LibreOffice. Після редагування перевірте завантажений файл у Word/LibreOffice. Формати DOC і XLS тут не відкриваються. <a href="https://app.aicrm.findesk.ai/dashboard?cabinet=33&amp;tab=edo&amp;subtab=templates" target="_blank" rel="noopener noreferrer">Штатний ЕДО Findesk</a> потребує входу.</div>
       <div class="workspace" id="workspace"></div>
       <footer class="statusbar"><span id="stats"></span><span id="hint"></span></footer>
     </main>
