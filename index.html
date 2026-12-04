@@ -471,9 +471,13 @@ function excelSheetReferenceKey(name) {
   return name.toLowerCase().toUpperCase().normalize("NFC");
 }
 
+function excelUnquoteSheetName(name) {
+  return name.replace(/^'|'$/g,"").replaceAll("''","'");
+}
+
 function excelNamedRangeReference(ref) {
   const separator = ref.lastIndexOf("!");
-  const sheetName = separator < 0 ? "" : ref.slice(0,separator).replace(/^'|'$/g,"").replaceAll("''","'");
+  const sheetName = separator < 0 ? "" : excelUnquoteSheetName(ref.slice(0,separator));
   return {sheetName:excelSheetReferenceKey(sheetName), address:ref.slice(separator+1)};
 }
 
@@ -544,11 +548,23 @@ function excelFormulaUses(book, sheet, includeOwn) {
   const sheetName = excelSheetReferenceKey(sheet.name);
   const plain = sheetName + "!";
   const quoted = "'" + sheetName.replaceAll("'", "''") + "'!";
+  const sheetOrder = new Map(book.worksheets.map((item,index) => [excelSheetReferenceKey(item.name),index]));
+  const index = book.worksheets.indexOf(sheet);
+  const sheetSpan = /'((?:[^':]|'')+):((?:[^':]|'')+)'!|('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+):('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+)!/gu;
+  const refersToSheet = formula => {
+    if (formula.includes(plain) || formula.includes(quoted)) return true;
+    for (const [, quotedFirst, quotedLast, first, last] of formula.matchAll(sheetSpan)) {
+      const start = sheetOrder.get(excelUnquoteSheetName(quotedFirst ?? first));
+      const end = sheetOrder.get(excelUnquoteSheetName(quotedLast ?? last));
+      if (start != null && end != null && index >= Math.min(start,end) && index <= Math.max(start,end)) return true;
+    }
+    return false;
+  };
   return book.worksheets.some(other => (() => {
     let usesSheet = false;
     other.eachRow(row => row.eachCell(cell => {
       const formula = excelSheetReferenceKey(String(cell.formula || cell.value?.formula || ""));
-      usesSheet ||= !!formula && ((includeOwn && other === sheet) || formula.includes(plain) || formula.includes(quoted));
+      usesSheet ||= !!formula && ((includeOwn && other === sheet) || refersToSheet(formula));
     }));
     return usesSheet;
   })());
