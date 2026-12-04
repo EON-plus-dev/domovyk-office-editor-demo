@@ -546,16 +546,22 @@ function excelSheetName(name) {
 
 function excelFormulaUses(book, sheet, includeOwn) {
   const sheetName = excelSheetReferenceKey(sheet.name);
-  const plain = sheetName + "!";
-  const quoted = "'" + sheetName.replaceAll("'", "''") + "'!";
   const sheetOrder = new Map(book.worksheets.map((item,index) => [excelSheetReferenceKey(item.name),index]));
   const index = book.worksheets.indexOf(sheet);
-  const sheetSpan = /'((?:[^':]|'')+):((?:[^':]|'')+)'!|('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+):('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+)!/gu;
+  const qualifier = /('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+)(?::('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+))?!/gu;
   const refersToSheet = formula => {
-    if (formula.includes(plain) || formula.includes(quoted)) return true;
-    for (const [, quotedFirst, quotedLast, first, last] of formula.matchAll(sheetSpan)) {
-      const start = sheetOrder.get(excelUnquoteSheetName(quotedFirst ?? first));
-      const end = sheetOrder.get(excelUnquoteSheetName(quotedLast ?? last));
+    // Text in a formula is only a sheet qualifier when used as a reference.
+    const source = formula.replace(/\bINDIRECT\s*\(\s*("(?:[^"]|"")*")|'(?:[^']|'')*'|"(?:[^"]|"")*"/gu,(token,indirect) => {
+      if (token.startsWith("'")) return token;
+      if (indirect) return `(${indirect.slice(1,-1).replaceAll('""','"')})`;
+      return '""';
+    });
+    for (const [, rawFirst, rawLast] of source.matchAll(qualifier)) {
+      const [first,quotedLast] = excelUnquoteSheetName(rawFirst).split(":");
+      const last = rawLast ? excelUnquoteSheetName(rawLast) : quotedLast;
+      if (!last && first === sheetName) return true;
+      const start = sheetOrder.get(first);
+      const end = sheetOrder.get(last);
       if (start != null && end != null && index >= Math.min(start,end) && index <= Math.max(start,end)) return true;
     }
     return false;
