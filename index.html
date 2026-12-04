@@ -544,47 +544,66 @@ function excelSheetName(name) {
   return clean;
 }
 
+function excelBracketEnd(formula, start) {
+  let depth = 1;
+  for (let index = start+1; index < formula.length; index++) {
+    const token = formula[index];
+    if (token === "'" && /[\[\]#@']/.test(formula[index+1] ?? "")) index++;
+    else if (token === "[") depth++;
+    else if (token === "]") {
+      depth--;
+      if (depth === 0) return index+1;
+    }
+  }
+  return null;
+}
+
 function excelReferenceSource(value) {
   const formula = excelSheetReferenceKey(value);
-  // Keep literal addresses and guard computed addresses we cannot resolve.
+  const tokens = /\b(INDIRECT|HYPERLINK)\s*\(\s*(?:("(?:[^"]|"")*")\s*(?=[,;)]))?|'(?:[^']|'')*'|"(?:[^"]|"")*"|\[/gu;
+  const source = [];
+  let end = 0;
   let computedAddress = false;
-  const source = formula.replace(/\b(INDIRECT|HYPERLINK)\s*\(\s*(?:("(?:[^"]|"")*")\s*(?=[,;)]))?|'(?:[^']|'')*'|"(?:[^"]|"")*"/gu,(token,operation,literal) => {
-    if (token.startsWith("'")) return token;
-    if (literal) {
+  for (let match = tokens.exec(formula); match; match = tokens.exec(formula)) {
+    const [token,operation,literal] = match;
+    source.push(formula.slice(end,match.index));
+    if (token === "[") {
+      // Skip column selectors and external book names as complete tokens.
+      const afterSelector = excelBracketEnd(formula,match.index);
+      if (afterSelector == null) return {source:"",computedAddress:true};
+      tokens.lastIndex = afterSelector;
+      source.push("[]");
+    } else if (token.startsWith("'")) {
+      source.push(token);
+    } else if (literal) {
       const address = literal.slice(1,-1).replaceAll('""','"');
-      if (operation === "INDIRECT" || address.startsWith("#")) return `(${address})`;
+      if (operation === "INDIRECT" || address.startsWith("#")) {
+        const reference = excelReferenceSource(address);
+        computedAddress ||= reference.computedAddress;
+        source.push(`(${reference.source})`);
+      }
+    } else {
+      if (operation) computedAddress = true;
+      source.push('""');
     }
-    if (operation && !literal) computedAddress = true;
-    return '""';
-  });
-  return {source,computedAddress};
+    end = tokens.lastIndex;
+  }
+  source.push(formula.slice(end));
+  return {source:source.join(""),computedAddress};
 }
 
 function excelReferencesTable(source, names, includeLocal = false) {
   if (!names.size) return false;
-  // Names inside brackets are column selectors. Names followed by ! or ( are sheet or function names.
-  const tokens = /[\p{L}\p{M}\p{N}_.\\]+|[\[\]']/gu;
-  const quotedSheet = /'(?:[^']|'')*'/uy;
+  const tokens = /'(?:[^']|'')*'|([\p{L}\p{M}\p{N}_.\\]+)|\[\]/gu;
   const otherQualifier = /\s*\(|!|:(?:'(?:[^']|'')*'|[\p{L}\p{M}\p{N}_.]+)!/uy;
-  let depth = 0;
   let identifierEnd = -1;
   for (let match = tokens.exec(source); match; match = tokens.exec(source)) {
-    const [token] = match;
-    if (token === "'") {
-      if (depth && /[\[\]#@']/.test(source[tokens.lastIndex] ?? "")) tokens.lastIndex++;
-      if (!depth) {
-        quotedSheet.lastIndex = match.index;
-        if (quotedSheet.test(source)) tokens.lastIndex = quotedSheet.lastIndex;
-      }
-    } else if (token === "[") {
-      if (!depth && includeLocal && identifierEnd !== match.index) return true;
-      depth++;
-    } else if (token === "]") {
-      if (depth) depth--;
-    } else if (!depth) {
+    const [token,name] = match;
+    if (token === "[]" && includeLocal && identifierEnd !== match.index) return true;
+    if (name) {
       identifierEnd = tokens.lastIndex;
       otherQualifier.lastIndex = identifierEnd;
-      if (names.has(token) && !otherQualifier.test(source)) return true;
+      if (names.has(name) && !otherQualifier.test(source)) return true;
     }
   }
   return false;
