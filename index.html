@@ -513,9 +513,9 @@ const excelCommands = [
       }
     },
     "Властивості аркуша": {
-      example: {tabColor:{argb:"FF1D7D62"}, defaultRowHeight:15, defaultColWidth:12, dyDescent:55, outlineLevelRow:1, outlineLevelCol:1},
+      example: {tabColor:{argb:"FF1D7D62"}, defaultRowHeight:15, defaultColWidth:12, dyDescent:55, outlineLevelRow:1, outlineLevelCol:1, outlineProperties:{summaryBelow:true,summaryRight:true}},
       read: ({sheet}) => ({...sheet.properties}),
-      apply: ({sheet}, data) => excelSettings(sheet.properties, data, ["tabColor","defaultRowHeight","defaultColWidth","dyDescent","outlineLevelRow","outlineLevelCol"])
+      apply: ({sheet}, data) => excelSettings(sheet.properties, data, ["tabColor","defaultRowHeight","defaultColWidth","dyDescent","outlineLevelRow","outlineLevelCol","outlineProperties"])
     },
     "Вигляд аркуша й закріплення": {
       example: {views:[{state:"frozen",xSplit:1,ySplit:1,topLeftCell:"B2",activeCell:"B2",showGridLines:true,showRowColHeaders:true,zoomScale:100,rightToLeft:false}]},
@@ -686,8 +686,11 @@ const excelCommands = [
       example: {range:"@", note:{texts:[{font:{bold:true},text:"Примітка"}],margins:{insetmode:"custom",inset:[0.13,0.13,0.25,0.25]},protection:{locked:true,lockText:true},editAs:"absolute"}},
       read: ({sheet,address}) => ({range:address,note:sheet.getCell(address).note ?? null}),
       apply: ({sheet}, {range,note}) => excelCells(sheet,range,cell => {
-        if (note == null) delete cell._comment;
-        else cell.note = note;
+        if (note == null) {
+          // The imported note is also stored on the value model in ExcelJS 4.4.
+          delete cell._comment;
+          delete cell.model.comment;
+        } else cell.note = note;
       })
     },
     "Структурована таблиця": {
@@ -822,7 +825,7 @@ async function excelCheckRoundTrip(original, regenerated) {
       ? [...(await tr(output,path)).getElementsByTagNameNS("*","extLst")].map(excelXmlSignature) : []);
     const unsafe = Array.from(xml.getElementsByTagName("*")).find(element => {
       if (["extLst","pivotCaches","externalReferences","oleObjects","controls","legacyDrawingHF",
-           "webPublishItems","customWorkbookViews","customSheetViews","phoneticPr","sheetCalcPr",
+           "webPublishItems","workbookProtection","customWorkbookViews","customSheetViews","phoneticPr","sheetCalcPr",
            "smartTags","ignoredErrors","scenarios","dataConsolidate","sortState","bookViewsExtensions"].includes(element.localName)) {
         return element.localName !== "extLst" || !equivalent.has(excelXmlSignature(element));
       }
@@ -840,7 +843,7 @@ const excelQuickFields = {
   "Властивості книги":[["title","Назва книги"],["creator","Автор"],["subject","Тема"],["date1904","Система дат 1904","checkbox"],["fullCalcOnLoad","Перерахунок при відкритті","checkbox"]],
   "Додати аркуш":[["name","Назва аркуша"],["state","Видимість",{visible:"Видимий",hidden:"Прихований",veryHidden:"Дуже прихований"}]],
   "Керувати аркушем":[["name","Поточна назва"],["newName","Нова назва"],["position","Позиція","number"],["state","Видимість",{visible:"Видимий",hidden:"Прихований",veryHidden:"Дуже прихований"}],["remove","Видалити аркуш","checkbox"]],
-  "Властивості аркуша":[["defaultRowHeight","Висота рядка","number"],["defaultColWidth","Ширина стовпця","number"]],
+  "Властивості аркуша":[["defaultRowHeight","Висота рядка","number"],["defaultColWidth","Ширина стовпця","number"],["outlineProperties.summaryBelow","Підсумки під групою","checkbox"],["outlineProperties.summaryRight","Підсумки праворуч","checkbox"]],
   "Вигляд аркуша й закріплення":[["views.0.state","Режим",{normal:"Звичайний",frozen:"Закріпити",split:"Розділити"}],["views.0.xSplit","Стовпці або позиція поділу","number"],["views.0.ySplit","Рядки або позиція поділу","number"],["views.0.showGridLines","Лінії сітки","checkbox"]],
   "Автофільтр":[["range","Діапазон. Порожнє поле прибирає фільтр."]],
   "Посилання":[["range","Клітинка або діапазон"],["text","Текст"],["hyperlink","Адреса"],["tooltip","Підказка"]],
@@ -1112,6 +1115,17 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 let row=a.row,col=a.col,rowInsert=kind==="row-above"||kind==="row-below",rowDelete=kind==="row-delete",colInsert=kind==="col-left"||kind==="col-right",colDelete=kind==="col-delete",cellDown=kind==="cell-down"||kind==="cell-up",cellRight=kind==="cell-right"||kind==="cell-left";
 if(kind==="row-below")row++;
 if(kind==="col-right")col++;
+const affectsTable = c.getTables().some(table => {
+  const {first,last} = excelRange(table.model.tableRef,Infinity);
+  if (rowInsert || rowDelete) return row <= last.row;
+  if (colInsert || colDelete) return col <= last.col;
+  if (cellDown) return col >= first.col && col <= last.col && row <= last.row;
+  return cellRight && row >= first.row && row <= last.row && col <= last.col;
+});
+if (affectsTable) {
+  throw Error("Дія змістить структуровану таблицю. Змініть її рядки чи стовпці через «Редагувати структуровану таблицю».");
+}
+
 if(rowInsert&&c.rowCount>=1048576||colInsert&&c.columnCount>=16384||cellDown&&kind==="cell-down"&&c.rowCount>=1048576||cellRight&&kind==="cell-right"&&c.getRow(row).cellCount>=16384)throw Error("Досягнуто межі аркуша Excel.");
 let ranges=Co(c).merges,moved=[],masters=[];
 if(rowInsert||rowDelete||colInsert||colDelete){
