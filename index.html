@@ -466,6 +466,12 @@ function excelAffectedRange(address, move) {
   return move.row >= first.row && move.row <= last.row && move.col <= last.col;
 }
 
+function excelNamedRangeReference(ref) {
+  const separator = ref.lastIndexOf("!");
+  const sheetName = separator < 0 ? "" : ref.slice(0,separator).replace(/^'|'$/g,"").replaceAll("''","'");
+  return {sheetName:sheetName.toLowerCase(), address:ref.slice(separator+1)};
+}
+
 function excelCheckShift(book, sheet, move) {
   const affected = ref => excelAffectedRange(ref,move);
   if (sheet.getTables().some(table => affected(table.model.tableRef))) {
@@ -479,13 +485,13 @@ function excelCheckShift(book, sheet, move) {
     }
   }
   if (sheet.autoFilter) ranges.push(typeof sheet.autoFilter === "string" ? sheet.autoFilter : null);
+  const sheetName = sheet.name.toLowerCase();
   for (const entry of book.definedNames.model) {
     for (const ref of entry.ranges) {
-      const separator = ref.lastIndexOf("!");
-      const name = ref.slice(0,separator).replace(/^'|'$/g,"").replaceAll("''","'");
-      if (name === sheet.name) ranges.push(ref.slice(separator+1));
+      const {sheetName:owner,address} = excelNamedRangeReference(ref);
+      if (owner === sheetName) ranges.push(address);
     }
-   }
+  }
   const referencesCells = value => typeof value === "string" &&
     !/^(?:[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|true|false|"(?:[^"]|"")*")$/i.test(value.trim());
   const linkedRules = book.worksheets.some(other =>
@@ -579,7 +585,8 @@ const excelCommands = [
         if (!target) throw Error("Аркуша з такою назвою немає.");
         if (data.remove || (data.newName && data.newName !== target.name)) {
           if (excelFormulaUses(book, target, false)) throw Error("Інші аркуші посилаються на цей аркуш у формулах.");
-          if (book.definedNames.model.some(item => item.ranges.some(ref => ref.startsWith(target.name + "!") || ref.startsWith("'" + target.name.replaceAll("'", "''") + "'!")))) {
+          const sheetName = target.name.toLowerCase();
+          if (book.definedNames.model.some(item => item.ranges.some(ref => excelNamedRangeReference(ref).sheetName === sheetName))) {
             throw Error("Спершу оновіть іменовані діапазони, що посилаються на цей аркуш.");
           }
         }
