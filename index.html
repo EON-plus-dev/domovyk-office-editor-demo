@@ -417,23 +417,42 @@ function excelCells(sheet, range, action) {
   }
 }
 
-function excelCheckArrayRange(sheet, target, replaceWhole = false) {
+function excelRangesOverlap(left, right) {
+  return left.first.row <= right.last.row && right.first.row <= left.last.row &&
+    left.first.col <= right.last.col && right.first.col <= left.last.col;
+}
+
+function excelCheckFormulaRange(sheet, target, replaceWhole = false) {
   for (const row of sheet.model.rows) {
     for (const cell of row.cells) {
-      if (cell.shareType !== "array") continue;
-      const {first,last,ref} = excelRange(cell.ref ?? cell.address,Infinity);
-      if (first.row <= target.last.row && target.first.row <= last.row &&
-          first.col <= target.last.col && target.first.col <= last.col &&
-          !(replaceWhole && ref === target.ref)) {
-        throw Error("Діапазон перетинає формулу масиву. Змініть формулу для всього масиву.");
+      if (!["array","shared"].includes(cell.shareType)) continue;
+      const bounds = excelRange(cell.ref ?? cell.address,Infinity);
+      if (excelRangesOverlap(bounds,target) && !(replaceWhole && bounds.ref === target.ref)) {
+        const formula = cell.shareType === "array" ? "формулу масиву" : "спільну формулу";
+        throw Error(`Діапазон перетинає ${formula}. Змініть формулу для всього діапазону.`);
       }
     }
   }
 }
 
 function excelValueCells(sheet, range, action) {
-  excelCheckArrayRange(sheet,excelRange(range));
+  excelCheckFormulaRange(sheet,excelRange(range));
   excelCells(sheet,range,action);
+}
+
+function excelCheckTableRange(sheet, target, table) {
+  if (sheet.getTables().some(other => other !== table &&
+      excelRangesOverlap(excelRange(other.model.tableRef,Infinity),target))) {
+    throw Error("Діапазон перетинає структуровану таблицю.");
+  }
+}
+
+function excelCheckTableWrite(sheet, target, table) {
+  excelCheckFormulaRange(sheet,target);
+  excelCheckTableRange(sheet,target,table);
+  if (sheet.model.merges.some(ref => excelRangesOverlap(excelRange(ref,Infinity),target))) {
+    throw Error("Діапазон таблиці перетинає об’єднану клітинку.");
+  }
 }
 
 function excelAffectedRange(address, move) {
@@ -611,7 +630,7 @@ const excelCommands = [
         const height = data.rows.length;
         const width = data.rows.reduce((longest,row) => Math.max(longest,row.length),0);
         if (height && width) {
-          excelCheckArrayRange(sheet,{
+          excelCheckFormulaRange(sheet,{
             first,last:{row:first.row+height-1,col:first.col+width-1}
           });
         }
@@ -646,7 +665,8 @@ const excelCommands = [
         if (!["shared","array"].includes(type) || typeof formula !== "string" || !formula.trim().replace(/^=/,"")) throw Error("Укажіть формулу та тип shared або array.");
         const target = excelRange(range);
         const {ref,first,last} = target;
-        excelCheckArrayRange(sheet,target,true);
+        excelCheckFormulaRange(sheet,target,true);
+        if (type === "array") excelCheckTableRange(sheet,target);
         for (let row = first.row; row <= last.row; row++) {
           for (let col = first.col; col <= last.col; col++) {
             if (sheet.getCell(row,col).isMerged) throw Error("Діапазон формули перетинає об’єднану клітинку.");
@@ -670,12 +690,13 @@ const excelCommands = [
         const target = excelRange(range);
         const {ref,first,last} = target;
         if (merge) {
-          excelCheckArrayRange(sheet,target);
+          excelCheckFormulaRange(sheet,target);
+          excelCheckTableRange(sheet,target);
           for (let row = first.row; row <= last.row; row++) {
             for (let col = first.col; col <= last.col; col++) {
               if (row === first.row && col === first.col) continue;
               const cell = sheet.getCell(row,col);
-              if (cell.value != null) throw Error("У клітинках, що об’єднуються, є дані. Збережіть їх перед об’єднанням.");
+              if (cell.value != null || cell.note != null) throw Error("У клітинках, що об’єднуються, є дані або примітки. Збережіть їх перед об’єднанням.");
             }
           }
           sheet.mergeCells(ref);
@@ -787,16 +808,20 @@ const excelCommands = [
             sheet.workbook.worksheets.some(other => other.getTables().some(table => table.name.toLowerCase() === data.name.toLowerCase()))) {
           throw Error("Укажіть унікальну назву таблиці без пробілів і збігів з адресами клітинок.");
         }
-        const {first} = excelRange(data.ref,1);
+        const {first,firstAddress} = excelRange(data.ref,1);
+        if (!data.columns.length || data.rows.some(row => row.length !== data.columns.length)) {
+          throw Error("Кількість клітинок у кожному рядку має відповідати кількості стовпців таблиці.");
+        }
         const lastRow = first.row + data.rows.length + Number(data.headerRow !== false) + Number(!!data.totalsRow) - 1;
         const lastCol = first.col + data.columns.length - 1;
         excelIndex(lastRow,1048576);
         excelIndex(lastCol,16384);
-        const last = `${xr(lastCol)}${lastRow}`;
-        excelCells(sheet,`${data.ref}:${last}`,cell => {
-          if (cell.value != null && !data.overwrite) throw Error("Діапазон зайнятий. Для свідомої заміни додайте overwrite: true.");
+        const target = excelRange(firstAddress + ":" + xr(lastCol) + lastRow);
+        excelCheckTableWrite(sheet,target);
+        excelCells(sheet,target.ref,cell => {
+          if ((cell.value != null || cell.note != null) && !data.overwrite) throw Error("Діапазон зайнятий. Для свідомої заміни додайте overwrite: true.");
         });
-        sheet.addTable({...data, rows:data.rows.map(row => row.map(excelValue))});
+        sheet.addTable({...data,ref:firstAddress,rows:data.rows.map(row => row.map(excelValue))});
       }
     },
     "Редагувати структуровану таблицю": {
@@ -820,17 +845,22 @@ const excelCommands = [
           const target = table.getColumn(col.index);
           excelSettings(target,col.properties,["name","filterButton","totalsRowLabel","totalsRowFunction","totalsRowResult","totalsRowFormula","style"]);
         }
-        const {first} = excelRange(table.ref,1);
+        if (!table.model.columns.length || table.model.rows.some(row => row.length !== table.model.columns.length)) {
+          throw Error("Кількість клітинок у кожному рядку має відповідати кількості стовпців таблиці.");
+        }
+        const {first,firstAddress} = excelRange(table.ref,1);
         const old = excelRange(table.model.tableRef);
         const lastRow = excelIndex(first.row + table.model.rows.length + Number(!!table.headerRow) + Number(!!table.totalsRow) - 1,1048576);
         const lastCol = excelIndex(first.col + table.model.columns.length - 1,16384);
-        const destination = excelRange(table.ref + ":" + xr(lastCol) + lastRow);
+        const destination = excelRange(firstAddress + ":" + xr(lastCol) + lastRow);
+        excelCheckTableWrite(sheet,old,table);
+        excelCheckTableWrite(sheet,destination,table);
         for (let row = destination.first.row; row <= destination.last.row; row++) {
           for (let col = destination.first.col; col <= destination.last.col; col++) {
             if (row >= old.first.row && row <= old.last.row && col >= old.first.col && col <= old.last.col) continue;
             const cell = sheet.getCell(row,col);
-            if (cell.isMerged || (cell.value != null && !data.overwrite)) {
-              throw Error("Нова область таблиці перетинає зайняті або об’єднані клітинки.");
+            if ((cell.value != null || cell.note != null) && !data.overwrite) {
+              throw Error("Нова область таблиці перетинає зайняті клітинки.");
             }
           }
         }
@@ -1112,16 +1142,43 @@ function excelCsvDecimal(value) {
   return digits ? prefix+digits+"e"+magnitude : prefix+"0";
 }
 
-async function excelCsvImport(buffer) {
-  const input = new TextDecoder().decode(buffer);
+function excelCsvDelimiter(input) {
+  const delimiters = [",",";","\t"];
+  const records = [];
+  let counts = [0,0,0];
   let quoted = false;
-  const counts = new Map([[",",0],[";",0],["\t",0]]);
   for (const char of input) {
     if (char === '"') quoted = !quoted;
-    else if (!quoted && /[\r\n]/.test(char)) break;
-    else if (!quoted && counts.has(char)) counts.set(char,counts.get(char)+1);
+    if (quoted) continue;
+    if (char === "\r" || char === "\n") {
+      if (counts.some(Boolean)) records.push(counts);
+      if (records.length === 32) break;
+      counts = [0,0,0];
+    } else {
+      const index = delimiters.indexOf(char);
+      if (index >= 0) counts[index]++;
+    }
   }
-  const [delimiter] = [...counts].sort((a,b) => b[1]-a[1])[0];
+  if (records.length < 32 && counts.some(Boolean)) records.push(counts);
+  const candidates = delimiters.map((delimiter,index) => {
+    const widths = records.map(record => record[index]);
+    const totals = new Map();
+    for (const width of widths) if (width) totals.set(width,(totals.get(width) ?? 0)+1);
+    const first = widths.findIndex(Boolean);
+    return {
+      delimiter,
+      consistent:Math.max(0,...totals.values()),
+      matches:widths.filter(Boolean).length,
+      first:first < 0 ? records.length : first
+    };
+  });
+  candidates.sort((a,b) => b.consistent-a.consistent || b.matches-a.matches || a.first-b.first);
+  return candidates[0].delimiter;
+}
+
+async function excelCsvImport(buffer) {
+  const input = new TextDecoder().decode(buffer);
+  const delimiter = excelCsvDelimiter(input);
   const workbook = new Mo.default.Workbook();
   await workbook.csv.read({
     pipe(parser) { parser.end(input); }
@@ -1142,22 +1199,28 @@ async function excelCsvImport(buffer) {
   return {book:workbook};
 }
 
-async function excelCsvExport(workbook,sheet,delimiter,title) {
-  const bytes = await workbook.csv.writeBuffer({
-    sheetId:sheet.id,
-    formatterOptions:{delimiter,writeBOM:true,quoteColumns:true},
-    map(value) {
-      if (value === null || value === undefined) return "";
-      if (value instanceof Date) return value.toISOString();
-      if (typeof value !== "object") return value;
-      if ("formula" in value || "sharedFormula" in value) {
-        const {result} = value;
-        if (result instanceof Date) return result.toISOString();
-        return result?.error ?? result ?? "";
+async function excelCsvExport(sheet,delimiter,title) {
+  const workbook = new Mo.default.Workbook();
+  const output = workbook.addWorksheet("CSV");
+  sheet.eachRow((row,number) => {
+    const values = [];
+    row.eachCell((cell,col) => {
+      let value = cell.value;
+      if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
+        // ExcelJS's row.values drops falsy cached formula results.
+        value = cell.result;
       }
-      if ("richText" in value) return value.richText.map(part => part.text).join("");
-      return value.text ?? value.error ?? "";
-    }
+      if (value instanceof Date) value = value.toISOString();
+      else if (typeof value === "boolean") value = value ? "TRUE" : "FALSE";
+      else if (value?.richText) value = value.richText.map(part => part.text).join("");
+      else if (value && typeof value === "object") value = value.text ?? value.error ?? "";
+      values[col] = value ?? "";
+    });
+    output.getRow(number).values = values;
+  });
+  const bytes = await workbook.csv.writeBuffer({
+    sheetId:output.id,
+    formatterOptions:{delimiter,writeBOM:true,quoteColumns:true}
   });
   const url = URL.createObjectURL(new Blob([bytes],{type:"text/csv;charset=utf-8"}));
   const link = document.createElement("a");
@@ -1336,7 +1399,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
     excelCommandDialog(
       () => ({book:l,sheet:c,address:P().address}),
       applyExcelCommand,
-      delimiter => excelCsvExport(l,c,delimiter,t.name)
+      delimiter => excelCsvExport(c,delimiter,t.name)
     );
   }
 
