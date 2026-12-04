@@ -1274,7 +1274,12 @@ async function excelLoadWorkbook(book,buffer) {
       table.model.rows = [];
       for (let row = first.row + Number(!!table.headerRow); row <= last.row - Number(!!table.totalsRow); row++) {
         const values = [];
-        for (let col = first.col; col <= last.col; col++) values.push(sheet.getCell(row,col).value);
+        for (let col = first.col; col <= last.col; col++) {
+          const cell = sheet.getCell(row,col);
+          const value = cell.value;
+          // The ExcelJS FormulaValue getter omits cached 0 and false.
+          values.push(cell.type === Mo.default.ValueType.Formula ? {...value,result:cell.result} : value);
+        }
         table.model.rows.push(values);
       }
     }
