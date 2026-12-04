@@ -947,10 +947,16 @@ async function excelCheckRoundTrip(original, regenerated) {
       }
       if (element.localName === "definedName") {
         const comparable = element.cloneNode(true);
+        for (const attribute of ["function","hidden","vbProcedure"]) {
+          if (["0","false"].includes(comparable.getAttribute(attribute))) comparable.removeAttribute(attribute);
+        }
         const text = comparable.textContent;
-        const simpleRange = /^(?:'[a-zA-Z0-9]+'|[a-zA-Z0-9]+)!\$[A-Z]+\$[1-9]\d*(?::\$[A-Z]+\$[1-9]\d*)?$/;
-        if (text.split(",").every(reference => simpleRange.test(reference))) {
-          comparable.textContent = text.replace(/'([a-zA-Z0-9]+)'!/g,"$1!");
+        // A writer may quote the same sheet name. Normalize only complete
+        // absolute references, including the full rows or columns of print titles.
+        const absoluteReference = /^('?)([\p{L}\p{M}\p{N}_.]+)\1!(\$[A-Z]+\$[1-9]\d*(?::\$[A-Z]+\$[1-9]\d*)?|\$[A-Z]+:\$[A-Z]+|\$[1-9]\d*:\$[1-9]\d*)$/u;
+        const references = text.split(",").map(reference => reference.match(absoluteReference));
+        if (references.every(Boolean)) {
+          comparable.textContent = references.map(([, , sheetName, address]) => `${sheetName}!${address}`).join(",");
         }
         return excelXmlSignature(comparable);
       }
