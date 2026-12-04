@@ -417,12 +417,31 @@ function excelCells(sheet, range, action) {
   }
 }
 
+function excelCheckArrayRange(sheet, target, replaceWhole = false) {
+  for (const row of sheet.model.rows) {
+    for (const cell of row.cells) {
+      if (cell.shareType !== "array") continue;
+      const {first,last,ref} = excelRange(cell.ref ?? cell.address,Infinity);
+      if (first.row <= target.last.row && target.first.row <= last.row &&
+          first.col <= target.last.col && target.first.col <= last.col &&
+          !(replaceWhole && ref === target.ref)) {
+        throw Error("Діапазон перетинає формулу масиву. Змініть формулу для всього масиву.");
+      }
+    }
+  }
+}
+
+function excelValueCells(sheet, range, action) {
+  excelCheckArrayRange(sheet,excelRange(range));
+  excelCells(sheet,range,action);
+}
+
 function excelAffectedRange(address, move) {
   let bounds;
   try { bounds = excelRange(address,Infinity); }
   catch { return true; }
   const {first,last} = bounds;
-  if (move.axis === "row") return move.row <= last.row;
+  if (move.axis === "row") return move.row <= last.row && (move.lastRow ?? Infinity) >= first.row;
   if (move.axis === "column") return move.col <= last.col;
   if (move.axis === "vertical") return move.col >= first.col && move.col <= last.col && move.row <= last.row;
   return move.row >= first.row && move.row <= last.row && move.col <= last.col;
@@ -582,13 +601,20 @@ const excelCommands = [
       example: {range:"@", value:{date:"2026-12-01T00:00:00Z"}},
       apply: ({sheet}, data) => {
         if (!Object.hasOwn(data,"value")) throw Error("Укажіть value. Для очищення використайте null.");
-        excelCells(sheet,data.range,cell => { cell.value = excelValue(data.value); });
+        excelValueCells(sheet,data.range,cell => { cell.value = excelValue(data.value); });
       }
     },
     "Матриця значень": {
       example: {start:"@", rows:[["Назва","Кількість"],["Приклад",2],["Оплата",true]]},
       apply: ({sheet}, data) => {
         const {first} = excelRange(data.start,1);
+        const height = data.rows.length;
+        const width = data.rows.reduce((longest,row) => Math.max(longest,row.length),0);
+        if (height && width) {
+          excelCheckArrayRange(sheet,{
+            first,last:{row:first.row+height-1,col:first.col+width-1}
+          });
+        }
         data.rows.forEach((row, y) => row.forEach((value, x) => {
           const cell = sheet.getCell(excelIndex(first.row+y,1048576),excelIndex(first.col+x,16384));
           if (cell.master !== cell) throw Error("Матриця перетинає об’єднану клітинку.");
@@ -600,25 +626,27 @@ const excelCommands = [
       example: {range:"@", text:"До підсумків", hyperlink:"#'Аркуш 1'!A1", tooltip:"Відкрити клітинку"},
       apply: ({sheet}, {range,text,hyperlink,tooltip}) => {
         if (!/^(https?:\/\/|mailto:|#)/i.test(hyperlink ?? "")) throw Error("Укажіть HTTP, HTTPS, mailto або внутрішню адресу з #.");
-        excelCells(sheet,range,cell => { cell.value = {text,hyperlink,tooltip}; });
+        excelValueCells(sheet,range,cell => { cell.value = {text,hyperlink,tooltip}; });
       }
     },
     "Форматований текст": {
       example: {range:"@", richText:[{text:"Жирний",font:{bold:true,color:{argb:"FF1D7D62"}}},{text:" та курсив",font:{italic:true}}]},
-      apply: ({sheet}, {range,richText}) => excelCells(sheet,range,cell => { cell.value = {richText}; })
+      apply: ({sheet}, {range,richText}) => excelValueCells(sheet,range,cell => { cell.value = {richText}; })
     },
     "Формула з кешованим результатом": {
       example: {range:"@", formula:"SUM(A1:A5)", result:0},
       apply: ({sheet}, {range,formula,result}) => {
         if (typeof formula !== "string" || !formula.trim().replace(/^=/,"")) throw Error("Укажіть формулу.");
-        excelCells(sheet,range,cell => { cell.value = excelValue({formula:formula.replace(/^=/,""),result}); });
+        excelValueCells(sheet,range,cell => { cell.value = excelValue({formula:formula.replace(/^=/,""),result}); });
       }
     },
     "Спільна або масивна формула": {
       example: {range:"B2:B5", formula:"A2*2", type:"shared", results:[2,4,6,8]},
       apply: ({sheet}, {range,formula,type,results}) => {
         if (!["shared","array"].includes(type) || typeof formula !== "string" || !formula.trim().replace(/^=/,"")) throw Error("Укажіть формулу та тип shared або array.");
-        const {ref,first,last} = excelRange(range);
+        const target = excelRange(range);
+        const {ref,first,last} = target;
+        excelCheckArrayRange(sheet,target,true);
         for (let row = first.row; row <= last.row; row++) {
           for (let col = first.col; col <= last.col; col++) {
             if (sheet.getCell(row,col).isMerged) throw Error("Діапазон формули перетинає об’єднану клітинку.");
@@ -639,8 +667,10 @@ const excelCommands = [
     "Об’єднати або роз’єднати": {
       example: {range:"A1:B1", merge:true},
       apply: ({sheet}, {range,merge}) => {
-        const {ref,first,last} = excelRange(range);
+        const target = excelRange(range);
+        const {ref,first,last} = target;
         if (merge) {
+          excelCheckArrayRange(sheet,target);
           for (let row = first.row; row <= last.row; row++) {
             for (let col = first.col; col <= last.col; col++) {
               if (row === first.row && col === first.col) continue;
@@ -681,14 +711,15 @@ const excelCommands = [
         if (excelFormulaUses(book,sheet,true) || sheet.model.merges.length) {
           throw Error("Для цієї дії потрібен аркуш без формул і об’єднань.");
         }
-        if (action === "insert" || insert) excelCheckShift(book,sheet,{axis:"row",row});
         if (action === "insert") {
+          excelCheckShift(book,sheet,{axis:"row",row});
           excelIndex(Math.max(sheet.rowCount,row-1)+rows.length,1048576);
           sheet.insertRows(row,rows.map(values => values.map(excelValue)),style ?? "n");
         } else {
           excelIndex(count ?? 1,10000);
           if (!sheet.findRow(row)?.hasValues) throw Error("Рядок для копіювання порожній.");
           excelIndex(Math.max(row+(count ?? 1),sheet.rowCount+(insert ? count ?? 1 : 0)),1048576);
+          excelCheckShift(book,sheet,{axis:"row",row:row+1,lastRow:insert ? undefined : row+(count ?? 1)});
           sheet.duplicateRow(row,count ?? 1,!!insert);
         }
       }
@@ -1068,6 +1099,19 @@ function excelCommandDialog(read, apply, exportCsv) {
   dialog.showModal();
 }
 
+function excelCsvDecimal(value) {
+  const match = /^([-+]?)(0|[1-9]\d{0,14})(?:\.(\d+))?(?:e([-+]?\d+))?$/i.exec(value);
+  if (!match) return null;
+  const [,sign,whole,fraction = "",exponent = "0"] = match;
+  const significant = (whole+fraction).replace(/^0+/,"");
+  const digits = significant.replace(/0+$/,"");
+  if (digits.length > 15) return null;
+  const magnitude = Number(exponent)-fraction.length+significant.length-digits.length;
+  if (!Number.isSafeInteger(magnitude)) return null;
+  const prefix = sign === "-" ? "-" : "";
+  return digits ? prefix+digits+"e"+magnitude : prefix+"0";
+}
+
 async function excelCsvImport(buffer) {
   const input = new TextDecoder().decode(buffer);
   let quoted = false;
@@ -1086,7 +1130,11 @@ async function excelCsvImport(buffer) {
     parserOptions:{delimiter},
     map(value) {
       if (!value) return null;
-      if (/^[-+]?(?:0|[1-9]\d{0,14})(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))) return Number(value);
+      const decimal = excelCsvDecimal(value);
+      if (decimal != null) {
+        const number = Number(value);
+        if (decimal === excelCsvDecimal(String(number))) return number;
+      }
       if (value === "TRUE" || value === "FALSE") return value === "TRUE";
       return value;
     }
