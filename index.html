@@ -1145,10 +1145,16 @@ function excelCsvDecimal(value) {
 function excelCsvDelimiter(input) {
   const delimiters = [",",";","\t"];
   const records = [];
+  const quoteBoundaries = [0,0,0];
   let counts = [0,0,0];
   let quoted = false;
+  let closedQuote = false;
   for (const char of input) {
-    if (char === '"') quoted = !quoted;
+    if (char === '"') {
+      quoted = !quoted;
+      closedQuote = !quoted;
+      continue;
+    }
     if (quoted) continue;
     if (char === "\r" || char === "\n") {
       if (counts.some(Boolean)) records.push(counts);
@@ -1156,8 +1162,12 @@ function excelCsvDelimiter(input) {
       counts = [0,0,0];
     } else {
       const index = delimiters.indexOf(char);
-      if (index >= 0) counts[index]++;
+      if (index >= 0) {
+        counts[index]++;
+        if (closedQuote) quoteBoundaries[index]++;
+      } else if (char === " ") continue;
     }
+    closedQuote = false;
   }
   if (records.length < 32 && counts.some(Boolean)) records.push(counts);
   const candidates = delimiters.map((delimiter,index) => {
@@ -1167,12 +1177,14 @@ function excelCsvDelimiter(input) {
     const first = widths.findIndex(Boolean);
     return {
       delimiter,
+      quoteBoundaries:quoteBoundaries[index],
       consistent:Math.max(0,...totals.values()),
       matches:widths.filter(Boolean).length,
       first:first < 0 ? records.length : first
     };
   });
-  candidates.sort((a,b) => b.consistent-a.consistent || b.matches-a.matches || a.first-b.first);
+  candidates.sort((a,b) => b.quoteBoundaries-a.quoteBoundaries ||
+    b.consistent-a.consistent || b.matches-a.matches || a.first-b.first);
   return candidates[0].delimiter;
 }
 
@@ -1262,7 +1274,12 @@ async function excelLoadWorkbook(book,buffer) {
       table.model.rows = [];
       for (let row = first.row + Number(!!table.headerRow); row <= last.row - Number(!!table.totalsRow); row++) {
         const values = [];
-        for (let col = first.col; col <= last.col; col++) values.push(sheet.getCell(row,col).value);
+        for (let col = first.col; col <= last.col; col++) {
+          const cell = sheet.getCell(row,col);
+          const value = cell.value;
+          // The ExcelJS FormulaValue getter omits cached 0 and false.
+          values.push(cell.type === Mo.default.ValueType.Formula ? {...value,result:cell.result} : value);
+        }
         table.model.rows.push(values);
       }
     }
