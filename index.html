@@ -466,10 +466,15 @@ function excelAffectedRange(address, move) {
   return move.row >= first.row && move.row <= last.row && move.col <= last.col;
 }
 
+function excelSheetReferenceKey(name) {
+  // Fold both cases so Greek σ and final ς and compatibility forms such as K compare equally.
+  return name.toLowerCase().toUpperCase().normalize("NFC");
+}
+
 function excelNamedRangeReference(ref) {
   const separator = ref.lastIndexOf("!");
   const sheetName = separator < 0 ? "" : ref.slice(0,separator).replace(/^'|'$/g,"").replaceAll("''","'");
-  return {sheetName:sheetName.toLowerCase(), address:ref.slice(separator+1)};
+  return {sheetName:excelSheetReferenceKey(sheetName), address:ref.slice(separator+1)};
 }
 
 function excelCheckShift(book, sheet, move) {
@@ -485,7 +490,7 @@ function excelCheckShift(book, sheet, move) {
     }
   }
   if (sheet.autoFilter) ranges.push(typeof sheet.autoFilter === "string" ? sheet.autoFilter : null);
-  const sheetName = sheet.name.toLowerCase();
+  const sheetName = excelSheetReferenceKey(sheet.name);
   for (const entry of book.definedNames.model) {
     for (const ref of entry.ranges) {
       const {sheetName:owner,address} = excelNamedRangeReference(ref);
@@ -536,12 +541,13 @@ function excelSheetName(name) {
 }
 
 function excelFormulaUses(book, sheet, includeOwn) {
-  const plain = sheet.name.toLowerCase() + "!";
-  const quoted = "'" + sheet.name.toLowerCase().replaceAll("'", "''") + "'!";
+  const sheetName = excelSheetReferenceKey(sheet.name);
+  const plain = sheetName + "!";
+  const quoted = "'" + sheetName.replaceAll("'", "''") + "'!";
   return book.worksheets.some(other => (() => {
     let usesSheet = false;
     other.eachRow(row => row.eachCell(cell => {
-      const formula = String(cell.formula || cell.value?.formula || "").toLowerCase();
+      const formula = excelSheetReferenceKey(String(cell.formula || cell.value?.formula || ""));
       usesSheet ||= !!formula && ((includeOwn && other === sheet) || formula.includes(plain) || formula.includes(quoted));
     }));
     return usesSheet;
@@ -585,7 +591,7 @@ const excelCommands = [
         if (!target) throw Error("Аркуша з такою назвою немає.");
         if (data.remove || (data.newName && data.newName !== target.name)) {
           if (excelFormulaUses(book, target, false)) throw Error("Інші аркуші посилаються на цей аркуш у формулах.");
-          const sheetName = target.name.toLowerCase();
+          const sheetName = excelSheetReferenceKey(target.name);
           if (book.definedNames.model.some(item => item.ranges.some(ref => excelNamedRangeReference(ref).sheetName === sheetName))) {
             throw Error("Спершу оновіть іменовані діапазони, що посилаються на цей аркуш.");
           }
