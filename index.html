@@ -544,28 +544,55 @@ function excelSheetName(name) {
   return clean;
 }
 
+function excelReferenceSource(value) {
+  const formula = excelSheetReferenceKey(value);
+  // Keep literal addresses and guard computed addresses we cannot resolve.
+  let computedAddress = false;
+  const source = formula.replace(/\b(INDIRECT|HYPERLINK)\s*\(\s*(?:("(?:[^"]|"")*")\s*(?=[,;)]))?|'(?:[^']|'')*'|"(?:[^"]|"")*"/gu,(token,operation,literal) => {
+    if (token.startsWith("'")) return token;
+    if (literal) {
+      const address = literal.slice(1,-1).replaceAll('""','"');
+      if (operation === "INDIRECT" || address.startsWith("#")) return `(${address})`;
+    }
+    if (operation && !literal) computedAddress = true;
+    return '""';
+  });
+  return {source,computedAddress};
+}
+
+function excelReferencesNamedTable(source, names) {
+  return names.size > 0 && !!source.match(/[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*/gu)?.some(name => names.has(name));
+}
+
+function excelHasWorkbookReference(book, sheet, matches, {includeOwn = false, skipOwn = false} = {}) {
+  const formulaMatches = (value,cell = null) => typeof value === "string" && !!value && matches(excelReferenceSource(value),cell);
+  const ruleMatches = value => formulaMatches(value);
+  const linkMatches = value => typeof value === "string" && value.startsWith("#") && formulaMatches(value);
+  return book.worksheets.some(other => {
+    if (skipOwn && other === sheet) return false;
+    if (Object.values(other.dataValidations.model).some(rule => rule.formulae?.some(ruleMatches)) ||
+        other.conditionalFormattings.some(format => format.rules.some(rule =>
+          rule.formulae?.some(ruleMatches) || rule.cfvo?.some(value => value.type === "formula" && formulaMatches(value.value))
+        )) || other.getImages().some(item => linkMatches(item.range?.hyperlinks?.hyperlink)) ||
+        other.getTables().some(table => table.model.columns.some(column => formulaMatches(column.totalsRowFormula)))) return true;
+    let found = false;
+    other.eachRow(row => row.eachCell(cell => {
+      const formula = cell.formula || cell.value?.formula;
+      found ||= !!formula && ((includeOwn && other === sheet) || formulaMatches(formula,other === sheet ? cell : null));
+      found ||= linkMatches(cell.hyperlink);
+    }));
+    return found;
+  });
+}
+
 function excelHasSheetDependencies(book, sheet, includeOwn, removing = false) {
   const sheetName = excelSheetReferenceKey(sheet.name);
   const sheetOrder = new Map(book.worksheets.map((item,index) => [excelSheetReferenceKey(item.name),index]));
   const index = book.worksheets.indexOf(sheet);
   const removedTables = new Set(removing ? sheet.getTables().map(table => excelSheetReferenceKey(table.name)) : []);
   const qualifier = /('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+)(?::('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+))?!/gu;
-  const refersToSheet = value => {
-    if (typeof value !== "string" || !value) return false;
-    const formula = excelSheetReferenceKey(value);
-    // Keep literal addresses and guard computed addresses we cannot resolve.
-    let computedAddress = false;
-    const source = formula.replace(/\b(INDIRECT|HYPERLINK)\s*\(\s*(?:("(?:[^"]|"")*")\s*(?=[,;)]))?|'(?:[^']|'')*'|"(?:[^"]|"")*"/gu,(token,operation,literal) => {
-      if (token.startsWith("'")) return token;
-      if (literal) {
-        const address = literal.slice(1,-1).replaceAll('""','"');
-        if (operation === "INDIRECT" || address.startsWith("#")) return `(${address})`;
-      }
-      if (operation && !literal) computedAddress = true;
-      return '""';
-    });
-    if (computedAddress) return true;
-    if (removedTables.size && source.match(/[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*/gu)?.some(name => removedTables.has(name))) return true;
+  const refersToSheet = ({source,computedAddress}) => {
+    if (computedAddress || excelReferencesNamedTable(source,removedTables)) return true;
     if (!source.includes("!")) return false;
     for (const [, rawFirst, rawLast] of source.matchAll(qualifier)) {
       const [first,quotedLast] = excelUnquoteSheetName(rawFirst).split(":");
@@ -577,21 +604,16 @@ function excelHasSheetDependencies(book, sheet, includeOwn, removing = false) {
     }
     return false;
   };
-  return book.worksheets.some(other => {
-    if (removing && other === sheet) return false;
-    const ruleReferences = Object.values(other.dataValidations.model).some(rule => rule.formulae?.some(refersToSheet)) ||
-      other.conditionalFormattings.some(format => format.rules.some(rule =>
-        rule.formulae?.some(refersToSheet) || rule.cfvo?.some(value => value.type === "formula" && refersToSheet(value.value))
-      ));
-    if (ruleReferences) return true;
-    let usesSheet = false;
-    other.eachRow(row => row.eachCell(cell => {
-      const formula = cell.formula || cell.value?.formula;
-      const link = cell.hyperlink ?? "";
-      usesSheet ||= !!formula && ((includeOwn && other === sheet) || refersToSheet(formula));
-      usesSheet ||= link.startsWith("#") && refersToSheet(link);
-    }));
-    return usesSheet;
+  return excelHasWorkbookReference(book,sheet,refersToSheet,{includeOwn,skipOwn:removing});
+}
+
+function excelHasTableDependencies(book, sheet, table) {
+  const names = new Set([excelSheetReferenceKey(table.name)]);
+  const {first,last} = excelRange(table.model.tableRef,Infinity);
+  return excelHasWorkbookReference(book,sheet,({source,computedAddress},cell) => {
+    if (computedAddress || excelReferencesNamedTable(source,names)) return true;
+    return !!cell && source.includes("[") && cell.row >= first.row && cell.row <= last.row &&
+      cell.col >= first.col && cell.col <= last.col;
   });
 }
 
@@ -884,10 +906,21 @@ const excelCommands = [
         const table = sheet.getTables()[0];
         return table ? {name:table.name,ref:table.ref,headerRow:table.headerRow,totalsRow:table.totalsRow,style:table.model.style} : {name:"Sales"};
       },
-      apply: ({sheet}, data) => {
+      apply: ({book,sheet}, data) => {
         const table = sheet.getTable(data.name);
         if (!table) throw Error("Такої таблиці немає на аркуші.");
-        if (data.remove) { sheet.removeTable(data.name); return; }
+        const checkReferences = () => {
+          if (excelHasTableDependencies(book,sheet,table)) {
+            throw Error("Формули, правила або гіперпосилання можуть посилатися на цю таблицю. Перевірте їх у Excel або LibreOffice.");
+          }
+        };
+        if (data.remove) {
+          checkReferences();
+          sheet.removeTable(data.name);
+          return;
+        }
+        const originalColumns = table.model.columns.map(column => excelSheetReferenceKey(column.name));
+        const removesSpecialRow = (table.headerRow && data.headerRow === false) || (table.totalsRow && data.totalsRow === false);
         if (data.ref != null) excelRange(data.ref,1);
         excelSettings(table,data,["ref","headerRow","totalsRow"]);
         if (data.style) excelSettings(table.model.style,data.style,["theme","showFirstColumn","showLastColumn","showRowStripes","showColumnStripes"]);
@@ -902,6 +935,8 @@ const excelCommands = [
         if (!table.model.columns.length || table.model.rows.some(row => row.length !== table.model.columns.length)) {
           throw Error("Кількість клітинок у кожному рядку має відповідати кількості стовпців таблиці.");
         }
+        const nextColumns = new Set(table.model.columns.map(column => excelSheetReferenceKey(column.name)));
+        if (removesSpecialRow || originalColumns.some(name => !nextColumns.has(name))) checkReferences();
         const {first,firstAddress} = excelRange(table.ref,1);
         const old = excelRange(table.model.tableRef);
         const lastRow = excelIndex(first.row + table.model.rows.length + Number(!!table.headerRow) + Number(!!table.totalsRow) - 1,1048576);
@@ -1021,6 +1056,7 @@ async function excelCheckRoundTrip(original, regenerated) {
       : [];
     const equivalent = new Set(generated.filter(element => checkRoundTrip.has(element.localName)).map(signature));
     const unsafe = metadata.find(element => {
+      if (element.localName === "hyperlink" && element.hasAttribute("location")) return true;
       if (element.localName === "definedName" && element.hasAttribute("localSheetId") &&
           !["_xlnm.Print_Area","_xlnm.Print_Titles"].includes(element.getAttribute("name"))) return true;
       if (checkRoundTrip.has(element.localName)) return !equivalent.has(signature(element));
