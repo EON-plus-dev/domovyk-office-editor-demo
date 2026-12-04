@@ -560,8 +560,34 @@ function excelReferenceSource(value) {
   return {source,computedAddress};
 }
 
-function excelReferencesNamedTable(source, names) {
-  return names.size > 0 && !!source.match(/[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*/gu)?.some(name => names.has(name));
+function excelReferencesTable(source, names, includeLocal = false) {
+  if (!names.size) return false;
+  // Names inside brackets are column selectors. Names followed by ! or ( are sheet or function names.
+  const tokens = /[\p{L}\p{M}\p{N}_.\\]+|[\[\]']/gu;
+  const quotedSheet = /'(?:[^']|'')*'/uy;
+  const otherQualifier = /\s*\(|!|:(?:'(?:[^']|'')*'|[\p{L}\p{M}\p{N}_.]+)!/uy;
+  let depth = 0;
+  let identifierEnd = -1;
+  for (let match = tokens.exec(source); match; match = tokens.exec(source)) {
+    const [token] = match;
+    if (token === "'") {
+      if (depth && /[\[\]#@']/.test(source[tokens.lastIndex] ?? "")) tokens.lastIndex++;
+      if (!depth) {
+        quotedSheet.lastIndex = match.index;
+        if (quotedSheet.test(source)) tokens.lastIndex = quotedSheet.lastIndex;
+      }
+    } else if (token === "[") {
+      if (!depth && includeLocal && identifierEnd !== match.index) return true;
+      depth++;
+    } else if (token === "]") {
+      if (depth) depth--;
+    } else if (!depth) {
+      identifierEnd = tokens.lastIndex;
+      otherQualifier.lastIndex = identifierEnd;
+      if (names.has(token) && !otherQualifier.test(source)) return true;
+    }
+  }
+  return false;
 }
 
 function excelHasWorkbookReference(book, sheet, matches, {includeOwn = false, skipOwn = false} = {}) {
@@ -592,7 +618,7 @@ function excelHasSheetDependencies(book, sheet, includeOwn, removing = false) {
   const removedTables = new Set(removing ? sheet.getTables().map(table => excelSheetReferenceKey(table.name)) : []);
   const qualifier = /('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+)(?::('(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+))?!/gu;
   const refersToSheet = ({source,computedAddress}) => {
-    if (computedAddress || excelReferencesNamedTable(source,removedTables)) return true;
+    if (computedAddress || excelReferencesTable(source,removedTables)) return true;
     if (!source.includes("!")) return false;
     for (const [, rawFirst, rawLast] of source.matchAll(qualifier)) {
       const [first,quotedLast] = excelUnquoteSheetName(rawFirst).split(":");
@@ -611,9 +637,9 @@ function excelHasTableDependencies(book, sheet, table) {
   const names = new Set([excelSheetReferenceKey(table.name)]);
   const {first,last} = excelRange(table.model.tableRef,Infinity);
   return excelHasWorkbookReference(book,sheet,({source,computedAddress},cell) => {
-    if (computedAddress || excelReferencesNamedTable(source,names)) return true;
-    return !!cell && source.includes("[") && cell.row >= first.row && cell.row <= last.row &&
+    const includeLocal = !!cell && cell.row >= first.row && cell.row <= last.row &&
       cell.col >= first.col && cell.col <= last.col;
+    return computedAddress || excelReferencesTable(source,names,includeLocal);
   });
 }
 
@@ -1025,7 +1051,7 @@ async function excelCheckRoundTrip(original, regenerated) {
     if (!/\.(?:xml|rels)$/.test(path) || path.startsWith("xl/theme/")) continue;
     const xml = await tr(zip, path);
     if (!xml) continue;
-    const checkRoundTrip = new Set(["extLst","calcPr","workbookPr","definedName","sheetProtection","filters","customFilters","dynamicFilter","colorFilter","iconFilter","top10","commentList","authors"]);
+    const checkRoundTrip = new Set(["extLst","calcPr","workbookPr","definedName","calculatedColumnFormula","sheetProtection","filters","customFilters","dynamicFilter","colorFilter","iconFilter","top10","commentList","authors"]);
     const metadata = Array.from(xml.getElementsByTagName("*"));
     const signature = element => {
       if (element.localName === "calcPr") {
