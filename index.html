@@ -417,6 +417,38 @@ function excelCells(sheet, range, action) {
   }
 }
 
+function excelAffectedRange(address, move) {
+  let bounds;
+  try { bounds = excelRange(address,Infinity); }
+  catch { return true; }
+  const {first,last} = bounds;
+  if (move.axis === "row") return move.row <= last.row;
+  if (move.axis === "column") return move.col <= last.col;
+  if (move.axis === "vertical") return move.col >= first.col && move.col <= last.col && move.row <= last.row;
+  return move.row >= first.row && move.row <= last.row && move.col <= last.col;
+}
+
+function excelCheckShift(book, sheet, move) {
+  const affected = ref => excelAffectedRange(ref,move);
+  if (sheet.getTables().some(table => affected(table.model.tableRef))) {
+    throw Error("Зсув зачіпає структуровану таблицю. Змініть її рядки чи стовпці через «Редагувати структуровану таблицю».");
+  }
+  const ranges = Object.keys(sheet.dataValidations.model);
+  for (const format of sheet.conditionalFormattings) ranges.push(...format.ref.split(/\s+/));
+  if (sheet.autoFilter) ranges.push(typeof sheet.autoFilter === "string" ? sheet.autoFilter : null);
+  for (const entry of book.definedNames.model) {
+    for (const ref of entry.ranges) {
+      const separator = ref.lastIndexOf("!");
+      const name = ref.slice(0,separator).replace(/^'|'$/g,"").replaceAll("''","'");
+      if (name === sheet.name) ranges.push(ref.slice(separator+1));
+    }
+   }
+  if (ranges.some(affected) || sheet.getImages().length || sheet.rowBreaks.length ||
+      sheet.pageSetup.printArea || sheet.pageSetup.printTitlesRow || sheet.pageSetup.printTitlesColumn) {
+    throw Error("Зсув може перемістити дані відносно правил або об’єктів аркуша. Для такої зміни відкрийте книгу в Excel або LibreOffice.");
+  }
+}
+
 function excelValue(value) {
   if (value && typeof value === "object" && Object.hasOwn(value, "date")) {
     const date = new Date(value.date);
@@ -624,9 +656,10 @@ const excelCommands = [
           return;
         }
         excelIndex(row,1048576);
-        if (excelFormulaUses(book,sheet,true) || sheet.model.merges.length || sheet.getTables().length) {
-          throw Error("Для цієї дії потрібен аркуш без формул, об’єднань і структурованих таблиць.");
+        if (excelFormulaUses(book,sheet,true) || sheet.model.merges.length) {
+          throw Error("Для цієї дії потрібен аркуш без формул і об’єднань.");
         }
+        if (action === "insert" || insert) excelCheckShift(book,sheet,{axis:"row",row});
         if (action === "insert") {
           excelIndex(Math.max(sheet.rowCount,row-1)+rows.length,1048576);
           sheet.insertRows(row,rows.map(values => values.map(excelValue)),style ?? "n");
@@ -820,15 +853,25 @@ async function excelCheckRoundTrip(original, regenerated) {
     if (!/\.(?:xml|rels)$/.test(path) || path.startsWith("xl/theme/")) continue;
     const xml = await tr(zip, path);
     if (!xml) continue;
-    const extensions = xml.getElementsByTagNameNS("*","extLst");
-    const equivalent = new Set(extensions.length && output.file(path)
-      ? [...(await tr(output,path)).getElementsByTagNameNS("*","extLst")].map(excelXmlSignature) : []);
-    const unsafe = Array.from(xml.getElementsByTagName("*")).find(element => {
-      if (["extLst","pivotCaches","externalReferences","oleObjects","controls","legacyDrawingHF",
-           "webPublishItems","workbookProtection","customWorkbookViews","customSheetViews","phoneticPr","sheetCalcPr",
-           "smartTags","ignoredErrors","scenarios","dataConsolidate","sortState","bookViewsExtensions"].includes(element.localName)) {
-        return element.localName !== "extLst" || !equivalent.has(excelXmlSignature(element));
-      }
+    const checkRoundTrip = new Set(["extLst","calcPr","workbookPr","sheetProtection","filters","customFilters","dynamicFilter","colorFilter","iconFilter","top10"]);
+    const metadata = Array.from(xml.getElementsByTagName("*"));
+    const signature = element => {
+      if (element.localName !== "calcPr") return excelXmlSignature(element);
+      const comparable = element.cloneNode(true);
+      comparable.removeAttribute("calcId");
+      if (comparable.getAttribute("calcMode") === "auto") comparable.removeAttribute("calcMode");
+      return excelXmlSignature(comparable);
+    };
+    const generated = metadata.some(element => checkRoundTrip.has(element.localName)) && output.file(path)
+      ? Array.from((await tr(output,path)).getElementsByTagName("*"))
+      : [];
+    const equivalent = new Set(generated.filter(element => checkRoundTrip.has(element.localName)).map(signature));
+    const unsafe = metadata.find(element => {
+      if (checkRoundTrip.has(element.localName)) return !equivalent.has(signature(element));
+      if (["pivotCaches","externalReferences","oleObjects","controls","legacyDrawingHF",
+           "fileSharing","webPublishItems","workbookProtection","customWorkbookViews","customSheetViews",
+           "phoneticPr","sheetCalcPr","smartTags","ignoredErrors","scenarios","dataConsolidate",
+           "sortState","bookViewsExtensions"].includes(element.localName)) return true;
       return element.localName === "Relationship" &&
         !/\/(?:officeDocument|worksheet|comments|styles|sharedStrings|theme|drawing|image|hyperlink|table|vmlDrawing|core-properties|extended-properties)$/.test(element.getAttribute("Type") ?? "");
     });
@@ -1115,16 +1158,8 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 let row=a.row,col=a.col,rowInsert=kind==="row-above"||kind==="row-below",rowDelete=kind==="row-delete",colInsert=kind==="col-left"||kind==="col-right",colDelete=kind==="col-delete",cellDown=kind==="cell-down"||kind==="cell-up",cellRight=kind==="cell-right"||kind==="cell-left";
 if(kind==="row-below")row++;
 if(kind==="col-right")col++;
-const affectsTable = c.getTables().some(table => {
-  const {first,last} = excelRange(table.model.tableRef,Infinity);
-  if (rowInsert || rowDelete) return row <= last.row;
-  if (colInsert || colDelete) return col <= last.col;
-  if (cellDown) return col >= first.col && col <= last.col && row <= last.row;
-  return cellRight && row >= first.row && row <= last.row && col <= last.col;
-});
-if (affectsTable) {
-  throw Error("Дія змістить структуровану таблицю. Змініть її рядки чи стовпці через «Редагувати структуровану таблицю».");
-}
+const axis = rowInsert || rowDelete ? "row" : colInsert || colDelete ? "column" : cellDown ? "vertical" : "horizontal";
+excelCheckShift(l,c,{axis,row,col});
 
 if(rowInsert&&c.rowCount>=1048576||colInsert&&c.columnCount>=16384||cellDown&&kind==="cell-down"&&c.rowCount>=1048576||cellRight&&kind==="cell-right"&&c.getRow(row).cellCount>=16384)throw Error("Досягнуто межі аркуша Excel.");
 let ranges=Co(c).merges,moved=[],masters=[];
