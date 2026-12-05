@@ -4503,16 +4503,9 @@ async function wordClipboardPaste(context,{html,text},caret) {
       (index<removed.length-1 && wordFind(wordFind(node,"pPr"),"sectPr")))) {
     throw Error("Вставляйте фрагмент у межах одного текстового блоку або клітинки.");
   }
-  let content = html ? wordHtmlBlocks(html) : [];
-  const plain = !content.length;
-  if (plain) {
-    if (!text) throw Error("У буфері немає підтримуваного вмісту.");
-    content = text.replace(/\r\n?/g,"\n").split("\n").map(line=>new WordLib.Paragraph({
-      children:[new WordLib.TextRun({children:line.split(/(\t)/).map(piece=>piece==="\t"?new WordLib.Tab():piece)})]
-    }));
-  }
+  const content = html ? wordHtmlBlocks(html) : [];
   let startRun = selection.runIndex==null ? null : paragraph.children[selection.runIndex];
-  const destinationRun = plain ? startRun ?? wordTextRuns(paragraph).find(item=>item.start<=selection.start && selection.start<=item.end)?.run : null;
+  const destinationRun = startRun ?? wordTextRuns(paragraph).find(item=>item.start<=selection.start && selection.start<=item.end)?.run;
   const destinationStyle = wordFind(destinationRun,"rPr");
 
   const startMarker = wordElement(paragraph,"r");
@@ -4544,17 +4537,41 @@ async function wordClipboardPaste(context,{html,text},caret) {
   const placeholder = wordElement(paragraph,"p",{},[wordText(paragraph,"{{"+marker+"}}")]);
   paragraph.before(...(hasLeft?[left]:[]),placeholder,...(hasRight?[right]:[]));
   for (const item of removed) item.remove();
-  const path = [];
-  for (let node=parent;node.parentElement;node=node.parentElement) {
-    path.unshift(Array.from(node.parentElement.children).indexOf(node));
+  let output = zip;
+  let documentXml = xml;
+  let inserted = [];
+  if (content.length) {
+    const path = [];
+    for (let node=parent;node.parentElement;node=node.parentElement) {
+      path.unshift(Array.from(node.parentElement.children).indexOf(node));
+    }
+    wordStore(zip,tu,xml);
+    const result = await wordPatchArchive(context,{[marker]:{type:"file",children:content}});
+    const patchedZip = await Qc.default.loadAsync(result);
+    const patchedXml = wordXml(await patchedZip.file(tu).async("string"));
+    const target = path.reduce((node,index)=>node.children[index],patchedXml.documentElement);
+    const start = firstIndex+Number(hasLeft);
+    const blocks = Array.from(target.children).slice(start,start+content.length);
+    // The converter can emit empty paragraphs for unsupported HTML, such as a remote image.
+    const hasContent = blocks.some(block=>block.localName!=="p" || Array.from(block.children).some(child=>
+      child.localName!=="pPr" && (child.localName!=="r" || Array.from(child.children).some(item=>
+        item.localName!=="rPr" && (item.localName!=="t" || item.textContent.length)
+      ))
+    ));
+    if (hasContent) {
+      output = patchedZip;
+      documentXml = patchedXml;
+      inserted = blocks;
+    }
   }
-  wordStore(zip,tu,xml);
-  const result = await wordPatchArchive(context,{[marker]:{type:"file",children:content}});
-  const output = await Qc.default.loadAsync(result);
-  const documentXml = wordXml(await output.file(tu).async("string"));
-  const target = path.reduce((node,index)=>node.children[index],documentXml.documentElement);
-  const start = firstIndex+Number(hasLeft);
-  const inserted = Array.from(target.children).slice(start,start+content.length);
+  const plain = !inserted.length;
+  if (plain) {
+    if (!text) throw Error("У буфері немає підтримуваного вмісту.");
+    inserted = text.replace(/\r\n?/g,"\n").split("\n").map(line=>
+      wordElement(paragraph,"p",{},line?[wordText(paragraph,line)]:[])
+    );
+    placeholder.replaceWith(...inserted);
+  }
   const first = inserted[0];
   const final = inserted.at(-1);
   const leading = hasLeft ? first.previousElementSibling : null;
@@ -4563,7 +4580,7 @@ async function wordClipboardPaste(context,{html,text},caret) {
   const firstStyle = an(wordFind(firstProperties,"pStyle"));
   const inline = plain || (inserted.length===1 && first.localName==="p" &&
     (!firstStyle || firstStyle==="Normal") && !wordFind(firstProperties,"numPr"));
-  if (destinationStyle) {
+  if (plain && destinationStyle) {
     for (const block of inserted) {
       for (const item of wordTextRuns(block)) item.run.prepend(destinationStyle.cloneNode(true));
     }
