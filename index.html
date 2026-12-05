@@ -138,6 +138,11 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper table { border-collapse: collapse; width: 100%; margin: 12px 0; }
 .paper td { border: 1px solid #dfe4ed; padding: 6px 10px; vertical-align: top; }
 .paper td > :last-child { margin-bottom: 0; }
+.paper [data-word-cell-selection] {
+  background-image: linear-gradient(#6755e62b, #6755e62b);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.paper:has([data-word-cell-selection]) ::selection { background: transparent; }
 .paper .omitted { background: #f3f4f9; padding: 5px 8px; border-radius: 5px; color: var(--muted); font-size: 12px; }
 .paper.warn-layout { padding-top: 35px; }
 .import-note { color: #54627d; font-size: 12px; background: #f3f5ff; padding: 8px 10px; border-radius: 5px; margin-bottom: 20px; }
@@ -3036,6 +3041,17 @@ function wordRenderList(paragraph,host,lists,marker) {
   entry.list.append(item);
 }
 
+const wordCellWritingModes = new Map([
+  ["lrTb","horizontal-tb"],["tb","horizontal-tb"],
+  ["tbRl","vertical-rl"],["rl","vertical-rl"],
+  ["btLr","sideways-lr"],["lr","sideways-lr"],
+  ["lrTbV","horizontal-tb"],["tbV","horizontal-tb"],
+  ["tbRlV","vertical-rl"],["rlV","vertical-rl"],
+  ["tbLrV","vertical-lr"],["lrV","vertical-lr"]
+]);
+
+const wordTableOnOff = node=>["0","false","off"].includes(an(node))?"0":"1";
+
 function* wordRenderContent(t,o,u){
   const lists = [];
   for(let s of t.children){
@@ -3071,24 +3087,32 @@ function* wordRenderContent(t,o,u){
     const margins = wordFind(tableProperties,"tblCellMar");
     const width = wordFind(tableProperties,"tblW");
     const units = an(width,"type");
-    const size = Number(an(width,"w"));
+    const rawWidth = an(width,"w") ?? "";
+    const size = Number(rawWidth);
     if (size>0 && units==="dxa") table.style.width = "min(100%,"+size/15+"px)";
-    if (size>0 && units==="pct") table.style.width = Math.min(100,size/50)+"%";
+    if (units==="pct") {
+      const percent = rawWidth.endsWith("%") ? Number(rawWidth.slice(0,-1)) : size/50;
+      if (percent>0) table.style.width = Math.min(100,percent)+"%";
+    }
     const align = an(wordFind(tableProperties,"jc"));
     if (align==="center" || align==="right" || align==="end") table.style.marginInlineStart = "auto";
     if (align==="center") table.style.marginInlineEnd = "auto";
     const grid = wordFind(s,"tblGrid");
     const widths = Array.from(grid?.children ?? [])
       .filter(column=>column.localName==="gridCol")
-      .map(column=>Number(an(column,"w")))
-      .filter(width=>Number.isFinite(width) && width>0);
+      .map(column=>Number(an(column,"w")) || 0);
     table.style.tableLayout = "fixed";
     if (widths.length) {
       const group = document.createElement("colgroup");
-      const total = widths.reduce((sum,width)=>sum+width,0);
-      for (const width of widths) {
+      const specified = widths.filter(width=>Number.isFinite(width) && width>0);
+      const specifiedTotal = specified.reduce((sum,width)=>sum+width,0);
+      const automatic = specified.length ? specifiedTotal/specified.length : 1440;
+      const total = specifiedTotal+(widths.length-specified.length)*automatic;
+      for (const size of widths) {
+        const width = Number.isFinite(size) && size>0 ? size : automatic;
         const col = document.createElement("col");
         col.style.width = 100*width/total+"%";
+        col.dataset.wordColumnWidth = width;
         group.append(col);
       }
       table.append(group);
@@ -3098,19 +3122,53 @@ function* wordRenderContent(t,o,u){
     const insideV = tableEdge("insideV");
     const outerLeft = tableEdge("left","start");
     const outerRight = tableEdge("right","end");
+    const addGridGap = (row,columns,side)=>{
+      if (columns<1) return;
+      const gap = row.insertCell();
+      gap.colSpan = columns;
+      gap.dataset.wordGridGap = side;
+      gap.setAttribute("aria-hidden","true");
+      gap.style.cssText = "border:0;padding:0;pointer-events:none";
+    };
     let previousMerges = new Map();
     for (const [rowIndex,row] of rows.entries()) {
       const tr = table.insertRow();
       const nextMerges = new Map();
       const top = rowIndex===0 ? tableEdge("top") : insideH;
       const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
-      const cells = Array.from(row.children).filter(element=>element.localName==="tc");
-      let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore"))) || 0;
-      for (const [cellIndex,cell] of cells.entries()) {
+      const cells = [];
+      for (const cell of row.children) {
+        if (cell.localName!=="tc") continue;
         const properties = wordFind(cell,"tcPr");
+        const span = Math.max(1,Number(an(wordFind(properties,"gridSpan"))) || 1);
+        const horizontal = wordFind(properties,"hMerge");
+        const mode = an(horizontal) || (horizontal?"continue":"");
+        const previous = cells.at(-1);
+        if (mode==="continue" && previous?.merged) {
+          previous.span += span;
+          previous.content.push(cell);
+        } else {
+          cells.push({properties,span,content:[cell],merged:mode==="restart"});
+        }
+      }
+      const rowProperties = wordFind(row,"trPr");
+      for (const property of ["tblHeader","cantSplit"]) {
+        const setting = wordFind(rowProperties,property);
+        if (setting) tr.dataset[property] = wordTableOnOff(setting);
+      }
+      if (tr.dataset.cantSplit==="1") tr.style.breakInside = "avoid";
+      const height = wordFind(rowProperties,"trHeight");
+      const twips = Number(an(height));
+      const heightRule = an(height,"hRule");
+      if (twips>0 && heightRule!=="auto") {
+        tr.style.height = twips/15+"px";
+        if (heightRule==="exact") tr.dataset.wordExactRowHeight = twips;
+      }
+      let column = Number(an(wordFind(rowProperties,"gridBefore"))) || 0;
+      addGridGap(tr,column,"before");
+      for (const [cellIndex,{properties,span,content}] of cells.entries()) {
         const cellBorders = wordFind(properties,"tcBorders");
         const directBottom = wordFind(cellBorders,"bottom");
-        const span = Math.max(1,Number(an(wordFind(properties,"gridSpan"))) || 1);
         const key = column+":"+span;
         column += span;
         const merge = wordFind(properties,"vMerge");
@@ -3125,6 +3183,19 @@ function* wordRenderContent(t,o,u){
         const td = tr.insertCell();
         if (mode==="restart") nextMerges.set(key,{td,directBottom});
         if (span>1) td.colSpan = span;
+        const vertical = an(wordFind(properties,"vAlign"));
+        if (vertical==="center") td.style.verticalAlign = "middle";
+        if (vertical==="top" || vertical==="bottom") td.style.verticalAlign = vertical;
+        const direction = an(wordFind(properties,"textDirection"));
+        if (wordCellWritingModes.has(direction)) {
+          td.dataset.wordCellDirection = direction;
+          td.style.writingMode = wordCellWritingModes.get(direction);
+        }
+        const noWrap = wordFind(properties,"noWrap");
+        if (noWrap) {
+          td.dataset.wordCellNoWrap = wordTableOnOff(noWrap);
+          td.style.whiteSpace = td.dataset.wordCellNoWrap==="1"?"nowrap":"normal";
+        }
         const shade = an(wordFind(properties,"shd"),"fill");
         if (/^[0-9a-f]{6}$/i.test(shade||"")) td.style.backgroundColor = "#"+shade;
         const cellMargins = wordFind(properties,"tcMar");
@@ -3139,10 +3210,15 @@ function* wordRenderContent(t,o,u){
           const value = borderValue(direct ?? tableBorder);
           if (value) td.style.setProperty("border-"+side,value);
           const margin = wordFind(cellMargins,side) ?? wordFind(margins,side);
-          if (margin && an(margin,"type")==="dxa") td.style.setProperty("padding-"+side,Number(an(margin,"w"))/15+"px");
+          if (margin && an(margin,"type")==="dxa") {
+            const padding = Number(an(margin,"w"));
+            td.style.setProperty("padding-"+side,padding/15+"px");
+            if (padding===0) td.dataset.wordZeroPadding = "";
+          }
         }
-        yield* wordRenderContent(cell,td,u);
+        for (const cell of content) yield* wordRenderContent(cell,td,u);
       }
+      addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0,"after");
       previousMerges = nextMerges;
     }
     o.append(table);
@@ -5068,6 +5144,203 @@ function wordCopyWithDecorations(event,paper) {
   event.preventDefault();
 }
 
+function wordTableGrid(table) {
+  const cells = new Map();
+  const occupied = [];
+  for (const row of table.rows) {
+    let column = 0;
+    for (const cell of row.cells) {
+      while (occupied[column]>row.rowIndex) column++;
+      const bottom = row.rowIndex+cell.rowSpan-1;
+      const right = column+cell.colSpan-1;
+      cells.set(cell,{cell,top:row.rowIndex,bottom,left:column,right});
+      while (column<=right) occupied[column++] = bottom+1;
+    }
+  }
+  return cells;
+}
+
+function wordTableCellRange(grid,anchor,head) {
+  const start = grid.get(anchor);
+  const end = grid.get(head);
+  let {top,bottom,left,right} = start;
+  const include = cell=>{
+    top = Math.min(top,cell.top);
+    bottom = Math.max(bottom,cell.bottom);
+    left = Math.min(left,cell.left);
+    right = Math.max(right,cell.right);
+  };
+  include(end);
+  const cells = new Set();
+  // A range that touches a merged cell includes the entire merged cell.
+  let count;
+  do {
+    count = cells.size;
+    for (const box of grid.values()) {
+      if (box.cell.hasAttribute("data-word-grid-gap") || cells.has(box) || box.bottom<top || box.top>bottom || box.right<left || box.left>right) continue;
+      cells.add(box);
+      include(box);
+    }
+  } while (cells.size!==count);
+  return {cells,top,bottom,left,right};
+}
+
+function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
+  const copy = table.cloneNode(false);
+  const copiedTables = new Map([[copy,table]]);
+  const columns = table.querySelector(":scope > colgroup");
+  if (columns) {
+    const group = columns.cloneNode(false);
+    group.append(...Array.from(columns.children).slice(left,right+1).map(column=>column.cloneNode(false)));
+    copy.append(group);
+  }
+  const byPosition = new Map(Array.from(cells,box=>[box.top+":"+box.left,box]));
+  const occupied = [];
+  const lines = [];
+  const body = copy.createTBody();
+  for (let row=top;row<=bottom;row++) {
+    const line = [];
+    const sourceRow = table.rows[row];
+    const output = sourceRow.cloneNode(false);
+    const gaps = [sourceRow.cells[0],sourceRow.cells[sourceRow.cells.length-1]]
+      .filter(cell=>cell?.hasAttribute("data-word-grid-gap")).map(cell=>grid.get(cell));
+    body.append(output);
+    for (let column=left;column<=right;column++) {
+      const box = byPosition.get(row+":"+column);
+      if (box) {
+        const text = box.cell.innerText;
+        line.push(/["\t\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text);
+        const clone = box.cell.cloneNode(true);
+        const sourceTables = box.cell.querySelectorAll("table");
+        for (const [index,nested] of clone.querySelectorAll("table").entries()) copiedTables.set(nested,sourceTables[index]);
+        const sourceCells = [box.cell,...box.cell.querySelectorAll("td,th")];
+        const targetCells = [clone,...clone.querySelectorAll("td,th")];
+        for (const [index,source] of sourceCells.entries()) {
+          if (source.hasAttribute("data-word-grid-gap")) continue;
+          const padding = getComputedStyle(source);
+          targetCells[index].style.padding = [padding.paddingTop,padding.paddingRight,padding.paddingBottom,padding.paddingLeft].join(" ");
+          if (targetCells[index].style.padding==="0px") targetCells[index].dataset.wordZeroPadding = "";
+        }
+        output.append(clone);
+        for (let index=column;index<=box.right;index++) occupied[index] = box.bottom+1;
+      } else {
+        line.push("");
+        if (!(occupied[column]>row)) {
+          const blank = output.insertCell();
+          const gap = gaps.find(item=>item.left<=column && item.right>=column);
+          if (gap) {
+            blank.dataset.wordGridGap = gap.cell.dataset.wordGridGap;
+            blank.style.cssText = gap.cell.style.cssText;
+          }
+        }
+      }
+    }
+    lines.push(line.join("\t"));
+  }
+  for (const [copiedTable,sourceTable] of copiedTables) {
+    const copiedColumns = copiedTable.querySelectorAll(":scope > colgroup > col");
+    const count = copiedTable===copy ? right-left+1 : copiedColumns.length;
+    const relative = sourceTable.style.width.endsWith("%");
+    const originalColumns = relative ? Array.from(sourceTable.querySelectorAll(":scope > colgroup > col")) : [];
+    let width = 0;
+    let specified = 0;
+    for (const [index,column] of copiedColumns.entries()) {
+      const original = originalColumns[(copiedTable===copy ? left : 0)+index];
+      const pixels = relative && original
+        ? Number.parseFloat(getComputedStyle(original).width)
+        : Number(column.dataset.wordColumnWidth)/15;
+      column.removeAttribute("data-word-column-width");
+      if (pixels>0) {
+        column.style.width = pixels+"px";
+        width += pixels;
+        specified++;
+      }
+    }
+    if (width>0 && specified===count) {
+      if (relative && copiedTable===copy && (left>0 || count<originalColumns.length)) {
+        const total = originalColumns.reduce((sum,column)=>sum+Number.parseFloat(getComputedStyle(column).width),0);
+        if (total>0) copiedTable.style.width = Number.parseFloat(sourceTable.style.width)*width/total+"%";
+      } else if (!relative) copiedTable.style.width = width+"px";
+    }
+  }
+  for (const cell of copy.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
+  event.clipboardData.setData("text/html",copy.outerHTML);
+  event.clipboardData.setData("text/plain",lines.join("\n"));
+  event.preventDefault();
+}
+
+function wordTableSelection(paper,signal) {
+  let drag;
+  let range;
+  let marked = new Set();
+  const mark = next=>{
+    for (const cell of marked) if (!next.has(cell)) cell.removeAttribute("data-word-cell-selection");
+    for (const cell of next) if (!marked.has(cell)) cell.setAttribute("data-word-cell-selection","");
+    marked = next;
+  };
+  function clear() {
+    drag = null;
+    if (!range) return;
+    range = null;
+    mark(new Set());
+  }
+  document.addEventListener("pointerdown",event=>{
+    if (!event.isPrimary) return;
+    clear();
+    if (event.button!==0 || event.pointerType==="touch" || !paper.contains(event.target) || paper.inert) return;
+    const anchor = event.target.closest("td,th");
+    if (anchor) drag = {anchor,table:anchor.closest("table"),id:event.pointerId};
+  },{capture:true,signal});
+  document.addEventListener("pointermove",event=>{
+    if (drag?.id!==event.pointerId || !(event.buttons&1)) return;
+    let head = document.elementFromPoint(event.clientX,event.clientY)?.closest("td,th");
+    while (head && head.closest("table")!==drag.table) head = head.closest("table")?.parentElement?.closest("td,th");
+    if (!head || head===drag.head) return;
+    drag.head = head;
+    if (head===drag.anchor) {
+      range = null;
+      mark(new Set());
+      return;
+    }
+    drag.grid ??= wordTableGrid(drag.table);
+    range = {...wordTableCellRange(drag.grid,drag.anchor,head),grid:drag.grid,table:drag.table,anchor:drag.anchor};
+    mark(new Set(Array.from(range.cells,box=>box.cell)));
+  },{signal});
+  document.addEventListener("pointerup",event=>{
+    if (drag?.id!==event.pointerId) return;
+    drag = null;
+    if (!range) return;
+    paper.focus({preventScroll:true});
+    document.getSelection().removeAllRanges();
+  },{signal});
+  document.addEventListener("pointercancel",event=>{
+    if (drag?.id===event.pointerId) clear();
+  },{signal});
+  paper.addEventListener("dragstart",event=>{
+    if (drag) event.preventDefault();
+  },{signal});
+  paper.addEventListener("focusout",event=>{
+    if (!drag && range && !paper.contains(event.relatedTarget)) clear();
+  },{signal});
+  document.addEventListener("selectionchange",()=>{
+    if (range && !drag && !document.getSelection().isCollapsed) clear();
+  },{signal});
+  paper.addEventListener("keydown",event=>{
+    if (event.key!=="Escape" || !range) return;
+    event.preventDefault();
+    const editor = range.anchor.querySelector("[contenteditable]");
+    clear();
+    editor?.focus({preventScroll:true});
+  },{signal});
+  document.addEventListener("copy",event=>{
+    // With no native text range, Firefox sends the copy event to the document body.
+    if (range && !drag && document.activeElement===paper && document.getSelection().isCollapsed && event.clipboardData) {
+      wordCopyTableCells(event,range.table,range);
+    }
+  },{signal});
+  return {clear};
+}
+
 function wordClipboardMarker(paragraph,offset,anchor,marker) {
   if (anchor?.localName!=="hyperlink") return wordInsertRuns(paragraph,{end:offset,run:anchor},marker);
   const runs = wordTextRuns(paragraph).filter(item=>anchor.contains(item.run));
@@ -5193,6 +5466,64 @@ async function wordClipboardPatch(zip, html, attachments, marker, signal) {
   }
 }
 
+function wordRestoreClipboardTableProperties(html,blocks) {
+  if (!/data-(?:word-(?:exact-row-height|zero-padding|grid-gap|cell-direction|cell-no-wrap)|tbl-header|cant-split)/.test(html)) return;
+  const fragment = document.createElement("template");
+  fragment.innerHTML = html;
+  const sourceTables = fragment.content.querySelectorAll("table");
+  const tables = blocks.flatMap(block=>[
+    ...(block.localName==="tbl"?[block]:[]),...block.getElementsByTagNameNS(yr,"tbl")
+  ]);
+  if (tables.length!==sourceTables.length) return;
+  for (const [index,table] of tables.entries()) {
+    const sourceRows = sourceTables[index].rows;
+    const rows = Array.from(table.children).filter(row=>row.localName==="tr");
+    if (rows.length!==sourceRows.length) continue;
+    for (const [rowIndex,row] of rows.entries()) {
+      const sourceRow = sourceRows[rowIndex];
+      for (const property of ["tblHeader","cantSplit"]) {
+        const value = sourceRow.dataset[property];
+        if (value==="0" || value==="1") wordChild(wordChild(row,"trPr"),property,{val:value});
+      }
+      const twips = Number(sourceRow.dataset.wordExactRowHeight);
+      if (Number.isSafeInteger(twips) && twips>0) {
+        // HTML height alone is converted to an at-least height by the importer.
+        wordChild(wordChild(row,"trPr"),"trHeight",{val:twips,hRule:"exact"});
+      }
+      if (!sourceRow.querySelector(":scope > :is([data-word-zero-padding],[data-word-grid-gap],[data-word-cell-direction],[data-word-cell-no-wrap])")) continue;
+      const cells = Array.from(row.children).filter(cell=>{
+        if (cell.localName!=="tc") return false;
+        const merge = wordFind(wordFind(cell,"tcPr"),"vMerge");
+        return !merge || an(merge)==="restart";
+      });
+      if (cells.length!==sourceRow.cells.length) continue;
+      const gaps = {before:0,after:0};
+      for (const [cellIndex,cell] of cells.entries()) {
+        const source = sourceRow.cells[cellIndex];
+        const side = source.dataset.wordGridGap;
+        if ((side==="before" || side==="after") && !source.hasChildNodes()) {
+          gaps[side] += source.colSpan;
+          cell.remove();
+          continue;
+        }
+        const {wordCellDirection:direction,wordCellNoWrap:noWrap} = source.dataset;
+        if (wordCellWritingModes.has(direction)) wordChild(wordChild(cell,"tcPr"),"textDirection",{val:direction});
+        if (noWrap==="0" || noWrap==="1") wordChild(wordChild(cell,"tcPr"),"noWrap",{val:noWrap});
+        if (!source.hasAttribute("data-word-zero-padding")) continue;
+        const zeroSides = ["top","left","bottom","right"].filter(side=>source.style.getPropertyValue("padding-"+side)==="0px");
+        if (!zeroSides.length) continue;
+        // The importer omits cell margins when all specified padding is zero.
+        const properties = wordChild(cell,"tcPr");
+        if (wordFind(properties,"tcMar")) continue;
+        const margins = wordChild(properties,"tcMar");
+        for (const side of zeroSides) wordChild(margins,side,{type:"dxa",w:0});
+      }
+      if (gaps.before) wordChild(wordChild(row,"trPr"),"gridBefore",{val:gaps.before});
+      if (gaps.after) wordChild(wordChild(row,"trPr"),"gridAfter",{val:gaps.after});
+    }
+  }
+}
+
 async function wordClipboardPaste(context,{html,text,attachments},caret,signal) {
   const {zip,xml,paragraph,selection} = context;
   const paragraphs = wordBodyParagraphs(xml);
@@ -5264,6 +5595,7 @@ async function wordClipboardPaste(context,{html,text,attachments},caret,signal) 
       ));
       if (hasContent) {
         wordRenamePastedBookmarks(blocks,xml);
+        wordRestoreClipboardTableProperties(html,blocks);
         output = patchedZip;
         documentXml = patchedXml;
         inserted = blocks;
@@ -5883,10 +6215,12 @@ function ou(model, options) {
     void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
+  const tableSelection = wordTableSelection(paper,signal);
 
   function flush() {
-    const clone = paper.querySelector("[data-word-preview]") ? paper.cloneNode(true) : paper;
+    const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection]") ? paper.cloneNode(true) : paper;
     if (clone!==paper) {
+      for (const cell of clone.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
       for (const display of clone.querySelectorAll("[data-word-preview]")) {
         if (display.matches("img[data-word-media]")) display.removeAttribute("src");
         else display.remove();
@@ -5909,14 +6243,17 @@ function ou(model, options) {
   function render(focus = false) {
     const display = ++generation;
     pictureSelection.select(null);
+    tableSelection.clear();
     paper.innerHTML = model.html;
     paper.classList.toggle("imported-docx",!!model.imported);
     paper.style.zoom = String(scale/100);
     paper.removeAttribute("contenteditable");
+    paper.removeAttribute("tabindex");
     paper.removeAttribute("role");
     paper.removeAttribute("aria-label");
     paper.removeAttribute("aria-multiline");
     if (model.imported) {
+      paper.tabIndex = -1;
       const {page} = model.imported;
       wrap.style.width = page.width>0 ? "min(100%,"+page.width/15+"px)" : "";
       paper.style.minHeight = page.height>0?Math.min(page.height/15,1800)+"px":"";
