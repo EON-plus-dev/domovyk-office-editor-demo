@@ -5606,6 +5606,7 @@ function wordPictureSelection(shell,paper,signal,resize) {
   },{signal});
   paper.addEventListener("focusin",event=>{
     if (event.target.matches("img[data-word-picture-path]")) select(event.target);
+    else if (selected) select(null);
   },{signal});
   paper.addEventListener("pointerdown",event=>{
     if (selected && event.target!==selected) select(null);
@@ -5734,7 +5735,10 @@ function ou(model, options) {
       .then(()=>{
         if (signal.aborted) return;
         const picture = paper.querySelector(`[data-word-index="${index}"] img[data-word-picture-path="${CSS.escape(path)}"]`);
-        if (picture) pictureSelection.select(picture);
+        if (picture) {
+          picture.focus({preventScroll:true});
+          pictureSelection.select(picture);
+        }
       })
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
