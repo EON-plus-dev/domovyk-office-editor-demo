@@ -5145,18 +5145,7 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
   const columns = table.querySelector(":scope > colgroup");
   if (columns) {
     const group = columns.cloneNode(false);
-    let width = 0;
-    for (const column of Array.from(columns.children).slice(left,right+1)) {
-      const output = column.cloneNode(false);
-      const pixels = Number(column.dataset.wordColumnWidth)/15;
-      output.removeAttribute("data-word-column-width");
-      if (pixels>0) {
-        output.style.width = pixels+"px";
-        width += pixels;
-      }
-      group.append(output);
-    }
-    if (width>0 && group.children.length===right-left+1) copy.style.width = width+"px";
+    group.append(...Array.from(columns.children).slice(left,right+1).map(column=>column.cloneNode(false)));
     copy.append(group);
   }
   const byPosition = new Map(Array.from(cells,box=>[box.top+":"+box.left,box]));
@@ -5199,6 +5188,22 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
       }
     }
     lines.push(line.join("\t"));
+  }
+  for (const copiedTable of [copy,...copy.querySelectorAll("table")]) {
+    const copiedColumns = copiedTable.querySelectorAll(":scope > colgroup > col");
+    const count = copiedTable===copy ? right-left+1 : copiedColumns.length;
+    let width = 0;
+    let specified = 0;
+    for (const column of copiedColumns) {
+      const pixels = Number(column.dataset.wordColumnWidth)/15;
+      column.removeAttribute("data-word-column-width");
+      if (pixels>0) {
+        column.style.width = pixels+"px";
+        width += pixels;
+        specified++;
+      }
+    }
+    if (width>0 && specified===count) copiedTable.style.width = width+"px";
   }
   for (const cell of copy.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
   event.clipboardData.setData("text/html",copy.outerHTML);
