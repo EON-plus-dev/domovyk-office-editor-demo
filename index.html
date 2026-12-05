@@ -2850,7 +2850,8 @@ function $g(t, o) {
     r.style.breakBefore = "page";
     r.dataset.wordPageBreak = "";
   }
-  function styleRun(span, prop) {
+  function drawRun(span, run) {
+    const prop = wordFind(run,"rPr");
     const chain = o.styles.chain("character",an(wordFind(prop,"rStyle")));
     const styles = [...runLayers,...chain.map(style=>wordFind(style,"rPr")).filter(Boolean)];
     const properties = [prop,...styles.slice().reverse(),o.styles.run].filter(Boolean);
@@ -2885,17 +2886,26 @@ function $g(t, o) {
     if (toggle("caps")) span.style.textTransform = "uppercase";
     const underline = wordPreviewProperty(properties,"u");
     const underlined = wordPreviewEnabled(underline);
-    const lines = [];
-    if (underlined) lines.push("underline");
-    if (toggle("strike") || toggle("dstrike")) lines.push("line-through");
-    if (lines.length) span.style.textDecorationLine = lines.join(" ");
     const underlineStyle = {double:"double",dotted:"dotted",dash:"dashed",wave:"wavy"}[an(underline)];
-    if (underlined && underlineStyle) {
-      span.style.textDecorationStyle = underlineStyle;
-      span.dataset.wordDecoration = "";
+    const doubleStrike = toggle("dstrike");
+    const strike = doubleStrike || toggle("strike");
+    const content = underlined && strike ? document.createElement("span") : span;
+    if (strike) {
+      span.style.textDecorationLine = "line-through";
+      if (doubleStrike) {
+        span.style.textDecorationStyle = "double";
+        span.dataset.wordDecoration = "";
+      }
+    }
+    if (underlined) {
+      content.style.textDecorationLine = "underline";
+      if (underlineStyle) content.style.textDecorationStyle = underlineStyle;
+      if (underlineStyle || strike) content.dataset.wordDecoration = "";
     }
     const vertical = value("vertAlign");
     if (vertical==="superscript" || vertical==="subscript") span.style.verticalAlign = vertical==="subscript"?"sub":"super";
+    l(run,content);
+    if (content!==span) span.append(content);
     return {bold,italics:italic,underline:underlined};
   }
   if (!e) {
@@ -2942,10 +2952,8 @@ function $g(t, o) {
         }
       }
       if (node.localName === "r") {
-        let a = document.createElement("span"),
-          f = hr(node, "rPr");
-        styleRun(a,f);
-        l(node, a);
+        const a = document.createElement("span");
+        drawRun(a,node);
         const texts = Array.from(node.children).filter(child=>child.localName==="t");
         if (node.parentElement===t && texts.length===1 && Array.from(node.children).every(child=>["t","rPr"].includes(child.localName))) {
           a.dataset.control = o.controls.length;
@@ -2972,8 +2980,7 @@ function $g(t, o) {
     i.forEach((run,index)=>{
       const span = document.createElement("span");
       span.dataset.run = index;
-      runFormats.push(styleRun(span,hr(run,"rPr")));
-      l(run,span);
+      runFormats.push(drawRun(span,run));
       r.append(span);
     }),
     !r.textContent &&
