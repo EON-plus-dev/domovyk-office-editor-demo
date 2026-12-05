@@ -4802,26 +4802,36 @@ function wordClipboardImageName(source) {
   catch { return name; }
 }
 
-function wordClipboardPictureSlots(html) {
+function wordClipboardPictureSlots(html,attachments) {
   if (!/<img\b[^>]*\bsrc\s*=\s*["']?file:/i.test(html)) return [];
   const root = document.createElement("template");
   root.innerHTML = html;
   const generator = root.content.querySelector('meta[name="generator"]');
   if (!generator?.content.startsWith("LibreOffice ")) return [];
-  const slots = Array.from(root.content.querySelectorAll("img"),img=>({
+  const elements = Array.from(root.content.querySelectorAll("img"));
+  const slots = elements.map(img=>({
     source: img.getAttribute("src")?.trim() ?? "",
     width: Number(img.getAttribute("width")),
     height: Number(img.getAttribute("height")),
   }));
-  const names = new Set(slots.map(slot=>wordClipboardImageName(slot.source).toLowerCase()));
-  return names.size===slots.length && slots.every(({source,width,height})=>
-    /^file:\/\/\/.*\.(?:png|jpe?g|gif|bmp)$/i.test(source) && width>0 && height>0) ? slots : [];
+  const names = new Map();
+  for (const {source} of slots) {
+    const name = wordClipboardImageName(source).toLowerCase();
+    names.set(name,(names.get(name)??0)+1);
+  }
+  if (attachments.length) wordClipboardImages(root.content,attachments,Object.create(null));
+  return slots.map((slot,index)=>({
+    ...slot,
+    recover: /^file:\/\/\//i.test(slot.source) && slot.width>0 && slot.height>0 &&
+      names.get(wordClipboardImageName(slot.source).toLowerCase())===1 &&
+      elements[index].getAttribute("src")?.trim()===slot.source,
+  }));
 }
 
 function wordClipboardPictureBody(html) {
   const body = html.search(/<body(?=[\s>])/i);
   // LibreOffice may change temporary paths and link styles on the second read.
-  return html.slice(Math.max(0,body)).replace(/(\bsrc\s*=\s*["'])file:\/\/\/[^"']*?_tmp_([0-9a-f]+\.(?:png|jpe?g|gif|bmp))(?=["'])/gi,"$1clipboard:$2");
+  return html.slice(Math.max(0,body)).replace(/(\bsrc\s*=\s*["'])file:\/\/\/[^"']*?_tmp_([0-9a-f]+\.[a-z0-9]+)(?=["'])/gi,"$1clipboard:$2");
 }
 
 function wordClipboardPictureReader() {
@@ -4842,13 +4852,18 @@ function wordClipboardPictureReader() {
       const {clipboardData} = event;
       const html = clipboardData.getData("text/html");
       const source = clipboardData.getData("text/rtf");
-      const images = [];
-      const marker = /\\(png|jpeg)blip\b/g;
-      for (let match; (match=marker.exec(source));) {
-        const start = marker.lastIndex;
+      const groups = Array.from(source.matchAll(/\{\\\*\\shppict\s*\{\\pict\b/g));
+      const images = Array(groups.length).fill(null);
+      for (const [index,group] of groups.entries()) {
+        const headerStart = group.index+group[0].length;
+        const alternative = source.indexOf("{\\nonshppict",headerStart);
+        const boundary = Math.min(groups[index+1]?.index ?? source.length,alternative<0?source.length:alternative);
+        const header = source.slice(headerStart,Math.min(boundary,headerStart+65536));
+        const match = /(?<!\\)\\(png|jpeg)blip\b/.exec(header);
+        if (!match) continue;
+        const start = headerStart+match.index+match[0].length;
         const end = source.indexOf("}",start);
-        if (end===-1) break;
-        marker.lastIndex = end+1;
+        if (end===-1 || end>=boundary) continue;
         const hex = source.slice(start,end).replace(/\s/g,"").toLowerCase();
         const png = match[1]==="png";
         const valid = png
@@ -4860,14 +4875,16 @@ function wordClipboardPictureReader() {
         const type = "image/"+match[1];
         if (png) {
           const header = new DataView(bytes.buffer);
-          images.push({bytes:bytes.buffer,type,width:header.getUint32(16),height:header.getUint32(20)});
+          images[index] = {bytes:bytes.buffer,type,width:header.getUint32(16),height:header.getUint32(20)};
         } else {
-          const bitmap = await createImageBitmap(new Blob([bytes],{type}));
-          images.push({bytes:bytes.buffer,type,width:bitmap.width,height:bitmap.height});
-          bitmap.close();
+          try {
+            const bitmap = await createImageBitmap(new Blob([bytes],{type}));
+            images[index] = {bytes:bytes.buffer,type,width:bitmap.width,height:bitmap.height};
+            bitmap.close();
+          } catch { /* An unsupported image keeps its place in the sequence. */ }
         }
       }
-      parent.postMessage({html,images},"*",images.map(image=>image.bytes));
+      parent.postMessage({html,images},"*",images.filter(Boolean).map(image=>image.bytes));
     } catch {
       parent.postMessage({images:[]},"*");
     } finally { reading = false; }
@@ -4876,6 +4893,7 @@ function wordClipboardPictureReader() {
 
 function wordReadClipboardPictures(html,slots,signal) {
   const expected = wordClipboardPictureBody(html);
+  const needed = slots.filter(slot=>slot.recover).length;
   const dialog = document.createElement("dialog");
   dialog.className = "excel-command word-clipboard-pictures";
   dialog.setAttribute("aria-label","Вставити зображення з LibreOffice");
@@ -4896,6 +4914,7 @@ function wordReadClipboardPictures(html,slots,signal) {
     <script>(${wordClipboardPictureReader.toString()})();</${"script"}>`;
   return new Promise(resolve=>{
     const lifetime = new AbortController();
+    let recovered = [];
     const finish = files=>{
       lifetime.abort();
       dialog.close();
@@ -4904,7 +4923,7 @@ function wordReadClipboardPictures(html,slots,signal) {
     };
     const status = dialog.querySelector('[role="status"]');
     dialog.querySelector("[data-cancel]").onclick = ()=>finish(null);
-    dialog.querySelector("[data-partial]").onclick = ()=>finish([]);
+    dialog.querySelector("[data-partial]").onclick = ()=>finish(recovered);
     dialog.addEventListener("cancel",event=>{ event.preventDefault(); finish(null); },{signal:lifetime.signal});
     signal.addEventListener("abort",()=>finish(null),{once:true,signal:lifetime.signal});
     frame.addEventListener("load",()=>frame.contentWindow.postMessage("focus","*"),{once:true,signal:lifetime.signal});
@@ -4915,6 +4934,7 @@ function wordReadClipboardPictures(html,slots,signal) {
         return;
       }
       if (event.data==="reading") {
+        recovered = [];
         status.hidden = false;
         status.textContent = "Зчитуємо рисунки…";
         return;
@@ -4922,19 +4942,21 @@ function wordReadClipboardPictures(html,slots,signal) {
       if (!Array.isArray(event.data?.images)) return;
       const {html:represented,images} = event.data;
       const sameContent = typeof represented==="string" && wordClipboardPictureBody(represented)===expected;
-      if (sameContent && images.length===slots.length && images.every((image,index)=>{
-        if (!(image?.bytes instanceof ArrayBuffer) || !["image/png","image/jpeg"].includes(image.type)) return false;
-        const {width,height} = slots[index];
-        const ratio = image.width/image.height;
-        return Math.abs(ratio*height/width-1)<0.02;
-      })) {
-        finish(images.map(({bytes,type},index)=>new File([bytes],wordClipboardImageName(slots[index].source),{type})));
-      } else {
-        status.hidden = false;
-        status.textContent = represented && !sameContent
-          ? "Вміст буфера змінився. Скопіюйте фрагмент ще раз і почніть вставлення з документа."
-          : "Браузер не передав усі рисунки з цього фрагмента.";
+      recovered = sameContent && images.length===slots.length ? images.flatMap((image,index)=>{
+        const {source,width,height,recover} = slots[index];
+        if (!recover || !(image?.bytes instanceof ArrayBuffer) || !["image/png","image/jpeg"].includes(image.type)) return [];
+        if (!(Math.abs(image.width*height/(image.height*width)-1)<0.02)) return [];
+        return [new File([image.bytes],wordClipboardImageName(source),{type:image.type})];
+      }) : [];
+      if (recovered.length===needed) {
+        finish(recovered);
+        return;
       }
+      status.hidden = false;
+      status.textContent = represented && !sameContent
+        ? "Вміст буфера змінився. Скопіюйте фрагмент ще раз і почніть вставлення з документа."
+        : recovered.length ? `Браузер передав ${recovered.length} із ${needed} потрібних рисунків. Можна вставити доступне.`
+        : "Браузер не передав усі рисунки з цього фрагмента.";
     },{signal:lifetime.signal});
     document.body.append(dialog);
     dialog.showModal();
@@ -6154,9 +6176,9 @@ function ou(model, options) {
     if (!text && !html && !attachments.length) return;
     const location = wordClipboardRange(paper,!!model.imported);
     if (!location) return;
-    if (!attachments.length && event.clipboardData.types.includes("text/rtf")) {
-      const slots = wordClipboardPictureSlots(html);
-      if (slots.length) {
+    if (event.clipboardData.types.includes("text/rtf")) {
+      const slots = wordClipboardPictureSlots(html,attachments);
+      if (slots.some(slot=>slot.recover)) {
         const files = await wordReadClipboardPictures(html,slots,signal);
         if (!files || signal.aborted) return;
         attachments.push(...files);
