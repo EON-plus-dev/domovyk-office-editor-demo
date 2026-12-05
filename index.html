@@ -3482,22 +3482,17 @@ function wordUnchangedXml(before,after) {
   const saved = wordXml(after).documentElement;
   const declarations = "http://www.w3.org/2000/xmlns/";
   const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-  const added = new Set();
   for (const attr of Array.from(saved.attributes)) {
     if (attr.namespaceURI===declarations && !original.hasAttributeNS(declarations,attr.localName)) {
-      added.add(attr.localName);
       saved.removeAttributeNode(attr);
     }
   }
+  const previous = original.getAttributeNodeNS(compatibility,"Ignorable");
   const ignorable = saved.getAttributeNodeNS(compatibility,"Ignorable");
-  if (ignorable) {
-    const previous = original.getAttributeNodeNS(compatibility,"Ignorable");
-    const originalPrefixes = new Set((previous?.value ?? "").split(/\s+/).filter(Boolean));
-    const savedPrefixes = new Set(ignorable.value.split(/\s+/).filter(prefix=>prefix && !added.has(prefix)));
-    if (originalPrefixes.size===savedPrefixes.size && [...savedPrefixes].every(prefix=>originalPrefixes.has(prefix))) {
-      if (previous) ignorable.value = previous.value;
-      else saved.removeAttributeNode(ignorable);
-    }
+  // The patcher appends w15 to the compatibility attribute of each Word story root.
+  if (ignorable?.value===`${previous?.value ?? ""} w15`.trim()) {
+    if (previous) ignorable.value = previous.value;
+    else saved.removeAttributeNode(ignorable);
   }
   return original.isEqualNode(saved);
 }
