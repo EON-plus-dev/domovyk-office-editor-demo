@@ -2748,7 +2748,8 @@ function $g(t, o) {
       if (node.localName==="hyperlink") {
         const id = node.getAttributeNS(wordRelationshipNS,"id");
         const target = o.relations.get(id);
-        if (target && /^(https?:\/\/|mailto:)/i.test(target)) {
+        const protocol = target?.match(/^[a-z]+:/i)?.[0].toLowerCase();
+        if (wordLinkProtocols.has(protocol)) {
           const anchor = an(node,"anchor");
           const link = document.createElement("a");
           link.href = anchor && !target.includes("#") ? target+"#"+anchor : target;
@@ -4094,12 +4095,14 @@ function wordRequired(value,label) {
   return value.trim();
 }
 
+const wordLinkProtocols = new Set(["http:","https:","mailto:","tel:"]);
+
 function wordLinkTarget(url) {
   if (/^#\w+$/u.test(url)) return url;
   let parsed;
   try { parsed = new URL(url); }
   catch { throw Error("Введіть абсолютну адресу або #назву_закладки."); }
-  if (!["http:","https:","mailto:","tel:"].includes(parsed.protocol)) throw Error("Підтримуються HTTP(S), електронна пошта, телефон і закладки.");
+  if (!wordLinkProtocols.has(parsed.protocol)) throw Error("Підтримуються HTTP(S), електронна пошта, телефон і закладки.");
   return parsed.href;
 }
 
