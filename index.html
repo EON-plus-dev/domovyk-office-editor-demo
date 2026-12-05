@@ -3132,7 +3132,21 @@ function* wordRenderContent(t,o,u){
       const nextMerges = new Map();
       const top = rowIndex===0 ? tableEdge("top") : insideH;
       const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
-      const cells = Array.from(row.children).filter(element=>element.localName==="tc");
+      const cells = [];
+      for (const cell of row.children) {
+        if (cell.localName!=="tc") continue;
+        const properties = wordFind(cell,"tcPr");
+        const span = Math.max(1,Number(an(wordFind(properties,"gridSpan"))) || 1);
+        const horizontal = wordFind(properties,"hMerge");
+        const mode = an(horizontal) || (horizontal?"continue":"");
+        const previous = cells.at(-1);
+        if (mode==="continue" && previous?.merged) {
+          previous.span += span;
+          previous.content.push(cell);
+        } else {
+          cells.push({properties,span,content:[cell],merged:mode==="restart"});
+        }
+      }
       const rowProperties = wordFind(row,"trPr");
       for (const property of ["tblHeader","cantSplit"]) {
         const setting = wordFind(rowProperties,property);
@@ -3148,11 +3162,9 @@ function* wordRenderContent(t,o,u){
       }
       let column = Number(an(wordFind(rowProperties,"gridBefore"))) || 0;
       addGridGap(tr,column,"before");
-      for (const [cellIndex,cell] of cells.entries()) {
-        const properties = wordFind(cell,"tcPr");
+      for (const [cellIndex,{properties,span,content}] of cells.entries()) {
         const cellBorders = wordFind(properties,"tcBorders");
         const directBottom = wordFind(cellBorders,"bottom");
-        const span = Math.max(1,Number(an(wordFind(properties,"gridSpan"))) || 1);
         const key = column+":"+span;
         column += span;
         const merge = wordFind(properties,"vMerge");
@@ -3200,7 +3212,7 @@ function* wordRenderContent(t,o,u){
             if (padding===0) td.dataset.wordZeroPadding = "";
           }
         }
-        yield* wordRenderContent(cell,td,u);
+        for (const cell of content) yield* wordRenderContent(cell,td,u);
       }
       addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0,"after");
       previousMerges = nextMerges;
