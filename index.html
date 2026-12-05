@@ -5135,7 +5135,7 @@ function wordCopyTableCells(event,table,{cells,top,bottom,left,right}) {
     for (let column=left;column<=right;column++) {
       const box = byPosition.get(row+":"+column);
       if (box) {
-        const text = box.cell.innerText.trim();
+        const text = box.cell.innerText;
         line.push(/["\t\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text);
         output.append(box.cell.cloneNode(true));
         for (let index=column;index<=box.right;index++) occupied[index] = box.bottom+1;
@@ -5164,7 +5164,6 @@ function wordTableSelection(paper,signal) {
   function clear() {
     drag = null;
     if (!range) return;
-    if (paper.contains(document.getSelection().anchorNode)) document.getSelection().removeAllRanges();
     range = null;
     mark(new Set());
   }
@@ -5200,8 +5199,14 @@ function wordTableSelection(paper,signal) {
   document.addEventListener("pointercancel",event=>{
     if (drag?.id===event.pointerId) clear();
   },{signal});
+  paper.addEventListener("dragstart",event=>{
+    if (drag && event.target.closest("a[href]")) event.preventDefault();
+  },{signal});
   paper.addEventListener("focusout",event=>{
     if (!drag && range && !paper.contains(event.relatedTarget)) clear();
+  },{signal});
+  document.addEventListener("selectionchange",()=>{
+    if (range && !drag && !document.getSelection().isCollapsed) clear();
   },{signal});
   paper.addEventListener("keydown",event=>{
     if (event.key!=="Escape" || !range) return;
@@ -5212,7 +5217,7 @@ function wordTableSelection(paper,signal) {
   },{signal});
   document.addEventListener("copy",event=>{
     // With no native text range, Firefox sends the copy event to the document body.
-    if (range && !drag && document.activeElement===paper && event.clipboardData) {
+    if (range && !drag && document.activeElement===paper && document.getSelection().isCollapsed && event.clipboardData) {
       wordCopyTableCells(event,range.table,range);
     }
   },{signal});
