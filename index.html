@@ -3042,8 +3042,12 @@ function wordRenderList(paragraph,host,lists,marker) {
 }
 
 const wordCellWritingModes = new Map([
-  ["lrTb","horizontal-tb"],["tbRl","vertical-rl"],["btLr","sideways-lr"],
-  ["lrTbV","horizontal-tb"],["tbRlV","vertical-rl"],["tbLrV","vertical-lr"]
+  ["lrTb","horizontal-tb"],["tb","horizontal-tb"],
+  ["tbRl","vertical-rl"],["rl","vertical-rl"],
+  ["btLr","sideways-lr"],["lr","sideways-lr"],
+  ["lrTbV","horizontal-tb"],["tbV","horizontal-tb"],
+  ["tbRlV","vertical-rl"],["rlV","vertical-rl"],
+  ["tbLrV","vertical-lr"],["lrV","vertical-lr"]
 ]);
 
 const wordTableOnOff = node=>["0","false","off"].includes(an(node))?"0":"1";
