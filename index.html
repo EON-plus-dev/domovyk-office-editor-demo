@@ -6037,7 +6037,6 @@ function ou(model, options) {
     void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
-  paper.tabIndex = -1;
   const tableSelection = wordTableSelection(paper,signal);
 
   function flush() {
@@ -6071,10 +6070,12 @@ function ou(model, options) {
     paper.classList.toggle("imported-docx",!!model.imported);
     paper.style.zoom = String(scale/100);
     paper.removeAttribute("contenteditable");
+    paper.removeAttribute("tabindex");
     paper.removeAttribute("role");
     paper.removeAttribute("aria-label");
     paper.removeAttribute("aria-multiline");
     if (model.imported) {
+      paper.tabIndex = -1;
       const {page} = model.imported;
       wrap.style.width = page.width>0 ? "min(100%,"+page.width/15+"px)" : "";
       paper.style.minHeight = page.height>0?Math.min(page.height/15,1800)+"px":"";
