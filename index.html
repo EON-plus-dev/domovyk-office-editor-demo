@@ -4612,6 +4612,18 @@ function wordClipboardMarker(paragraph,offset,anchor,marker) {
   return anchor;
 }
 
+function wordParagraphFormatMatches(source,destination) {
+  return Array.from(source?.children ?? []).every(property=>{
+    if (property.localName==="sectPr") return true;
+    const saved = wordFind(destination,property.localName);
+    if (property.localName==="pStyle" || property.localName==="jc") {
+      const defaultValue = property.localName==="pStyle" ? "Normal" : "left";
+      return (an(property) || defaultValue)===(an(saved) || defaultValue);
+    }
+    return property.isEqualNode(saved);
+  });
+}
+
 async function wordClipboardPaste(context,{html,text},caret) {
   const {zip,xml,paragraph,selection} = context;
   const paragraphs = wordBodyParagraphs(xml);
@@ -4700,16 +4712,8 @@ async function wordClipboardPaste(context,{html,text},caret) {
   const trailing = hasRight ? final.nextElementSibling : null;
   const firstProperties = wordFind(first,"pPr");
   // Keep a differently formatted paragraph separate from the surrounding text.
-  const sameParagraphFormat = Array.from(firstProperties?.children ?? []).every(property=>{
-    const destination = wordFind(firstProps,property.localName);
-    if (property.localName==="pStyle" || property.localName==="jc") {
-      const defaultValue = property.localName==="pStyle" ? "Normal" : "left";
-      return an(property)===(an(destination) || defaultValue);
-    }
-    return property.isEqualNode(destination);
-  });
   const inline = plain || (inserted.length===1 && first.localName==="p" &&
-    sameParagraphFormat && !wordFind(firstProperties,"numPr"));
+    wordParagraphFormatMatches(firstProperties,firstProps) && !wordFind(firstProperties,"numPr"));
   if (plain && destinationStyle) {
     for (const block of inserted) {
       for (const item of wordTextRuns(block)) item.run.prepend(destinationStyle.cloneNode(true));
@@ -4742,7 +4746,9 @@ async function wordClipboardPaste(context,{html,text},caret) {
   }
   let focus = final;
   let offset = wordTextRuns(final).at(-1)?.end??0;
-  if (inline && trailing) {
+  const joinTrailing = inline && trailing && (final!==first || paragraph===last ||
+    (wordParagraphFormatMatches(firstProps,lastProps) && wordParagraphFormatMatches(lastProps,firstProps)));
+  if (joinTrailing) {
     const section = wordFind(wordFind(trailing,"pPr"),"sectPr");
     if (section) wordChild(wordChild(final,"pPr"),"sectPr").replaceWith(section);
     final.append(...Array.from(trailing.children).filter(node=>node.localName!=="pPr"));
