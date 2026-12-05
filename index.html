@@ -5209,7 +5209,12 @@ function ou(model, options) {
 
   function flush() {
     const clone = paper.querySelector("[data-word-preview]") ? paper.cloneNode(true) : paper;
-    if (clone!==paper) for (const display of clone.querySelectorAll("[data-word-preview]")) display.remove();
+    if (clone!==paper) {
+      for (const display of clone.querySelectorAll("[data-word-preview]")) {
+        if (display.matches("img[data-word-media]")) display.removeAttribute("src");
+        else display.remove();
+      }
+    }
     if (clone.innerHTML!==model.html) {
       model.html = clone.innerHTML;
       changed();
