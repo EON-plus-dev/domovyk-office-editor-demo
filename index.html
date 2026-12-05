@@ -3104,6 +3104,14 @@ function* wordRenderContent(t,o,u){
     const insideV = tableEdge("insideV");
     const outerLeft = tableEdge("left","start");
     const outerRight = tableEdge("right","end");
+    const addGridGap = (row,columns)=>{
+      if (columns<1) return;
+      const gap = row.insertCell();
+      gap.colSpan = columns;
+      gap.dataset.wordGridGap = "";
+      gap.setAttribute("aria-hidden","true");
+      gap.style.cssText = "border:0;padding:0;pointer-events:none";
+    };
     let previousMerges = new Map();
     for (const [rowIndex,row] of rows.entries()) {
       const tr = table.insertRow();
@@ -3111,7 +3119,9 @@ function* wordRenderContent(t,o,u){
       const top = rowIndex===0 ? tableEdge("top") : insideH;
       const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
       const cells = Array.from(row.children).filter(element=>element.localName==="tc");
-      let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore"))) || 0;
+      const rowProperties = wordFind(row,"trPr");
+      let column = Number(an(wordFind(rowProperties,"gridBefore"))) || 0;
+      addGridGap(tr,column);
       for (const [cellIndex,cell] of cells.entries()) {
         const properties = wordFind(cell,"tcPr");
         const cellBorders = wordFind(properties,"tcBorders");
@@ -3149,6 +3159,7 @@ function* wordRenderContent(t,o,u){
         }
         yield* wordRenderContent(cell,td,u);
       }
+      addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0);
       previousMerges = nextMerges;
     }
     o.append(table);
@@ -5083,7 +5094,7 @@ function wordTableGrid(table) {
       while (occupied[column]>row.rowIndex) column++;
       const bottom = row.rowIndex+cell.rowSpan-1;
       const right = column+cell.colSpan-1;
-      cells.set(cell,{cell,top:row.rowIndex,bottom,left:column,right});
+      if (!cell.hasAttribute("data-word-grid-gap")) cells.set(cell,{cell,top:row.rowIndex,bottom,left:column,right});
       while (column<=right) occupied[column++] = bottom+1;
     }
   }
