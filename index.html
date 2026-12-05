@@ -548,8 +548,9 @@ function excelShiftFormulaReference(text,firstText,lastText,move,prefix = "") {
   const low = {row:Math.min(first.row,last.row),col:Math.min(first.col,last.col)};
   const high = {row:Math.max(first.row,last.row),col:Math.max(first.col,last.col)};
   const shifted = excelShiftCoordinates(low,high,move);
-  const format = (original,row,col) => {
-    const [, fixedCol,, fixedRow] = original.match(/^(\$?)([A-Z]+)(\$?)\d+$/i);
+  const format = (original,row,col,rowOrigin = original) => {
+    const fixedCol = original.startsWith("$") ? "$" : "";
+    const fixedRow = /\$\d+$/.test(rowOrigin) ? "$" : "";
     return fixedCol+xr(col)+fixedRow+row;
   };
   // A merge master can survive a deletion outside the remaining rectangle.
@@ -558,7 +559,11 @@ function excelShiftFormulaReference(text,firstText,lastText,move,prefix = "") {
     (!shifted || row > shifted[1].row || col > shifted[1].col));
   const edgeSize = move.axis === "row" ? high.col-low.col+1 : high.row-low.row+1;
   if (retained.length === edgeSize) return prefix+text;
-  const extra = retained.map(({row,col})=>prefix+format(lastText ?? firstText,row,col));
+  const extra = retained.map(({row,col})=>{
+    const rowOrigin = row === first.row && (row !== last.row || col !== last.col) ? firstText : lastText ?? firstText;
+    const colOrigin = col === first.col && (col !== last.col || row !== last.row) ? firstText : lastText ?? firstText;
+    return prefix+format(colOrigin,row,col,rowOrigin);
+  });
   if (!shifted) return excelReferenceUnion(extra);
   const [nextLow,nextHigh] = shifted;
   if (nextLow.row === low.row && nextLow.col === low.col && nextHigh.row === high.row && nextHigh.col === high.col) return prefix+text;
@@ -586,7 +591,9 @@ function excelShiftFormulaAxis(firstText,lastText,move,prefix) {
   const start = columns ? move.col : move.row;
   const shifted = excelShiftSpan(low,high,start,move.delta);
   const retained = start === high ? [...move.retained?.values() ?? []] : [];
-  const extra = retained.map(({row,col})=>prefix+xr(col)+row);
+  const fixedEdge = (first > last ? firstText : lastText).startsWith("$");
+  const extra = retained.map(({row,col})=>
+    prefix+(!columns || fixedEdge ? "$" : "")+xr(col)+(columns || fixedEdge ? "$" : "")+row);
   if (!shifted) return excelReferenceUnion(extra);
   if (shifted[1] > limit) throw Error("Посилання вийде за межі аркуша Excel.");
   if (shifted[0] === low && shifted[1] === high) return text;
