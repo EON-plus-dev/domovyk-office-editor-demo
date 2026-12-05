@@ -5586,8 +5586,16 @@ function wordPictureSelection(shell,paper,signal,resize) {
   }
 
   function clamp(factor) {
-    const size = Math.max(Number(selected.getAttribute("width")),Number(selected.getAttribute("height")));
-    return Math.max(12/size,Math.min(3000/size,factor));
+    const size = Math.max(selected.clientWidth,selected.clientHeight);
+    const paragraph = selected.closest("[data-word-index]");
+    const available = paragraph ? paragraph.clientWidth/selected.clientWidth : Infinity;
+    return Math.max(12/size,Math.min(3000/size,available,factor));
+  }
+
+  function commit(factor) {
+    if (Math.abs(factor-1)<=0.001) return;
+    const visibleScale = Math.min(1,selected.clientWidth/Number(selected.getAttribute("width")));
+    resize(selected,factor*visibleScale);
   }
 
   paper.addEventListener("click",event=>{
@@ -5599,8 +5607,8 @@ function wordPictureSelection(shell,paper,signal,resize) {
   paper.addEventListener("focusin",event=>{
     if (event.target.matches("img[data-word-picture-path]")) select(event.target);
   },{signal});
-  document.addEventListener("pointerdown",event=>{
-    if (selected && event.target!==selected && !frame.contains(event.target)) select(null);
+  paper.addEventListener("pointerdown",event=>{
+    if (selected && event.target!==selected) select(null);
   },{signal});
   shell.addEventListener("keydown",event=>{
     if (!selected || event.key!=="Escape") return;
@@ -5612,7 +5620,7 @@ function wordPictureSelection(shell,paper,signal,resize) {
   frame.addEventListener("keydown",event=>{
     if (!selected || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    resize(selected,clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
+    commit(clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
   },{signal});
   frame.addEventListener("pointerdown",event=>{
     const {corner} = event.target.dataset;
@@ -5635,7 +5643,7 @@ function wordPictureSelection(shell,paper,signal,resize) {
     const {factor} = drag;
     drag = null;
     draw();
-    if (Math.abs(factor-1)>0.001) resize(selected,factor);
+    commit(factor);
   },{signal});
   frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
   window.addEventListener("resize",draw,{signal});
