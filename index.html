@@ -6158,7 +6158,10 @@ function ou(model, options) {
     selection = location;
     selectedBlock = location.index;
     const caret = {};
+    const editor = event.target;
+    const range = document.getSelection().getRangeAt(0).cloneRange();
     paper.setAttribute("aria-busy","true");
+    paper.inert = true;
     // Native clipboard data must be captured before the paste event ends.
     let source = "";
     if (slots.some(slot=>slot.recover)) {
@@ -6171,13 +6174,24 @@ function ou(model, options) {
       const recovered = await reading;
       return wordClipboardPaste(context,{html,text,attachments:[...attachments,...recovered]},caret,signal);
     }})
+      .finally(()=>{
+        paper.inert = false;
+        paper.removeAttribute("aria-busy");
+      })
       .then(()=>{
         if (signal.aborted) return;
         wordRestoreCaret(paper,caret);
         if (caret.missingImages) notify(wordClipboardImageNotice,true);
       })
-      .catch(error=>{ if (!signal.aborted) notify(error.message,true); })
-      .finally(()=>paper.removeAttribute("aria-busy"));
+      .catch(error=>{
+        if (signal.aborted) return;
+        if (document.activeElement===document.body || paper.contains(document.activeElement)) {
+          editor.focus({preventScroll:true});
+          document.getSelection().removeAllRanges();
+          document.getSelection().addRange(range);
+        }
+        notify(error.message,true);
+      });
   },{signal});
   paper.addEventListener("beforeinput",event=>{
     if (event.inputType==="insertParagraph" && model.imported && event.target.dataset.paragraph!==undefined) {
