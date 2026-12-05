@@ -1835,6 +1835,9 @@ async function excelCsvExport(sheet,delimiter,title) {
   setTimeout(() => URL.revokeObjectURL(url),30000);
 }
 
+// ExcelJS 4.4 uses the 1900 serials for validation even in a 1904 workbook.
+const excelDateSystemOffset = 1462;
+
 async function excelLoadWorkbook(book,buffer) {
   const zip = await Ri.default.loadAsync(buffer);
   const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo),book.xlsx.load(buffer)]);
@@ -1843,6 +1846,14 @@ async function excelLoadWorkbook(book,buffer) {
   if (calc != null) book.calcProperties.fullCalcOnLoad = ["1","true"].includes(calc);
   for (const sheet of book.worksheets) {
     const sheetXml = await tr(zip,paths.get(sheet.name));
+    if (book.properties.date1904) {
+      const validations = new Set(Object.values(sheet.dataValidations.model));
+      for (const rule of validations) {
+        if (rule.type === "date" && rule.formulae) {
+          rule.formulae = rule.formulae.map(date=>new Date(date.getTime()+excelDateSystemOffset*86400000));
+        }
+      }
+    }
     // ExcelJS 4.4 writes row breaks but does not restore them on import.
     sheet.rowBreaks = De(pe(sheetXml,"rowBreaks"),"brk").map(element =>
       Object.fromEntries([...element.attributes].map(attribute => [attribute.name,Number(attribute.value)]))
@@ -1868,7 +1879,7 @@ async function excelLoadWorkbook(book,buffer) {
   return book;
 }
 
-function excelWriteWorkbook(book) {
+async function excelWriteWorkbook(book) {
   // Keep blank note anchors in sheet XML with the default vertical alignment.
   // ExcelJS cannot reattach a note when its cell is absent from that XML.
   for (const sheet of book.worksheets) {
@@ -1882,7 +1893,31 @@ function excelWriteWorkbook(book) {
       }
     }
   }
-  return book.xlsx.writeBuffer();
+  const bytes = await book.xlsx.writeBuffer();
+  const dateValidationSheets = book.properties.date1904 ? book.worksheets.filter(sheet =>
+    Object.values(sheet.dataValidations.model).some(rule=>rule.type === "date")
+  ) : [];
+  if (!dateValidationSheets.length) return bytes;
+  const zip = await Ri.default.loadAsync(bytes);
+  const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo)]);
+  const paths = Jg(bookXml,relations);
+  for (const sheet of dateValidationSheets) {
+    const path = paths.get(sheet.name);
+    const xml = await tr(zip,path);
+    for (const rule of De(pe(xml,"dataValidations"),"dataValidation")) {
+      if (rule.getAttribute("type") !== "date") continue;
+      for (const formula of rule.children) {
+        if (!["formula1","formula2"].includes(formula.localName)) continue;
+        const value = Number(formula.textContent);
+        if (!formula.textContent.trim() || !Number.isFinite(value)) {
+          throw Error("Не вдалося зберегти календарну межу перевірки в системі дат 1904.");
+        }
+        formula.textContent = String(value-excelDateSystemOffset);
+      }
+    }
+    cn(zip,path,xml);
+  }
+  return zip.generateAsync({type:"uint8array",compression:"DEFLATE"});
 }
 
 var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document",yr="http://schemas.openxmlformats.org/wordprocessingml/2006/main",Lg="http://www.w3.org/XML/1998/namespace",tu="word/document.xml",Fg=new Set(["P","DIV","H1","H2","H3","H4","H5","H6"]),eu=`<p class="eyebrow">\u041F\u041B\u0410\u041D\u0423\u0412\u0410\u041D\u041D\u042F \u041F\u0420\u041E\u0404\u041A\u0422\u0423</p>
