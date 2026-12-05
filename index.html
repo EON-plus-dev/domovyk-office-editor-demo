@@ -221,6 +221,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .excel-command select, .excel-command textarea, .excel-command input { min-width: 0; width: 100%; padding: 7px; color: inherit; background: white; border: 1px solid var(--line); border-radius: 5px; font: inherit; }
 .excel-command p { min-height: 1.4em; font-size: 13px; margin: 8px 0; }
 .excel-command p.error { color: #a32132; }
+.word-clipboard-pictures iframe { display: block; width: 100%; height: 54px; margin: 12px 0; border: 0; }
+.word-clipboard-pictures .excel-command-actions { justify-content: flex-end; }
 .excel-csv-import fieldset { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
 .excel-csv-import .excel-panel-fields { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); }
 .excel-csv-import .excel-csv-column { grid-template-columns: minmax(0,1fr) minmax(0,2fr) auto; align-items: end; margin-bottom: 8px; }
@@ -307,6 +309,13 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper select[data-control],.paper input[data-control]{font:inherit; max-width:100%; vertical-align:middle;}
 .paper img[data-word-preview]{height:auto;max-width:100%;display:block;margin:6px 0;}
 .paper img[data-word-inline-image]{display:inline-block;margin:0;vertical-align:middle;}
+.paper img[data-word-picture-path]{cursor:pointer;}
+.word-picture-selection{position:absolute;z-index:16;outline:2px solid #4d43c5;pointer-events:none;}
+.word-picture-selection button{position:absolute;width:14px;height:14px;padding:0;border:2px solid #4d43c5;border-radius:3px;background:#fff;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);}
+.word-picture-selection [data-corner="nw"]{left:0;top:0;cursor:nwse-resize;}
+.word-picture-selection [data-corner="ne"]{left:100%;top:0;cursor:nesw-resize;}
+.word-picture-selection [data-corner="sw"]{left:0;top:100%;cursor:nesw-resize;}
+.word-picture-selection [data-corner="se"]{left:100%;top:100%;cursor:nwse-resize;}
 @media(max-width:600px){.word-command-panel{max-height:64vh;} .word-quick-tools{width:100%;}}
 </style>
 </head>
@@ -4793,6 +4802,194 @@ function wordClipboardImageName(source) {
   catch { return name; }
 }
 
+function wordClipboardPictureSlots(html,attachments) {
+  if (!/<img\b[^>]*\bsrc\s*=\s*["']?file:/i.test(html)) return [];
+  const root = document.createElement("template");
+  root.innerHTML = html;
+  const generator = root.content.querySelector('meta[name="generator"]');
+  if (!generator?.content.startsWith("LibreOffice ")) return [];
+  const elements = Array.from(root.content.querySelectorAll("img"));
+  const slots = elements.map(img=>({
+    source: img.getAttribute("src")?.trim() ?? "",
+    width: Number(img.getAttribute("width")),
+    height: Number(img.getAttribute("height")),
+  }));
+  const names = new Map();
+  for (const {source} of slots) {
+    const name = wordClipboardImageName(source).toLowerCase();
+    names.set(name,(names.get(name)??0)+1);
+  }
+  if (attachments.length) wordClipboardImages(root.content,attachments,Object.create(null));
+  return slots.map((slot,index)=>({
+    ...slot,
+    recover: /^file:\/\/\//i.test(slot.source) && slot.width>0 && slot.height>0 &&
+      names.get(wordClipboardImageName(slot.source).toLowerCase())===1 &&
+      elements[index].getAttribute("src")?.trim()===slot.source,
+  }));
+}
+
+function wordClipboardPictureBody(html) {
+  const body = html.search(/<body(?=[\s>])/i);
+  // LibreOffice may change temporary paths and link styles on the second read.
+  return html.slice(Math.max(0,body)).replace(/(\bsrc\s*=\s*["'])file:\/\/\/[^"']*?_tmp_([0-9a-f]+\.[a-z0-9]+)(?=["'])/gi,"$1clipboard:$2");
+}
+
+function wordClipboardPictureReader() {
+  let reading = false;
+  const field = document.querySelector("textarea");
+  window.addEventListener("message",event=>{
+    if (event.source===parent && event.data==="focus") field.focus();
+  });
+  field.addEventListener("keydown",event=>{
+    if (event.key==="Escape") parent.postMessage("cancel","*");
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="v") parent.postMessage("reading","*");
+  });
+  field.addEventListener("paste",async event=>{
+    event.preventDefault();
+    if (reading || !event.clipboardData) return;
+    reading = true;
+    try {
+      const {clipboardData} = event;
+      const html = clipboardData.getData("text/html");
+      const source = clipboardData.getData("text/rtf");
+      const groups = Array.from(source.matchAll(/\{\\\*\\shppict\s*\{\\pict\b/g));
+      const images = Array(groups.length).fill(null);
+      for (const [index,group] of groups.entries()) {
+        const headerStart = group.index+group[0].length;
+        const alternative = source.indexOf("{\\nonshppict",headerStart);
+        const boundary = Math.min(groups[index+1]?.index ?? source.length,alternative<0?source.length:alternative);
+        const header = source.slice(headerStart,Math.min(boundary,headerStart+65536));
+        const match = /(?<!\\)\\(png|jpeg)blip\b/.exec(header);
+        if (!match) continue;
+        const start = headerStart+match.index+match[0].length;
+        const end = source.indexOf("}",start);
+        if (end===-1 || end>=boundary) continue;
+        const hex = source.slice(start,end).replace(/\s/g,"").toLowerCase();
+        const png = match[1]==="png";
+        const valid = png
+          ? hex.startsWith("89504e470d0a1a0a0000000d49484452") && hex.endsWith("0000000049454e44ae426082")
+          : hex.startsWith("ffd8ff") && hex.endsWith("ffd9");
+        if (!valid || hex.length%2 || /[^0-9a-f]/.test(hex)) continue;
+        const bytes = new Uint8Array(hex.length/2);
+        for (let i=0;i<bytes.length;i++) bytes[i] = Number.parseInt(hex.slice(2*i,2*i+2),16);
+        const type = "image/"+match[1];
+        if (png) {
+          const header = new DataView(bytes.buffer);
+          images[index] = {bytes:bytes.buffer,type,width:header.getUint32(16),height:header.getUint32(20)};
+        } else {
+          try {
+            const bitmap = await createImageBitmap(new Blob([bytes],{type}));
+            images[index] = {bytes:bytes.buffer,type,width:bitmap.width,height:bitmap.height};
+            bitmap.close();
+          } catch { /* An unsupported image keeps its place in the sequence. */ }
+        }
+      }
+      parent.postMessage({html,images},"*",images.filter(Boolean).map(image=>image.bytes));
+    } catch {
+      parent.postMessage({images:[]},"*");
+    } finally { reading = false; }
+  });
+}
+
+function wordClipboardPictureFits(image,{width,height}) {
+  return Math.abs(image.width*height/(image.height*width)-1)<0.02;
+}
+
+function wordClipboardPicturePositions(images,slots) {
+  if (images.length===slots.length) return images.map((_,index)=>index);
+  if (images.length>slots.length) return [];
+  const first = [];
+  let slot = 0;
+  for (const [index,image] of images.entries()) {
+    while (slot<slots.length && image && !wordClipboardPictureFits(image,slots[slot])) slot++;
+    if (slot===slots.length) return [];
+    first[index] = slot++;
+  }
+  // Keep a picture only when its position agrees in both valid orderings.
+  const positions = [];
+  slot = slots.length-1;
+  for (let index=images.length-1;index>=0;index--) {
+    const image = images[index];
+    while (slot>=0 && image && !wordClipboardPictureFits(image,slots[slot])) slot--;
+    if (slot===first[index]) positions[index] = slot;
+    slot--;
+  }
+  return positions;
+}
+
+function wordReadClipboardPictures(html,slots,signal) {
+  const expected = wordClipboardPictureBody(html);
+  const needed = slots.filter(slot=>slot.recover).length;
+  const dialog = document.createElement("dialog");
+  dialog.className = "excel-command word-clipboard-pictures";
+  dialog.setAttribute("aria-label","Вставити зображення з LibreOffice");
+  dialog.innerHTML = `
+    <h2>Вставити зображення з LibreOffice</h2>
+    <p>Натисніть Ctrl+V або ⌘V у полі нижче ще раз. Час читання рисунків залежить від розміру документа.</p>
+    <iframe title="Поле для вставлення рисунків" sandbox="allow-scripts"></iframe>
+    <p role="status" hidden></p>
+    <div class="excel-command-actions">
+      <button class="button secondary" type="button" data-cancel>Скасувати</button>
+      <button class="button secondary" type="button" data-partial>Вставити доступне</button>
+    </div>`;
+  const frame = dialog.querySelector("iframe");
+  frame.srcdoc = `<!doctype html><html lang="uk"><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+    <style>body{margin:2px}textarea{box-sizing:border-box;width:100%;height:46px;padding:10px;font:inherit;resize:none}</style>
+    <textarea aria-label="Вставлення рисунків" placeholder="Ctrl+V" spellcheck="false"></textarea>
+    <script>(${wordClipboardPictureReader.toString()})();</${"script"}>`;
+  return new Promise(resolve=>{
+    const lifetime = new AbortController();
+    let recovered = [];
+    const finish = files=>{
+      lifetime.abort();
+      dialog.close();
+      dialog.remove();
+      resolve(files);
+    };
+    const status = dialog.querySelector('[role="status"]');
+    dialog.querySelector("[data-cancel]").onclick = ()=>finish(null);
+    dialog.querySelector("[data-partial]").onclick = ()=>finish(recovered);
+    dialog.addEventListener("cancel",event=>{ event.preventDefault(); finish(null); },{signal:lifetime.signal});
+    signal.addEventListener("abort",()=>finish(null),{once:true,signal:lifetime.signal});
+    frame.addEventListener("load",()=>frame.contentWindow.postMessage("focus","*"),{once:true,signal:lifetime.signal});
+    window.addEventListener("message",event=>{
+      if (event.source!==frame.contentWindow || event.origin!=="null") return;
+      if (event.data==="cancel") {
+        finish(null);
+        return;
+      }
+      if (event.data==="reading") {
+        recovered = [];
+        status.hidden = false;
+        status.textContent = "Зчитуємо рисунки…";
+        return;
+      }
+      if (!Array.isArray(event.data?.images)) return;
+      const {html:represented,images} = event.data;
+      const sameContent = typeof represented==="string" && wordClipboardPictureBody(represented)===expected;
+      recovered = sameContent ? wordClipboardPicturePositions(images,slots).flatMap((slot,index)=>{
+        const image = images[index];
+        const target = slots[slot];
+        if (!target.recover || !(image?.bytes instanceof ArrayBuffer) || !["image/png","image/jpeg"].includes(image.type)) return [];
+        if (!wordClipboardPictureFits(image,target)) return [];
+        return [new File([image.bytes],wordClipboardImageName(target.source),{type:image.type})];
+      }) : [];
+      if (recovered.length===needed) {
+        finish(recovered);
+        return;
+      }
+      status.hidden = false;
+      status.textContent = represented && !sameContent
+        ? "Вміст буфера змінився. Скопіюйте фрагмент ще раз і почніть вставлення з документа."
+        : recovered.length ? `Браузер передав ${recovered.length} із ${needed} потрібних рисунків. Можна вставити доступне.`
+        : "Браузер не передав усі рисунки з цього фрагмента.";
+    },{signal:lifetime.signal});
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 function wordClipboardImages(root, attachments, images) {
   const elements = Array.from(root.querySelectorAll("img"));
   const sources = new Map();
@@ -5486,6 +5683,21 @@ function wordPanel(host, command, submit, dismiss) {
   return panel;
 }
 
+function wordPictureLayout(ref) {
+  for (let node=ref.parentElement;node;node=node.parentElement) {
+    if (node.namespaceURI===wordDrawingLayoutNS && ["inline","anchor"].includes(node.localName)) return node;
+    if (node.namespaceURI===yr && node.localName==="p") break;
+  }
+}
+
+function wordSetPictureExtent(image,extent) {
+  for (const [dimension,attribute] of [["width","cx"],["height","cy"]]) {
+    const emu = Number(extent?.getAttribute(attribute));
+    const pixels = Math.max(1,Math.round(emu/9525));
+    if (emu>0 && Number.isSafeInteger(pixels)) image[dimension] = pixels;
+  }
+}
+
 function wordDrawRunImages(node,host,model) {
   for (const ref of node.getElementsByTagNameNS(wordDrawingNS,"blip")) {
     const svg = ref.getElementsByTagNameNS(wordDrawingSvgNS,"svgBlip")[0];
@@ -5494,17 +5706,161 @@ function wordDrawRunImages(node,host,model) {
       .find(path=>path && /^media\/[^/]+\.(png|jpe?g|gif|bmp|svg)$/i.test(path) && model.zip.file("word/"+path));
     if (!file) continue;
     const image = document.createElement("img");
-    image.alt = node.getElementsByTagNameNS(wordDrawingLayoutNS,"docPr")[0]?.getAttribute("descr") || "Зображення DOCX";
+    const layout = wordPictureLayout(ref);
+    image.alt = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"docPr")[0]?.getAttribute("descr") || "Зображення DOCX";
     image.dataset.wordPreview = "";
     image.dataset.wordMedia = file;
-    if (node.getElementsByTagNameNS(wordDrawingLayoutNS,"inline").length) image.dataset.wordInlineImage = "";
-    const extent = node.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
-    for (const [dimension,attribute] of [["width","cx"],["height","cy"]]) {
-      const pixels = Math.round(Number(extent?.getAttribute(attribute))/9525);
-      if (Number.isSafeInteger(pixels) && pixels>0) image[dimension] = pixels;
+    if (layout?.localName==="inline") image.dataset.wordInlineImage = "";
+    const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+    wordSetPictureExtent(image,extent);
+    if (layout && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
+      const path = [];
+      for (let part=layout;part?.parentElement;part=part.parentElement) {
+        if (part.namespaceURI===yr && part.localName==="p") break;
+        path.unshift(Array.from(part.parentElement.children).indexOf(part));
+      }
+      image.dataset.wordPicturePath = path.join(".");
+      image.tabIndex = 0;
+      image.draggable = false;
     }
     host.append(image);
   }
+}
+
+function wordResizeDrawing(paragraph,path,factor) {
+  const layout = path.split(".").reduce((part,index)=>part?.children[index],paragraph);
+  const extent = layout?.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+  if (!extent || layout.namespaceURI!==wordDrawingLayoutNS) throw Error("Рисунок більше не доступний для зміни розміру.");
+  const transform = layout.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
+  const drawingSize = transform?.getElementsByTagNameNS(wordDrawingNS,"ext")[0];
+  for (const size of [extent,drawingSize].filter(Boolean)) {
+    for (const axis of ["cx","cy"]) {
+      const old = Number(size.getAttribute(axis));
+      if (old>0) size.setAttribute(axis,String(Math.max(1,Math.round(old*factor))));
+    }
+  }
+  return extent;
+}
+
+function wordPictureSelection(shell,paper,signal,resize) {
+  const frame = document.createElement("div");
+  frame.className = "word-picture-selection";
+  frame.hidden = true;
+  frame.setAttribute("role","group");
+  frame.setAttribute("aria-label","Розмір рисунка");
+  for (const [corner,label] of [["nw","верхнього лівого"],["ne","верхнього правого"],["sw","нижнього лівого"],["se","нижнього правого"]]) {
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.tabIndex = -1;
+    handle.dataset.corner = corner;
+    handle.setAttribute("aria-label","Змінити розмір з "+label+" кута");
+    handle.title = "Перетягніть або скористайтеся стрілками";
+    frame.append(handle);
+  }
+  shell.append(frame);
+  const handles = Array.from(frame.children);
+  let selected = null;
+  let drag = null;
+
+  function draw() {
+    if (!selected?.isConnected) { frame.hidden = true; return; }
+    const {left,top,width,height} = selected.getBoundingClientRect();
+    const origin = shell.getBoundingClientRect();
+    const {factor=1,horizontal=1,vertical=1} = drag ?? {};
+    frame.hidden = !width || !height;
+    frame.style.left = left - origin.left + (horizontal<0 ? width*(1-factor) : 0) + "px";
+    frame.style.top = top - origin.top + (vertical<0 ? height*(1-factor) : 0) + "px";
+    frame.style.width = width*factor + "px";
+    frame.style.height = height*factor + "px";
+  }
+
+  const observer = new ResizeObserver(draw);
+  function select(image) {
+    observer.disconnect();
+    selected = image;
+    drag = null;
+    if (image) observer.observe(image);
+    draw();
+  }
+
+  function clamp(factor) {
+    const size = Math.max(selected.clientWidth,selected.clientHeight);
+    const paragraph = selected.closest("[data-word-index]");
+    const available = paragraph ? paragraph.clientWidth/selected.clientWidth : Infinity;
+    return Math.max(12/size,Math.min(3000/size,available,factor));
+  }
+
+  function commit(factor) {
+    if (Math.abs(factor-1)<=0.001) return;
+    const visibleScale = Math.min(1,selected.clientWidth/Number(selected.getAttribute("width")));
+    resize(selected,factor*visibleScale);
+  }
+
+  paper.addEventListener("click",event=>{
+    if (!event.target.matches("img[data-word-picture-path]") || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    event.target.focus({preventScroll:true});
+    select(event.target);
+  },{signal});
+  paper.addEventListener("focusin",event=>{
+    if (event.target.matches("img[data-word-picture-path]")) select(event.target);
+    else if (selected) select(null);
+  },{signal});
+  paper.addEventListener("pointerdown",event=>{
+    if (selected && event.target!==selected) select(null);
+  },{signal});
+  shell.addEventListener("keydown",event=>{
+    if (!selected) return;
+    if (event.key==="Tab") {
+      const current = handles.indexOf(event.target);
+      if (event.target===selected && !event.shiftKey) {
+        event.preventDefault();
+        handles[0].focus();
+      } else if (current>=0) {
+        const next = handles[current+(event.shiftKey?-1:1)];
+        if (next || event.shiftKey) event.preventDefault();
+        (next ?? selected).focus({preventScroll:true});
+      }
+      return;
+    }
+    if (event.key!=="Escape") return;
+    event.preventDefault();
+    const image = selected;
+    if (frame.contains(document.activeElement)) image.focus({preventScroll:true});
+    select(null);
+  },{signal});
+  frame.addEventListener("keydown",event=>{
+    if (!selected || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    commit(clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
+  },{signal});
+  frame.addEventListener("pointerdown",event=>{
+    const {corner} = event.target.dataset;
+    if (!selected || !corner || event.button!==0) return;
+    event.preventDefault();
+    event.target.setPointerCapture(event.pointerId);
+    const {width,height} = selected.getBoundingClientRect();
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,width,height,factor:1,
+      horizontal:corner.endsWith("w")?-1:1,vertical:corner.startsWith("n")?-1:1};
+  },{signal});
+  frame.addEventListener("pointermove",event=>{
+    if (!drag || drag.id!==event.pointerId) return;
+    const {x,y,width,height,horizontal,vertical} = drag;
+    const delta = (event.clientX-x)*width*horizontal + (event.clientY-y)*height*vertical;
+    drag.factor = clamp(1+delta/(width*width+height*height));
+    draw();
+  },{signal});
+  frame.addEventListener("pointerup",event=>{
+    if (!drag || drag.id!==event.pointerId) return;
+    const {factor} = drag;
+    drag = null;
+    draw();
+    commit(factor);
+  },{signal});
+  frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
+  window.addEventListener("resize",draw,{signal});
+  signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
+  return {select,draw};
 }
 
 async function wordPreview(paper, model, active) {
@@ -5574,12 +5930,24 @@ function ou(model, options) {
   const signal = controller.signal;
   let selection = null;
   let panel = null;
-  let busy = false;
+  let pendingChange = null;
   let scale = model.scale || 100;
   let generation = 0;
   let selectedBlock = 0;
   let textChangedSinceCommand = false;
   const history = model.wordHistory ??= {undo:[],redo:[]};
+  const pictureSelection = wordPictureSelection(shell,paper,signal,(image,factor)=>{
+    if (pendingChange) {
+      notify("Дочекайтеся завершення попередньої дії.",true);
+      return;
+    }
+    const block = image.closest("[data-word-index]");
+    if (!block) return;
+    const index = Number(block.dataset.wordIndex);
+    const path = image.dataset.wordPicturePath;
+    void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
+      .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
+  });
 
   function flush() {
     const clone = paper.querySelector("[data-word-preview]") ? paper.cloneNode(true) : paper;
@@ -5605,6 +5973,7 @@ function ou(model, options) {
 
   function render(focus = false) {
     const display = ++generation;
+    pictureSelection.select(null);
     paper.innerHTML = model.html;
     paper.classList.toggle("imported-docx",!!model.imported);
     paper.style.zoom = String(scale/100);
@@ -5629,7 +5998,8 @@ function ou(model, options) {
     }
     if (focus) {
       const editor = paper.querySelector('[data-word-index="'+selectedBlock+'"][contenteditable]') ?? paper.querySelector("[contenteditable]") ?? paper;
-      if (editor.isContentEditable) editor.focus({preventScroll:true});
+      if (!editor.isContentEditable) editor.tabIndex = -1;
+      editor.focus({preventScroll:true});
     }
     selection = null;
     stats.textContent = "Слів: "+(paper.innerText.trim().match(/\S+/g)?.length||0);
@@ -5638,7 +6008,7 @@ function ou(model, options) {
   }
 
   function updateButtons() {
-    for (const button of quick.querySelectorAll("[data-word-undo]")) button.setAttribute("aria-disabled",String(busy || (!history[button.dataset.wordUndo].length && !textChangedSinceCommand)));
+    for (const button of quick.querySelectorAll("[data-word-undo]")) button.setAttribute("aria-disabled",String(!!pendingChange || (!history[button.dataset.wordUndo].length && !textChangedSinceCommand)));
   }
 
   function closePanel() {
@@ -5661,16 +6031,26 @@ function ou(model, options) {
     return {zip,xml,body,paragraph,selection:cursor,section:wordSection(paragraph,body)};
   }
 
+  function trackDocumentChange(action) {
+    const operation = Promise.resolve().then(action);
+    pendingChange = operation.then(()=>true,()=>false);
+    updateButtons();
+    return operation.finally(()=>{
+      pendingChange = null;
+      updateButtons();
+    });
+  }
+
   async function perform(command,values={}) {
-    if (busy) throw Error("Дочекайтеся завершення попередньої дії.");
+    if (pendingChange) throw Error("Дочекайтеся завершення попередньої дії.");
     if (command.ui) {
       scale = wordInt(values.scale,60,160);
       model.scale = scale;
       paper.style.zoom = String(scale/100);
+      pictureSelection.draw();
       return;
     }
-    busy = true;
-    try {
+    return trackDocumentChange(async()=>{
       const anchor = selection;
       const index = selectedBlock;
       flush();
@@ -5690,12 +6070,15 @@ function ou(model, options) {
       Object.assign(model,after);
       textChangedSinceCommand = false;
       changed();
-      render(!panel);
-    } finally { busy = false; updateButtons(); }
+      if (command.resizePicture) {
+        wordSetPictureExtent(command.resizePicture,outcome);
+        pictureSelection.draw();
+      } else render(!panel);
+    });
   }
 
   async function moveHistory(direction) {
-    if (busy) return;
+    if (pendingChange) return;
     if (textChangedSinceCommand) {
       const containing = selection?.range?.startContainer?.parentElement?.closest("[contenteditable]") ?? paper.querySelector("[contenteditable]") ?? paper;
       containing.focus({preventScroll:true});
@@ -5705,8 +6088,7 @@ function ou(model, options) {
       }
     }
     if (!history[direction].length) return;
-    busy = true;
-    try {
+    await trackDocumentChange(async()=>{
       flush();
       const submittedHtml = model.html;
       const before = await su(model);
@@ -5720,8 +6102,7 @@ function ou(model, options) {
       textChangedSinceCommand = false;
       changed();
       render(true);
-    } catch (error) { notify(error.message,true); }
-    finally { busy = false; updateButtons(); }
+    }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   }
 
   function trigger(command) {
@@ -5821,10 +6202,10 @@ function ou(model, options) {
     updateButtons();
   },{signal});
   paper.addEventListener("copy",event=>wordCopyWithDecorations(event,paper),{signal});
-  paper.addEventListener("paste",event=>{
+  paper.addEventListener("paste",async event=>{
     if (!event.clipboardData || (!event.target.isContentEditable && !event.target.closest("[data-word-inline-index]"))) return;
     event.preventDefault();
-    if (busy) {
+    if (pendingChange) {
       notify("Дочекайтеся завершення попередньої дії.",true);
       return;
     }
@@ -5838,6 +6219,14 @@ function ou(model, options) {
     if (!text && !html && !attachments.length) return;
     const location = wordClipboardRange(paper,!!model.imported);
     if (!location) return;
+    if (event.clipboardData.types.includes("text/rtf")) {
+      const slots = wordClipboardPictureSlots(html,attachments);
+      if (slots.some(slot=>slot.recover)) {
+        const files = await wordReadClipboardPictures(html,slots,signal);
+        if (!files || signal.aborted) return;
+        attachments.push(...files);
+      }
+    }
     selection = location;
     selectedBlock = location.index;
     const caret = {};
@@ -5858,13 +6247,14 @@ function ou(model, options) {
       void perform({apply:context=>{wordUiParagraphSplit(context);selectedBlock++;}}).catch(error=>notify(error.message,true));
     }
   },{signal});
-  paper.addEventListener("keydown",event=>{
+  shell.addEventListener("keydown",event=>{
     if (!(event.ctrlKey||event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
-    if (["b","i","u"].includes(key)) {
+    const inPaper = paper.contains(event.target);
+    if (inPaper && ["b","i","u"].includes(key)) {
       event.preventDefault();
       trigger(quickCommand({b:"Жирний",i:"Курсив",u:"Підкреслення"}[key]));
-    } else if (key==="z" || key==="y") {
+    } else if ((key==="z" || key==="y") && (inPaper || event.target.closest(".word-picture-selection"))) {
       event.preventDefault();
       void moveHistory(key==="y"||event.shiftKey?"redo":"undo");
     }
@@ -5881,7 +6271,7 @@ function ou(model, options) {
     popup.show([items.map(item=>[item.name,()=>trigger(item)])],{point:{x:event.clientX,y:event.clientY},focus:block,label:"Дії з таблицею"});
   },{signal});
   render();
-  return {flush,dispose(){controller.abort();popup.hide();closePanel();}};
+  return {flush,pendingChange:()=>pendingChange,dispose(){controller.abort();popup.hide();closePanel();}};
 }
 
 var Mo=mn(xo(),1);
@@ -6401,7 +6791,16 @@ async function performStructure(kind){if(structureBusy)return;closePanel();range
   F();
   n.textContent = "";
   return {flush:()=>{q(true);E();popup.hide();closePanel();}};
-}function makeStructureSample(){let b=Ro(),s=b.worksheets[0];s.name="Рядки і клітинки";s.getColumn(2).width=23;s.getCell("A1").value="Група";s.mergeCells("A5:A6");s.getCell("A5").value="Разом";for(let r=1;r<=7;r++){let c=s.getCell(r,2);c.value="Значення "+r;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFCCEEFF"}};c.font={bold:true};s.getCell(r,3).value=r*10}return b}var ye=t=>document.getElementById(t),Do=ye("sidebar"),Li=ye("new"),dn=ye("new-menu"),Lo=ye("show-files"),Fu=ye("open"),ju=ye("download"),Pi=ye("file"),Oo=ye("file-list"),dr=ye("title"),Ni=ye("save-state"),$n=ye("toast"),Io=ye("toolbar"),No=ye("workspace"),Fo={word:"docx",sheet:"xlsx"},fn=[{type:"word",name:"\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,html:eu},{type:"sheet",name:"\u0411\u044E\u0434\u0436\u0435\u0442 \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,book:Ro(!0)},{type:"sheet",name:"Рядки і клітинки",sample:!0,book:makeStructureSample()}],je,Po,zn,Lu;function hn(t,o=!1){clearTimeout(Lu),$n.hidden=!1,$n.classList.toggle("error",o);let u=document.createElement("span");u.textContent=t,$n.innerHTML=Pr(o?"alert":"check"),$n.append(u),Lu=setTimeout(()=>{$n.hidden=!0},4700)}function jo(t){dn.hidden=!t,Li.setAttribute("aria-expanded",String(t))}function Un(t){Do.classList.toggle("is-visible",t),Lo.setAttribute("aria-expanded",String(t)),t||jo(!1)}function gb(t){return`${Fo[t.type].toUpperCase()} \xB7 ${t.sample?"\u041F\u0440\u0438\u043A\u043B\u0430\u0434":t.original?"\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u0439 \u0444\u0430\u0439\u043B":"\u041D\u043E\u0432\u0438\u0439 \u0444\u0430\u0439\u043B"}`}function Bu(){Oo.replaceChildren();for(let[t,o]of[["\u0420\u043E\u0431\u043E\u0447\u0456 \u0444\u0430\u0439\u043B\u0438",fn.filter(u=>!u.sample)],["\u041F\u0440\u0438\u043A\u043B\u0430\u0434\u0438",fn.filter(u=>u.sample)]]){if(!o.length)continue;let u=document.createElement("h3");u.className="list-heading",u.textContent=t,Oo.append(u);for(let s of o){let r=document.createElement("button");r.type="button",r.className="file-row",r.setAttribute("aria-current",String(s===je)),r.innerHTML=`<span class="file-icon ${s.type}">${Pr(s.type)}</span><span><strong></strong><small></small></span><span class="file-dot"></span>`,r.querySelector("strong").textContent=s.name,r.querySelector("small").textContent=gb(s),r.querySelector(".file-dot").hidden=s!==je,r.addEventListener("click",()=>{zn||($o(s),Un(!1))}),Oo.append(r)}}}function Bo(){let t=je.dirty?"\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438":je.downloaded?"\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E":"\u0417\u043C\u0456\u043D \u043D\u0435\u043C\u0430\u0454",o=document.createElement("span");o.textContent=t,Ni.innerHTML=Pr(je.dirty?"alert":"check"),Ni.append(o),Ni.classList.toggle("dirty",!!je.dirty),Ni.title=t}function $u(){je.dirty||(je.dirty=!0,Bo())}function $o(t){if(je===t)return;Po?.flush(),Po?.dispose?.(),je=t,dr.value=t.name,ye("format").textContent=Fo[t.type].toUpperCase(),ye("document-meta").textContent=t.type==="word"?"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word":"\u0422\u0430\u0431\u043B\u0438\u0446\u044F Excel",ye("header-file").className=`file-icon header-file ${t.type}`,ye("header-file").innerHTML=Pr(t.type),Io.replaceChildren();let o={toolbar:Io,workspace:No,stats:ye("stats"),hint:ye("hint"),changed:$u,notify:hn};Po=(t.type==="word"?ou:Du)(t,o),No.scrollTop=0,Bo(),Bu()}function Di(t){zn=t,Fu.disabled=ju.disabled=Li.disabled=dr.disabled=t,Io.inert=No.inert=t}function zu(t,o=!1){fn.unshift(t),$o(t),Un(!1),o&&(dr.focus(),dr.select())}function bb(t){if(zn)return;let o=t==="word"?"\u041D\u043E\u0432\u0438\u0439 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442":"\u041D\u043E\u0432\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F",u=o,s=2;for(;fn.some(r=>r.name===u);)u=`${o} ${s++}`;zu(t==="word"?{type:t,name:u,html:"<p><br></p>",dirty:!0}:{type:t,name:u,book:Ro(),dirty:!0},!0)}async function vb(t){let o=t.name.match(/\.(docx|xlsx|csv)$/i);if(!o){hn("\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0444\u0430\u0439\u043B \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 DOCX \u0430\u0431\u043E XLSX.",!0);return}Di(!0);try{let u=t.name.slice(0,-o[0].length)||"\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",s=await t.arrayBuffer(),r=o[1].toLowerCase()==="docx"?{type:"word",name:u,...await iu(s)}:{type:"sheet",name:u,...await (o[1].toLowerCase()==="csv"?excelCsvImport(s):Nu(s))};if(r.cancelled)return;zu({...r,original:!0}),hn("\u0424\u0430\u0439\u043B \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E.")}catch(u){console.error(u),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u043A\u043E\u043F\u0456\u044E.",!0)}finally{Di(!1)}}async function Uu(){if(zn)return;Po.flush();let t=je;Di(!0);try{let o=await(t.type==="word"?su(t):Pu(t)),u=document.createElement("a"),s=URL.createObjectURL(o);u.href=s,u.download=`${t.name.replace(/[<>:"/\\|?*\p{Cc}]/gu,"_")||"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442"}.${Fo[t.type]}`,document.body.append(u),u.click(),u.remove(),setTimeout(()=>URL.revokeObjectURL(s),3e4),t.downloaded=!0,t.dirty=!1,Bo(),hn("\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E \u0434\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F.")}catch(o){console.error(o),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u0444\u0430\u0439\u043B. \u0417\u043C\u0456\u043D\u0438 \u0437\u0430\u043B\u0438\u0448\u0438\u043B\u0438\u0441\u044F \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456.",!0)}finally{Di(!1)}}Wo(document);Fu.addEventListener("click",()=>Pi.click());Pi.addEventListener("change",()=>{let t=Pi.files[0];Pi.value="",t&&!zn&&vb(t)});Li.addEventListener("click",()=>jo(dn.hidden));dn.addEventListener("click",t=>{let o=t.target.closest("[data-create]");o&&bb(o.dataset.create)});document.addEventListener("click",t=>{!dn.hidden&&!dn.contains(t.target)&&!Li.contains(t.target)&&jo(!1)});ju.addEventListener("click",Uu);dr.addEventListener("input",()=>{let t=dr.value.trim().replace(/\.(docx|xlsx)$/i,"");!t||t===je.name||(je.name=t,$u(),Bu())});dr.addEventListener("blur",()=>{dr.value=je.name});dr.addEventListener("keydown",t=>{t.key==="Enter"&&dr.blur()});Lo.addEventListener("click",()=>Un(!Do.classList.contains("is-visible")));ye("close-files").addEventListener("click",()=>{Un(!1),Lo.focus()});document.addEventListener("keydown",t=>{t.key==="Escape"&&(!dn.hidden||Do.classList.contains("is-visible"))&&Un(!1),(t.ctrlKey||t.metaKey)&&t.key.toLowerCase()==="s"&&(t.preventDefault(),Uu())});window.addEventListener("beforeunload",t=>{fn.some(o=>o.dirty)&&(t.preventDefault(),t.returnValue="")});$o(fn[0]);})();
+}function makeStructureSample(){let b=Ro(),s=b.worksheets[0];s.name="Рядки і клітинки";s.getColumn(2).width=23;s.getCell("A1").value="Група";s.mergeCells("A5:A6");s.getCell("A5").value="Разом";for(let r=1;r<=7;r++){let c=s.getCell(r,2);c.value="Значення "+r;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFCCEEFF"}};c.font={bold:true};s.getCell(r,3).value=r*10}return b}var ye=t=>document.getElementById(t),Do=ye("sidebar"),Li=ye("new"),dn=ye("new-menu"),Lo=ye("show-files"),Fu=ye("open"),ju=ye("download"),Pi=ye("file"),Oo=ye("file-list"),dr=ye("title"),Ni=ye("save-state"),$n=ye("toast"),Io=ye("toolbar"),No=ye("workspace"),Fo={word:"docx",sheet:"xlsx"},fn=[{type:"word",name:"\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,html:eu},{type:"sheet",name:"\u0411\u044E\u0434\u0436\u0435\u0442 \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,book:Ro(!0)},{type:"sheet",name:"Рядки і клітинки",sample:!0,book:makeStructureSample()}],je,Po,zn,Lu;function hn(t,o=!1){clearTimeout(Lu),$n.hidden=!1,$n.classList.toggle("error",o);let u=document.createElement("span");u.textContent=t,$n.innerHTML=Pr(o?"alert":"check"),$n.append(u),Lu=setTimeout(()=>{$n.hidden=!0},4700)}function jo(t){dn.hidden=!t,Li.setAttribute("aria-expanded",String(t))}function Un(t){Do.classList.toggle("is-visible",t),Lo.setAttribute("aria-expanded",String(t)),t||jo(!1)}function gb(t){return`${Fo[t.type].toUpperCase()} \xB7 ${t.sample?"\u041F\u0440\u0438\u043A\u043B\u0430\u0434":t.original?"\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u0439 \u0444\u0430\u0439\u043B":"\u041D\u043E\u0432\u0438\u0439 \u0444\u0430\u0439\u043B"}`}function Bu(){Oo.replaceChildren();for(let[t,o]of[["\u0420\u043E\u0431\u043E\u0447\u0456 \u0444\u0430\u0439\u043B\u0438",fn.filter(u=>!u.sample)],["\u041F\u0440\u0438\u043A\u043B\u0430\u0434\u0438",fn.filter(u=>u.sample)]]){if(!o.length)continue;let u=document.createElement("h3");u.className="list-heading",u.textContent=t,Oo.append(u);for(let s of o){let r=document.createElement("button");r.type="button",r.className="file-row",r.setAttribute("aria-current",String(s===je)),r.innerHTML=`<span class="file-icon ${s.type}">${Pr(s.type)}</span><span><strong></strong><small></small></span><span class="file-dot"></span>`,r.querySelector("strong").textContent=s.name,r.querySelector("small").textContent=gb(s),r.querySelector(".file-dot").hidden=s!==je,r.addEventListener("click",()=>{zn||($o(s),Un(!1))}),Oo.append(r)}}}function Bo(){let t=je.dirty?"\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438":je.downloaded?"\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E":"\u0417\u043C\u0456\u043D \u043D\u0435\u043C\u0430\u0454",o=document.createElement("span");o.textContent=t,Ni.innerHTML=Pr(je.dirty?"alert":"check"),Ni.append(o),Ni.classList.toggle("dirty",!!je.dirty),Ni.title=t}function $u(){je.dirty||(je.dirty=!0,Bo())}function $o(t){if(je===t)return;Po?.flush(),Po?.dispose?.(),je=t,dr.value=t.name,ye("format").textContent=Fo[t.type].toUpperCase(),ye("document-meta").textContent=t.type==="word"?"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word":"\u0422\u0430\u0431\u043B\u0438\u0446\u044F Excel",ye("header-file").className=`file-icon header-file ${t.type}`,ye("header-file").innerHTML=Pr(t.type),Io.replaceChildren();let o={toolbar:Io,workspace:No,stats:ye("stats"),hint:ye("hint"),changed:$u,notify:hn};Po=(t.type==="word"?ou:Du)(t,o),No.scrollTop=0,Bo(),Bu()}function Di(t){zn=t,Fu.disabled=ju.disabled=Li.disabled=dr.disabled=t,Io.inert=No.inert=t}function zu(t,o=!1){fn.unshift(t),$o(t),Un(!1),o&&(dr.focus(),dr.select())}function bb(t){if(zn)return;let o=t==="word"?"\u041D\u043E\u0432\u0438\u0439 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442":"\u041D\u043E\u0432\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F",u=o,s=2;for(;fn.some(r=>r.name===u);)u=`${o} ${s++}`;zu(t==="word"?{type:t,name:u,html:"<p><br></p>",dirty:!0}:{type:t,name:u,book:Ro(),dirty:!0},!0)}async function vb(t){let o=t.name.match(/\.(docx|xlsx|csv)$/i);if(!o){hn("\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0444\u0430\u0439\u043B \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 DOCX \u0430\u0431\u043E XLSX.",!0);return}Di(!0);try{let u=t.name.slice(0,-o[0].length)||"\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",s=await t.arrayBuffer(),r=o[1].toLowerCase()==="docx"?{type:"word",name:u,...await iu(s)}:{type:"sheet",name:u,...await (o[1].toLowerCase()==="csv"?excelCsvImport(s):Nu(s))};if(r.cancelled)return;zu({...r,original:!0}),hn("\u0424\u0430\u0439\u043B \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E.")}catch(u){console.error(u),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u043A\u043E\u043F\u0456\u044E.",!0)}finally{Di(!1)}}async function Uu(){
+  if (zn) return;
+  const t = je;
+  const editor = Po;
+  Di(true);
+  try {
+    const pending = editor.pendingChange?.();
+    if ((pending && (await pending)===false) || editor!==Po) return;
+    editor.flush();
+    let o=await(t.type==="word"?su(t):Pu(t)),u=document.createElement("a"),s=URL.createObjectURL(o);u.href=s,u.download=`${t.name.replace(/[<>:"/\\|?*\p{Cc}]/gu,"_")||"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442"}.${Fo[t.type]}`,document.body.append(u),u.click(),u.remove(),setTimeout(()=>URL.revokeObjectURL(s),3e4),t.downloaded=!0,t.dirty=!1,Bo(),hn("\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E \u0434\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F.")}catch(o){console.error(o),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u0444\u0430\u0439\u043B. \u0417\u043C\u0456\u043D\u0438 \u0437\u0430\u043B\u0438\u0448\u0438\u043B\u0438\u0441\u044F \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456.",!0)}finally{Di(!1)}}Wo(document);Fu.addEventListener("click",()=>Pi.click());Pi.addEventListener("change",()=>{let t=Pi.files[0];Pi.value="",t&&!zn&&vb(t)});Li.addEventListener("click",()=>jo(dn.hidden));dn.addEventListener("click",t=>{let o=t.target.closest("[data-create]");o&&bb(o.dataset.create)});document.addEventListener("click",t=>{!dn.hidden&&!dn.contains(t.target)&&!Li.contains(t.target)&&jo(!1)});ju.addEventListener("click",Uu);dr.addEventListener("input",()=>{let t=dr.value.trim().replace(/\.(docx|xlsx)$/i,"");!t||t===je.name||(je.name=t,$u(),Bu())});dr.addEventListener("blur",()=>{dr.value=je.name});dr.addEventListener("keydown",t=>{t.key==="Enter"&&dr.blur()});Lo.addEventListener("click",()=>Un(!Do.classList.contains("is-visible")));ye("close-files").addEventListener("click",()=>{Un(!1),Lo.focus()});document.addEventListener("keydown",t=>{t.key==="Escape"&&(!dn.hidden||Do.classList.contains("is-visible"))&&Un(!1),(t.ctrlKey||t.metaKey)&&t.key.toLowerCase()==="s"&&(t.preventDefault(),Uu())});window.addEventListener("beforeunload",t=>{fn.some(o=>o.dirty)&&(t.preventDefault(),t.returnValue="")});$o(fn[0]);})();
 </script>
 </body>
 </html>
