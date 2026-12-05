@@ -300,6 +300,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper.imported-docx :is(h1,h2,h3,h4,h5,h6){letter-spacing:normal;}
 .paper [data-word-page-break]{position:relative;padding-block-start:18px}
 .paper [data-word-page-break]::after{position:absolute;inset:0 0 auto;content:"";border-top:1px dashed #c0c6d6;pointer-events:none}
+.paper [data-word-page-rule]{display:block;height:0;border-top:1px dashed #c0c6d6;pointer-events:none}
+.paper [data-word-page-break] [data-word-page-rule]{display:none}
 .paper .word-numbered{margin:0;padding:0;}
 .paper .word-numbered>li{margin:0;padding:0;}
 .paper .word-numbered>li::marker{content:"";}
@@ -2827,11 +2829,15 @@ function $g(t, o) {
       if (type==="t") c.append(child.textContent);
       else if (["br","cr"].includes(type)) {
         const line = document.createElement("br");
+        c.append(line);
         if (type==="br" && an(child,"type")==="page") {
           line.dataset.wordPageLine = "";
           line.style.breakBefore = "page";
+          const rule = document.createElement("span");
+          rule.dataset.wordPageRule = "";
+          rule.setAttribute("aria-hidden","true");
+          c.append(rule);
         }
-        c.append(line);
       }
       else if (type==="tab") c.append("\t");
       else wordDrawRunImages(child,c,o);
@@ -4711,13 +4717,52 @@ async function wordWatermark(context,values) {
   return wordPatchArchive(context,{[marker]:{type:"paragraph",children:[background]}});
 }
 
-function wordNormalizeHtml(html) {
+function wordClipboardImageName(source) {
+  const name = source.split(/[?#]/,1)[0].split(/[\\/]/).at(-1).replace(/^cid:/i,"");
+  try { return decodeURIComponent(name).toLowerCase(); }
+  catch { return name.toLowerCase(); }
+}
+
+function wordClipboardImages(root, attachments, images) {
+  const elements = Array.from(root.querySelectorAll("img"));
+  const sources = new Map();
+  const distinctNames = new Map();
+  const filesByName = new Map();
+  for (const file of attachments) {
+    const name = file.name.toLowerCase();
+    filesByName.set(name,filesByName.has(name)?null:file);
+  }
+  for (const element of elements) {
+    const source = element.getAttribute("src")?.trim() ?? "";
+    if (/^data:/i.test(source)) continue;
+    if (!sources.has(source)) {
+      sources.set(source,[]);
+      const name = wordClipboardImageName(source);
+      distinctNames.set(name,distinctNames.has(name)?null:source);
+    }
+    sources.get(source).push(element);
+  }
+  const prefix = "clipboard-image-"+crypto.randomUUID()+"-";
+  let count = 0;
+  for (const [source, matches] of sources) {
+    const name = wordClipboardImageName(source);
+    const file = elements.length===1 && attachments.length===1 ? attachments[0] :
+      name && distinctNames.get(name)===source && filesByName.get(name);
+    if (!file) continue;
+    const key = prefix+count++;
+    images[key] = file;
+    for (const element of matches) element.setAttribute("src",key);
+  }
+  return count>0;
+}
+
+function wordNormalizeHtml(html, attachments = [], images = {}) {
   const source = html.replaceAll("\0","");
-  if (!/<tr(?=[\s>])|\s(?:align|data-word-anchor|data-word-bookmark)\s*=/i.test(source)) return source;
+  if (!attachments.length && !/<tr(?=[\s>])|\s(?:align|data-word-anchor|data-word-bookmark)\s*=/i.test(source)) return source;
   // Normalize clipboard markup without loading external resources.
   const root = document.createElement("template").content.ownerDocument.createElement("html");
   root.innerHTML = source;
-  let normalized = false;
+  let normalized = attachments.length>0 && wordClipboardImages(root,attachments,images);
   const bookmarks = new Map();
   for (const bookmark of root.querySelectorAll("[data-word-bookmark]")) {
     bookmark.id = bookmark.dataset.wordBookmark;
@@ -4855,12 +4900,15 @@ function wordRenamePastedBookmarks(blocks,destination) {
   }
 }
 
+const wordClipboardImageNotice = "Частина зображень недоступна в буфері. Щоб перенести їх, відкрийте вихідний DOCX через «Відкрити файл» і скопіюйте фрагмент із нього.";
+
 function wordConvertClipboard() {
-  self.onmessage = async ({data:{html,image,archive,marker}}) => {
+  self.onmessage = async ({data:{html,files,archive,marker}}) => {
     try {
       let missingImages = 0;
-      const images = image ? {"clipboard-image":new Uint8Array(await image.arrayBuffer())} : undefined;
-      const children = WordLib.htmlToContent(image?'<img src="clipboard-image">':html,{images,onWarning({code}){
+      const entries = await Promise.all(Object.entries(files).map(async ([key,file])=>[key,new Uint8Array(await file.arrayBuffer())]));
+      const images = entries.length ? Object.assign(Object.create(null),Object.fromEntries(entries)) : undefined;
+      const children = WordLib.htmlToContent(html,{images,onWarning({code}){
         if (code==="missing-image" || code==="unsupported-image") missingImages++;
       }});
       if (!children.length) {
@@ -4876,7 +4924,7 @@ function wordConvertClipboard() {
   };
 }
 
-async function wordClipboardPatch(zip, html, image, marker, signal) {
+async function wordClipboardPatch(zip, html, attachments, marker, signal) {
   const archive = await zip.generateAsync({type:"uint8array"});
   signal.throwIfAborted();
   const script = wordLibraryScript.textContent;
@@ -4885,9 +4933,15 @@ async function wordClipboardPatch(zip, html, image, marker, signal) {
   if (start<0 || end<=start) throw Error("Бібліотека обробки DOCX недоступна.");
   const source = new Blob([script.slice(start,end),"\n(",String(wordConvertClipboard),")();"],{type:"text/javascript"});
   const url = URL.createObjectURL(source);
+  const files = {};
   let worker;
   let abort;
   try {
+    const markup = html ? wordNormalizeHtml(html,attachments,files) : attachments.map((file,index)=>{
+      const key = "clipboard-image-"+index;
+      files[key] = file;
+      return '<p><img src="'+key+'"></p>';
+    }).join("");
     worker = new Worker(url);
     return await new Promise((resolve,reject)=>{
       abort = () => reject(signal.reason);
@@ -4897,7 +4951,7 @@ async function wordClipboardPatch(zip, html, image, marker, signal) {
         event.preventDefault();
         reject(Error("Не вдалося обробити форматований фрагмент."));
       };
-      worker.postMessage({archive,html:wordNormalizeHtml(html),image,marker},[archive.buffer]);
+      worker.postMessage({archive,html:markup,files,marker},[archive.buffer]);
     });
   } finally {
     if (abort) signal.removeEventListener("abort",abort);
@@ -4906,7 +4960,7 @@ async function wordClipboardPatch(zip, html, image, marker, signal) {
   }
 }
 
-async function wordClipboardPaste(context,{html,text,image},caret,signal) {
+async function wordClipboardPaste(context,{html,text,attachments},caret,signal) {
   const {zip,xml,paragraph,selection} = context;
   const paragraphs = wordBodyParagraphs(xml);
   const last = paragraphs[selection.lastIndex];
@@ -4955,13 +5009,13 @@ async function wordClipboardPaste(context,{html,text,image},caret,signal) {
   let output = zip;
   let documentXml = xml;
   let inserted = [];
-  if (html || image) {
+  if (html || attachments.length) {
     const path = [];
     for (let node=parent;node.parentElement;node=node.parentElement) {
       path.unshift(Array.from(node.parentElement.children).indexOf(node));
     }
     wordStore(zip,tu,xml);
-    const {result,count,missingImages} = await wordClipboardPatch(zip,html,image,marker,signal);
+    const {result,count,missingImages} = await wordClipboardPatch(zip,html,attachments,marker,signal);
     caret.missingImages = missingImages;
     if (count) {
       const patchedZip = await wordPatchedZip(zip,result,tu);
@@ -4985,7 +5039,7 @@ async function wordClipboardPaste(context,{html,text,image},caret,signal) {
   }
   const plain = !inserted.length;
   if (plain) {
-    if (!text) throw Error("У буфері немає підтримуваного вмісту.");
+    if (!text) throw Error(caret.missingImages ? wordClipboardImageNotice : "У буфері немає підтримуваного вмісту.");
     inserted = text.replace(/\r\n?/g,"\n").split("\n").map(line=>
       wordElement(paragraph,"p",{},line?[wordText(paragraph,line)]:[])
     );
@@ -5678,19 +5732,19 @@ function ou(model, options) {
       document.execCommand("insertText",false,text);
       return;
     }
-    const image = !html && Array.from(event.clipboardData.files).find(file=>/^image\/(?:png|jpeg|gif|bmp|svg\+xml)$/i.test(file.type));
-    if (!text && !html && !image) return;
+    const attachments = Array.from(event.clipboardData.files).filter(file=>/^image\/(?:png|jpeg|gif|bmp|svg\+xml)$/i.test(file.type));
+    if (!text && !html && !attachments.length) return;
     const location = wordClipboardRange(paper,!!model.imported);
     if (!location) return;
     selection = location;
     selectedBlock = location.index;
     const caret = {};
     paper.setAttribute("aria-busy","true");
-    void perform({apply:context=>wordClipboardPaste(context,{html,text,image},caret,signal)})
+    void perform({apply:context=>wordClipboardPaste(context,{html,text,attachments},caret,signal)})
       .then(()=>{
         if (signal.aborted) return;
         wordRestoreCaret(paper,caret);
-        if (caret.missingImages) notify("Частина зображень недоступна в буфері. Щоб перенести їх, відкрийте вихідний DOCX через «Відкрити файл» і скопіюйте фрагмент із нього.",true);
+        if (caret.missingImages) notify(wordClipboardImageNotice,true);
       })
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); })
       .finally(()=>paper.removeAttribute("aria-busy"));
