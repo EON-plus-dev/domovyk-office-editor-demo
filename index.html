@@ -4891,6 +4891,32 @@ function wordClipboardPictureReader() {
   });
 }
 
+function wordClipboardPictureFits(image,{width,height}) {
+  return Math.abs(image.width*height/(image.height*width)-1)<0.02;
+}
+
+function wordClipboardPicturePositions(images,slots) {
+  if (images.length===slots.length) return images.map((_,index)=>index);
+  if (images.length>slots.length) return [];
+  const first = [];
+  let slot = 0;
+  for (const [index,image] of images.entries()) {
+    while (slot<slots.length && image && !wordClipboardPictureFits(image,slots[slot])) slot++;
+    if (slot===slots.length) return [];
+    first[index] = slot++;
+  }
+  // Keep a picture only when its position agrees in both valid orderings.
+  const positions = [];
+  slot = slots.length-1;
+  for (let index=images.length-1;index>=0;index--) {
+    const image = images[index];
+    while (slot>=0 && image && !wordClipboardPictureFits(image,slots[slot])) slot--;
+    if (slot===first[index]) positions[index] = slot;
+    slot--;
+  }
+  return positions;
+}
+
 function wordReadClipboardPictures(html,slots,signal) {
   const expected = wordClipboardPictureBody(html);
   const needed = slots.filter(slot=>slot.recover).length;
@@ -4942,11 +4968,12 @@ function wordReadClipboardPictures(html,slots,signal) {
       if (!Array.isArray(event.data?.images)) return;
       const {html:represented,images} = event.data;
       const sameContent = typeof represented==="string" && wordClipboardPictureBody(represented)===expected;
-      recovered = sameContent && images.length===slots.length ? images.flatMap((image,index)=>{
-        const {source,width,height,recover} = slots[index];
-        if (!recover || !(image?.bytes instanceof ArrayBuffer) || !["image/png","image/jpeg"].includes(image.type)) return [];
-        if (!(Math.abs(image.width*height/(image.height*width)-1)<0.02)) return [];
-        return [new File([image.bytes],wordClipboardImageName(source),{type:image.type})];
+      recovered = sameContent ? wordClipboardPicturePositions(images,slots).flatMap((slot,index)=>{
+        const image = images[index];
+        const target = slots[slot];
+        if (!target.recover || !(image?.bytes instanceof ArrayBuffer) || !["image/png","image/jpeg"].includes(image.type)) return [];
+        if (!wordClipboardPictureFits(image,target)) return [];
+        return [new File([image.bytes],wordClipboardImageName(target.source),{type:image.type})];
       }) : [];
       if (recovered.length===needed) {
         finish(recovered);
