@@ -2753,6 +2753,7 @@ function $g(t, o) {
           link.href = target;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
+          if (node.parentElement===t) link.dataset.wordInlineIndex = Array.from(t.children).indexOf(node);
           for (const child of node.children) draw(child,link);
           parent.append(link);
           return;
@@ -3490,9 +3491,13 @@ function wordUnchangedXml(before,after) {
   }
   const ignorable = saved.getAttributeNodeNS(compatibility,"Ignorable");
   if (ignorable) {
-    const kept = ignorable.value.split(/\s+/).filter(prefix=>!added.has(prefix));
-    if (!kept.length && !original.hasAttributeNS(compatibility,"Ignorable")) saved.removeAttributeNode(ignorable);
-    else ignorable.value = kept.join(" ");
+    const previous = original.getAttributeNodeNS(compatibility,"Ignorable");
+    const originalPrefixes = new Set((previous?.value ?? "").split(/\s+/).filter(Boolean));
+    const savedPrefixes = new Set(ignorable.value.split(/\s+/).filter(prefix=>prefix && !added.has(prefix)));
+    if (originalPrefixes.size===savedPrefixes.size && [...savedPrefixes].every(prefix=>originalPrefixes.has(prefix))) {
+      if (previous) ignorable.value = previous.value;
+      else saved.removeAttributeNode(ignorable);
+    }
   }
   return original.isEqualNode(saved);
 }
@@ -4568,7 +4573,8 @@ function wordClipboardRange(paper, loaded) {
     if (position) {
       const container = point.startContainer;
       const element = container.nodeType===Node.ELEMENT_NODE?container:container.parentElement;
-      const runIndex = element.closest("[data-word-text-run]")?.dataset.wordTextRun;
+      const runIndex = element.closest("[data-word-text-run]")?.dataset.wordTextRun ??
+        element.closest("[data-word-inline-index]")?.dataset.wordInlineIndex;
       return {...position,runIndex:runIndex===undefined?null:Number(runIndex)};
     }
     const block = (start?blocks:blocks.slice().reverse()).find(node=>range.intersectsNode(node));
@@ -4580,6 +4586,30 @@ function wordClipboardRange(paper, loaded) {
   const start = endpoint(true);
   const end = endpoint(false);
   return start && end ? {...start,lastIndex:end.index,lastOffset:end.start,lastRunIndex:end.runIndex??null} : null;
+}
+
+function wordClipboardMarker(paragraph,offset,anchor,marker) {
+  if (anchor?.localName!=="hyperlink") return wordInsertRuns(paragraph,{end:offset,run:anchor},marker);
+  const runs = wordTextRuns(paragraph).filter(item=>anchor.contains(item.run));
+  if (!runs.length || offset>=runs.at(-1).end) anchor.after(marker);
+  else if (offset<=runs[0].start) anchor.before(marker);
+  else {
+    const item = runs.find(run=>offset<=run.end);
+    if (item.run.parentElement!==anchor || (offset>item.start && offset<item.end && !item.splittable)) {
+      throw Error("Виділіть посилання цілком або змініть виділення.");
+    }
+    let tail = item.run;
+    if (offset>=item.end) tail = tail.nextSibling;
+    else if (offset>item.start) tail = wordSplitRun(item,[offset])[1].run;
+    const right = anchor.cloneNode(false);
+    while (tail) {
+      const next = tail.nextSibling;
+      right.append(tail);
+      tail = next;
+    }
+    anchor.after(marker,right);
+  }
+  return anchor;
 }
 
 async function wordClipboardPaste(context,{html,text},caret) {
@@ -4605,10 +4635,10 @@ async function wordClipboardPaste(context,{html,text},caret) {
   const collapsed = paragraph===last && selection.start===selection.lastOffset && startRun===endRun;
   const endMarker = collapsed ? startMarker : wordElement(last,"r");
   if (!collapsed) {
-    const retainedRun = wordInsertRuns(last,{end:selection.lastOffset,run:endRun},endMarker);
+    const retainedRun = wordClipboardMarker(last,selection.lastOffset,endRun,endMarker);
     if (startRun && startRun===endRun) startRun = retainedRun;
   }
-  wordInsertRuns(paragraph,{end:selection.start,run:startRun},startMarker);
+  wordClipboardMarker(paragraph,selection.start,startRun,startMarker);
   const leftChildren = Array.from(paragraph.children).slice(0,Array.from(paragraph.children).indexOf(startMarker)).filter(node=>node.localName!=="pPr");
   const rightChildren = Array.from(last.children).slice(Array.from(last.children).indexOf(endMarker)+1);
   const firstProps = wordFind(paragraph,"pPr");
@@ -5329,7 +5359,7 @@ function ou(model, options) {
     updateButtons();
   },{signal});
   paper.addEventListener("paste",event=>{
-    if (!event.target.isContentEditable || !event.clipboardData) return;
+    if (!event.clipboardData || (!event.target.isContentEditable && !event.target.closest("[data-word-inline-index]"))) return;
     event.preventDefault();
     const text = event.clipboardData.getData("text/plain");
     const html = event.clipboardData.getData("text/html");
