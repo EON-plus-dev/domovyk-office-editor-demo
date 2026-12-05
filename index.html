@@ -2866,7 +2866,73 @@ function nu(t,o,u){
       continue;
     }
     lists.length = 0;
-    if(s.localName==="sdt"){let c=Array.from(s.children).find(x=>x.localName==="sdtContent");if(c)nu(c,o,u);continue}if(s.localName!=="tbl")continue;let r=document.createElement("table"),pr=hr(s,"tblPr"),b=hr(pr,"tblBorders"),grid=hr(s,"tblGrid"),widths=grid?Array.from(grid.children).filter(x=>x.localName==="gridCol").map(x=>Number(an(x,"w"))).filter(x=>Number.isFinite(x)&&x>0):[];r.style.tableLayout="fixed";if(widths.length){let cg=document.createElement("colgroup"),sum=widths.reduce((a,x)=>a+x,0);for(let w of widths){let c=document.createElement("col");c.style.width=100*w/sum+"%";cg.append(c)}r.append(cg)}function edge(x){if(!x)return null;let v=an(x);return v==="nil"||v==="none"?"none":Math.max(.5,Number(an(x,"sz")||4)/6)+"px solid #444"}let defaultBorder=edge(hr(b,"insideH"))||edge(hr(b,"insideV"));for(let row of Array.from(s.children).filter(x=>x.localName==="tr")){let tr=r.insertRow();for(let cell of Array.from(row.children).filter(x=>x.localName==="tc")){let td=tr.insertCell(),cp=hr(cell,"tcPr"),span=Number(an(hr(cp,"gridSpan"))),shade=an(hr(cp,"shd"),"fill"),cb=hr(cp,"tcBorders");if(span>1)td.colSpan=span;if(defaultBorder)td.style.border=defaultBorder;if(/^[0-9a-f]{6}$/i.test(shade||""))td.style.backgroundColor="#"+shade;for(let side of ["top","right","bottom","left"]){let v=edge(hr(cb,side));if(v!==null)td.style["border"+side[0].toUpperCase()+side.slice(1)]=v}nu(cell,td,u)}}o.append(r)}}
+    if (s.localName==="sdt") {
+      const content = wordFind(s,"sdtContent");
+      if (content) nu(content,o,u);
+      continue;
+    }
+    if (s.localName!=="tbl") continue;
+    const table = document.createElement("table");
+    const borders = wordFind(wordFind(s,"tblPr"),"tblBorders");
+    const grid = wordFind(s,"tblGrid");
+    const widths = Array.from(grid?.children ?? [])
+      .filter(column=>column.localName==="gridCol")
+      .map(column=>Number(an(column,"w")))
+      .filter(width=>Number.isFinite(width) && width>0);
+    table.style.tableLayout = "fixed";
+    if (widths.length) {
+      const group = document.createElement("colgroup");
+      const total = widths.reduce((sum,width)=>sum+width,0);
+      for (const width of widths) {
+        const col = document.createElement("col");
+        col.style.width = 100*width/total+"%";
+        group.append(col);
+      }
+      table.append(group);
+    }
+    function edge(border) {
+      if (!border) return null;
+      const style = an(border);
+      return style==="nil" || style==="none" ? "none" : Math.max(.5,Number(an(border,"sz")||4)/6)+"px solid #444";
+    }
+    const defaultBorder = edge(wordFind(borders,"insideH")) || edge(wordFind(borders,"insideV"));
+    let previousMerges = new Map();
+    for (const row of Array.from(s.children).filter(element=>element.localName==="tr")) {
+      const tr = table.insertRow();
+      const nextMerges = new Map();
+      let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore"))) || 0;
+      for (const cell of Array.from(row.children).filter(element=>element.localName==="tc")) {
+        const properties = wordFind(cell,"tcPr");
+        const span = Math.max(1,Number(an(wordFind(properties,"gridSpan"))) || 1);
+        const key = column+":"+span;
+        column += span;
+        const merge = wordFind(properties,"vMerge");
+        const mode = an(merge) || (merge ? "continue" : "");
+        const continued = mode==="continue" ? previousMerges.get(key) : null;
+        if (continued) {
+          continued.rowSpan++;
+          nextMerges.set(key,continued);
+          continue;
+        }
+        const td = tr.insertCell();
+        if (mode==="restart") nextMerges.set(key,td);
+        if (span>1) td.colSpan = span;
+        if (defaultBorder) td.style.border = defaultBorder;
+        const shade = an(wordFind(properties,"shd"),"fill");
+        if (/^[0-9a-f]{6}$/i.test(shade||"")) td.style.backgroundColor = "#"+shade;
+        const cellBorders = wordFind(properties,"tcBorders");
+        for (const side of ["top","right","bottom","left"]) {
+          const value = edge(wordFind(cellBorders,side));
+          if (value!==null) td.style["border"+side[0].toUpperCase()+side.slice(1)] = value;
+        }
+        nu(cell,td,u);
+      }
+      previousMerges = nextMerges;
+    }
+    o.append(table);
+  }
+}
+
 async function iu(t) {
   let o = await Qc.default.loadAsync(t),
     u = o.file(tu);
@@ -3177,6 +3243,20 @@ function wordElement(parent, key, attrs = {}, children = []) {
   const node = wordAttributes(Hr(parent.ownerDocument,key),attrs);
   node.append(...children);
   return node;
+}
+
+const wordParagraphIdNamespace = "http://schemas.microsoft.com/office/word/2010/wordml";
+
+function wordParagraphFragment(paragraph,keepIdentity) {
+  const fragment = paragraph.cloneNode(false);
+  fragment.removeAttributeNS(wordParagraphIdNamespace,"textId");
+  if (!keepIdentity) fragment.removeAttributeNS(wordParagraphIdNamespace,"paraId");
+  return fragment;
+}
+
+function wordKeepParagraphId(target,source) {
+  const identity = source.getAttributeNodeNS(wordParagraphIdNamespace,"paraId");
+  if (identity) target.setAttributeNS(identity.namespaceURI,identity.name,identity.value);
 }
 
 function wordText(parent, text) {
@@ -4531,10 +4611,12 @@ async function wordClipboardPaste(context,{html,text},caret) {
   wordInsertRuns(paragraph,{end:selection.start,run:startRun},startMarker);
   const leftChildren = Array.from(paragraph.children).slice(0,Array.from(paragraph.children).indexOf(startMarker)).filter(node=>node.localName!=="pPr");
   const rightChildren = Array.from(last.children).slice(Array.from(last.children).indexOf(endMarker)+1);
-  const left = paragraph.cloneNode(false);
-  const right = last.cloneNode(false);
   const firstProps = wordFind(paragraph,"pPr");
   const lastProps = wordFind(last,"pPr");
+  const hasLeft = leftChildren.length>0;
+  const hasRight = rightChildren.length>0 || !!wordFind(lastProps,"sectPr");
+  const left = wordParagraphFragment(paragraph,true);
+  const right = wordParagraphFragment(last,paragraph!==last || !hasLeft);
   if (firstProps) {
     const properties = firstProps.cloneNode(true);
     wordFind(properties,"sectPr")?.remove();
@@ -4543,8 +4625,6 @@ async function wordClipboardPaste(context,{html,text},caret) {
   if (lastProps) right.append(lastProps.cloneNode(true));
   left.append(...leftChildren);
   right.append(...rightChildren);
-  const hasLeft = leftChildren.length>0;
-  const hasRight = rightChildren.length>0 || !!wordFind(lastProps,"sectPr");
   const marker = "domovyk_"+crypto.randomUUID().replaceAll("-","");
   const placeholder = wordElement(paragraph,"p",{},[wordText(paragraph,"{{"+marker+"}}")]);
   paragraph.before(...(hasLeft?[left]:[]),placeholder,...(hasRight?[right]:[]));
@@ -4613,16 +4693,22 @@ async function wordClipboardPaste(context,{html,text},caret) {
       target.prepend(properties);
     }
   }
-  if (inline && (leading || trailing || plain)) {
-    inheritProperties(first,leading || paragraph);
-    if (leading) {
-      const runs = Array.from(leading.children).filter(node=>node.localName!=="pPr");
-      const properties = wordFind(first,"pPr");
-      if (properties) properties.after(...runs);
-      else first.prepend(...runs);
-      leading.remove();
+  if (inline) {
+    wordKeepParagraphId(first,paragraph);
+    if (leading || trailing || plain) {
+      inheritProperties(first,leading || paragraph);
+      if (leading) {
+        const runs = Array.from(leading.children).filter(node=>node.localName!=="pPr");
+        const properties = wordFind(first,"pPr");
+        if (properties) properties.after(...runs);
+        else first.prepend(...runs);
+        leading.remove();
+      }
+      if (final!==first && plain) {
+        inheritProperties(final,last);
+        if (last!==paragraph) wordKeepParagraphId(final,last);
+      }
     }
-    if (final!==first && plain) inheritProperties(final,last);
   }
   let focus = final;
   let offset = wordTextRuns(final).at(-1)?.end??0;
@@ -4967,7 +5053,8 @@ function wordUiParagraphSplit(context) {
   const {paragraph,selection} = context;
   const flag = wordElement(paragraph,"bookmarkEnd",{id:"0"});
   wordInsertRuns(paragraph,selection,flag);
-  const next = paragraph.cloneNode(false);
+  const next = wordParagraphFragment(paragraph,false);
+  paragraph.removeAttributeNS(wordParagraphIdNamespace,"textId");
   const style = wordFind(paragraph,"pPr");
   if (style) {
     const saved = style.cloneNode(true);
