@@ -3043,7 +3043,17 @@ function* wordRenderContent(t,o,u){
     if (s.localName!=="tbl") continue;
     const table = document.createElement("table");
     const tableProperties = wordFind(s,"tblPr");
-    const borders = wordFind(tableProperties,"tblBorders");
+    const tableStyle = an(wordFind(tableProperties,"tblStyle"));
+    const styleChain = u.styles.chain("table",tableStyle);
+    const borderLayers = [tableProperties,...styleChain.slice().reverse().map(style=>wordFind(style,"tblPr"))]
+      .map(properties=>wordFind(properties,"tblBorders")).filter(layer=>layer?.childElementCount);
+    const tableEdge = (side,logical)=>{
+      for (const layer of borderLayers) {
+        const edge = wordFind(layer,side) ?? (logical ? wordFind(layer,logical) : null);
+        if (edge) return edge;
+      }
+    };
+    const borderValue = border=>wordPreviewBorder(border) || (borderLayers.length?"none":"");
     const margins = wordFind(tableProperties,"tblCellMar");
     const width = wordFind(tableProperties,"tblW");
     const units = an(width,"type");
@@ -3070,16 +3080,16 @@ function* wordRenderContent(t,o,u){
       table.append(group);
     }
     const rows = Array.from(s.children).filter(element=>element.localName==="tr");
-    const insideH = wordFind(borders,"insideH");
-    const insideV = wordFind(borders,"insideV");
-    const outerLeft = wordFind(borders,"left") ?? wordFind(borders,"start");
-    const outerRight = wordFind(borders,"right") ?? wordFind(borders,"end");
+    const insideH = tableEdge("insideH");
+    const insideV = tableEdge("insideV");
+    const outerLeft = tableEdge("left","start");
+    const outerRight = tableEdge("right","end");
     let previousMerges = new Map();
     for (const [rowIndex,row] of rows.entries()) {
       const tr = table.insertRow();
       const nextMerges = new Map();
-      const top = rowIndex===0 ? wordFind(borders,"top") : insideH;
-      const bottom = rowIndex===rows.length-1 ? wordFind(borders,"bottom") : insideH;
+      const top = rowIndex===0 ? tableEdge("top") : insideH;
+      const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
       const cells = Array.from(row.children).filter(element=>element.localName==="tc");
       let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore"))) || 0;
       for (const [cellIndex,cell] of cells.entries()) {
@@ -3094,7 +3104,7 @@ function* wordRenderContent(t,o,u){
         const continued = mode==="continue" ? previousMerges.get(key) : null;
         if (continued) {
           continued.td.rowSpan++;
-          continued.td.style.borderBottom = wordPreviewBorder(directBottom ?? continued.directBottom ?? bottom);
+          continued.td.style.borderBottom = borderValue(directBottom ?? continued.directBottom ?? bottom);
           nextMerges.set(key,continued);
           continue;
         }
@@ -3112,7 +3122,7 @@ function* wordRenderContent(t,o,u){
         ];
         for (const [side,tableBorder,logical] of sides) {
           const direct = wordFind(cellBorders,side) ?? (logical ? wordFind(cellBorders,logical) : null);
-          const value = wordPreviewBorder(direct ?? tableBorder);
+          const value = borderValue(direct ?? tableBorder);
           if (value) td.style.setProperty("border-"+side,value);
           const margin = wordFind(cellMargins,side) ?? wordFind(margins,side);
           if (margin && an(margin,"type")==="dxa") td.style.setProperty("padding-"+side,Number(an(margin,"w"))/15+"px");
@@ -4730,35 +4740,40 @@ async function wordWatermark(context,values) {
 
 function wordClipboardImageName(source) {
   const name = source.split(/[?#]/,1)[0].split(/[\\/]/).at(-1).replace(/^cid:/i,"");
-  try { return decodeURIComponent(name).toLowerCase(); }
-  catch { return name.toLowerCase(); }
+  try { return decodeURIComponent(name); }
+  catch { return name; }
 }
 
 function wordClipboardImages(root, attachments, images) {
   const elements = Array.from(root.querySelectorAll("img"));
   const sources = new Map();
-  const distinctNames = new Map();
-  const filesByName = new Map();
-  for (const file of attachments) {
-    const name = file.name.toLowerCase();
-    filesByName.set(name,filesByName.has(name)?null:file);
-  }
   for (const element of elements) {
     const source = element.getAttribute("src")?.trim() ?? "";
     if (/^data:/i.test(source)) continue;
-    if (!sources.has(source)) {
-      sources.set(source,[]);
-      const name = wordClipboardImageName(source);
-      distinctNames.set(name,distinctNames.has(name)?null:source);
-    }
+    if (!sources.has(source)) sources.set(source,[]);
     sources.get(source).push(element);
   }
+  function unique(items, nameOf) {
+    const byName = new Map();
+    for (const item of items) {
+      const name = nameOf(item);
+      byName.set(name,byName.has(name)?null:item);
+    }
+    return byName;
+  }
+  const exactSources = unique(sources.keys(),wordClipboardImageName);
+  const foldedSources = unique(sources.keys(),source=>wordClipboardImageName(source).toLowerCase());
+  const exactFiles = unique(attachments,file=>file.name);
+  const foldedFiles = unique(attachments,file=>file.name.toLowerCase());
   const prefix = "clipboard-image-"+crypto.randomUUID()+"-";
   let count = 0;
   for (const [source, matches] of sources) {
     const name = wordClipboardImageName(source);
-    const file = elements.length===1 && attachments.length===1 ? attachments[0] :
-      name && distinctNames.get(name)===source && filesByName.get(name);
+    const folded = name.toLowerCase();
+    const file = elements.length===1 && attachments.length===1 ? attachments[0] : name && (
+      (exactSources.get(name)===source && exactFiles.get(name)) ||
+      (foldedSources.get(folded)===source && foldedFiles.get(folded))
+    );
     if (!file) continue;
     const key = prefix+count++;
     images[key] = file;
