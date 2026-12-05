@@ -3104,11 +3104,11 @@ function* wordRenderContent(t,o,u){
     const insideV = tableEdge("insideV");
     const outerLeft = tableEdge("left","start");
     const outerRight = tableEdge("right","end");
-    const addGridGap = (row,columns)=>{
+    const addGridGap = (row,columns,side)=>{
       if (columns<1) return;
       const gap = row.insertCell();
       gap.colSpan = columns;
-      gap.dataset.wordGridGap = "";
+      gap.dataset.wordGridGap = side;
       gap.setAttribute("aria-hidden","true");
       gap.style.cssText = "border:0;padding:0;pointer-events:none";
     };
@@ -3128,7 +3128,7 @@ function* wordRenderContent(t,o,u){
         if (heightRule==="exact") tr.dataset.wordExactRowHeight = twips;
       }
       let column = Number(an(wordFind(rowProperties,"gridBefore"))) || 0;
-      addGridGap(tr,column);
+      addGridGap(tr,column,"before");
       for (const [cellIndex,cell] of cells.entries()) {
         const properties = wordFind(cell,"tcPr");
         const cellBorders = wordFind(properties,"tcBorders");
@@ -3173,7 +3173,7 @@ function* wordRenderContent(t,o,u){
         }
         yield* wordRenderContent(cell,td,u);
       }
-      addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0);
+      addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0,"after");
       previousMerges = nextMerges;
     }
     o.append(table);
@@ -5108,7 +5108,7 @@ function wordTableGrid(table) {
       while (occupied[column]>row.rowIndex) column++;
       const bottom = row.rowIndex+cell.rowSpan-1;
       const right = column+cell.colSpan-1;
-      if (!cell.hasAttribute("data-word-grid-gap")) cells.set(cell,{cell,top:row.rowIndex,bottom,left:column,right});
+      cells.set(cell,{cell,top:row.rowIndex,bottom,left:column,right});
       while (column<=right) occupied[column++] = bottom+1;
     }
   }
@@ -5132,7 +5132,7 @@ function wordTableCellRange(grid,anchor,head) {
   do {
     count = cells.size;
     for (const box of grid.values()) {
-      if (cells.has(box) || box.bottom<top || box.top>bottom || box.right<left || box.left>right) continue;
+      if (box.cell.hasAttribute("data-word-grid-gap") || cells.has(box) || box.bottom<top || box.top>bottom || box.right<left || box.left>right) continue;
       cells.add(box);
       include(box);
     }
@@ -5140,7 +5140,7 @@ function wordTableCellRange(grid,anchor,head) {
   return {cells,top,bottom,left,right};
 }
 
-function wordCopyTableCells(event,table,{cells,top,bottom,left,right}) {
+function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
   const copy = table.cloneNode(false);
   const columns = table.querySelector(":scope > colgroup");
   if (columns) {
@@ -5165,18 +5165,37 @@ function wordCopyTableCells(event,table,{cells,top,bottom,left,right}) {
   const body = copy.createTBody();
   for (let row=top;row<=bottom;row++) {
     const line = [];
-    const output = table.rows[row].cloneNode(false);
+    const sourceRow = table.rows[row];
+    const output = sourceRow.cloneNode(false);
+    const gaps = [sourceRow.cells[0],sourceRow.cells[sourceRow.cells.length-1]]
+      .filter(cell=>cell?.hasAttribute("data-word-grid-gap")).map(cell=>grid.get(cell));
     body.append(output);
     for (let column=left;column<=right;column++) {
       const box = byPosition.get(row+":"+column);
       if (box) {
         const text = box.cell.innerText;
         line.push(/["\t\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text);
-        output.append(box.cell.cloneNode(true));
+        const clone = box.cell.cloneNode(true);
+        const sourceCells = [box.cell,...box.cell.querySelectorAll("td,th")];
+        const targetCells = [clone,...clone.querySelectorAll("td,th")];
+        for (const [index,source] of sourceCells.entries()) {
+          if (source.hasAttribute("data-word-grid-gap")) continue;
+          const padding = getComputedStyle(source);
+          targetCells[index].style.padding = [padding.paddingTop,padding.paddingRight,padding.paddingBottom,padding.paddingLeft].join(" ");
+          if (targetCells[index].style.padding==="0px") targetCells[index].dataset.wordZeroPadding = "";
+        }
+        output.append(clone);
         for (let index=column;index<=box.right;index++) occupied[index] = box.bottom+1;
       } else {
         line.push("");
-        if (!(occupied[column]>row)) output.insertCell();
+        if (!(occupied[column]>row)) {
+          const blank = output.insertCell();
+          const gap = gaps.find(item=>item.left<=column && item.right>=column);
+          if (gap) {
+            blank.dataset.wordGridGap = gap.cell.dataset.wordGridGap;
+            blank.style.cssText = gap.cell.style.cssText;
+          }
+        }
       }
     }
     lines.push(line.join("\t"));
@@ -5221,7 +5240,7 @@ function wordTableSelection(paper,signal) {
       return;
     }
     drag.grid ??= wordTableGrid(drag.table);
-    range = {...wordTableCellRange(drag.grid,drag.anchor,head),table:drag.table,anchor:drag.anchor};
+    range = {...wordTableCellRange(drag.grid,drag.anchor,head),grid:drag.grid,table:drag.table,anchor:drag.anchor};
     mark(new Set(Array.from(range.cells,box=>box.cell)));
   },{signal});
   document.addEventListener("pointerup",event=>{
@@ -5385,7 +5404,7 @@ async function wordClipboardPatch(zip, html, attachments, marker, signal) {
 }
 
 function wordRestoreClipboardTableProperties(html,blocks) {
-  if (!/data-word-(?:exact-row-height|zero-padding)/.test(html)) return;
+  if (!/data-word-(?:exact-row-height|zero-padding|grid-gap)/.test(html)) return;
   const fragment = document.createElement("template");
   fragment.innerHTML = html;
   const sourceTables = fragment.content.querySelectorAll("table");
@@ -5404,15 +5423,22 @@ function wordRestoreClipboardTableProperties(html,blocks) {
         // HTML height alone is converted to an at-least height by the importer.
         wordChild(wordChild(row,"trPr"),"trHeight",{val:twips,hRule:"exact"});
       }
-      if (!sourceRow.querySelector(":scope > [data-word-zero-padding]")) continue;
+      if (!sourceRow.querySelector(":scope > [data-word-zero-padding], :scope > [data-word-grid-gap]")) continue;
       const cells = Array.from(row.children).filter(cell=>{
         if (cell.localName!=="tc") return false;
         const merge = wordFind(wordFind(cell,"tcPr"),"vMerge");
         return !merge || an(merge)==="restart";
       });
       if (cells.length!==sourceRow.cells.length) continue;
+      const gaps = {before:0,after:0};
       for (const [cellIndex,cell] of cells.entries()) {
         const source = sourceRow.cells[cellIndex];
+        const side = source.dataset.wordGridGap;
+        if ((side==="before" || side==="after") && !source.hasChildNodes()) {
+          gaps[side] += source.colSpan;
+          cell.remove();
+          continue;
+        }
         if (!source.hasAttribute("data-word-zero-padding")) continue;
         const zeroSides = ["top","left","bottom","right"].filter(side=>source.style.getPropertyValue("padding-"+side)==="0px");
         if (!zeroSides.length) continue;
@@ -5422,6 +5448,8 @@ function wordRestoreClipboardTableProperties(html,blocks) {
         const margins = wordChild(properties,"tcMar");
         for (const side of zeroSides) wordChild(margins,side,{type:"dxa",w:0});
       }
+      if (gaps.before) wordChild(wordChild(row,"trPr"),"gridBefore",{val:gaps.before});
+      if (gaps.after) wordChild(wordChild(row,"trPr"),"gridAfter",{val:gaps.after});
     }
   }
 }
