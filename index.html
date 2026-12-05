@@ -3041,6 +3041,13 @@ function wordRenderList(paragraph,host,lists,marker) {
   entry.list.append(item);
 }
 
+const wordCellWritingModes = new Map([
+  ["lrTb","horizontal-tb"],["tbRl","vertical-rl"],["btLr","sideways-lr"],
+  ["lrTbV","horizontal-tb"],["tbRlV","vertical-rl"],["tbLrV","vertical-lr"]
+]);
+
+const wordTableOnOff = node=>["0","false","off"].includes(an(node))?"0":"1";
+
 function* wordRenderContent(t,o,u){
   const lists = [];
   for(let s of t.children){
@@ -3123,6 +3130,11 @@ function* wordRenderContent(t,o,u){
       const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
       const cells = Array.from(row.children).filter(element=>element.localName==="tc");
       const rowProperties = wordFind(row,"trPr");
+      for (const property of ["tblHeader","cantSplit"]) {
+        const setting = wordFind(rowProperties,property);
+        if (setting) tr.dataset[property] = wordTableOnOff(setting);
+      }
+      if (tr.dataset.cantSplit==="1") tr.style.breakInside = "avoid";
       const height = wordFind(rowProperties,"trHeight");
       const twips = Number(an(height));
       const heightRule = an(height,"hRule");
@@ -3154,6 +3166,16 @@ function* wordRenderContent(t,o,u){
         const vertical = an(wordFind(properties,"vAlign"));
         if (vertical==="center") td.style.verticalAlign = "middle";
         if (vertical==="top" || vertical==="bottom") td.style.verticalAlign = vertical;
+        const direction = an(wordFind(properties,"textDirection"));
+        if (wordCellWritingModes.has(direction)) {
+          td.dataset.wordCellDirection = direction;
+          td.style.writingMode = wordCellWritingModes.get(direction);
+        }
+        const noWrap = wordFind(properties,"noWrap");
+        if (noWrap) {
+          td.dataset.wordCellNoWrap = wordTableOnOff(noWrap);
+          td.style.whiteSpace = td.dataset.wordCellNoWrap==="1"?"nowrap":"normal";
+        }
         const shade = an(wordFind(properties,"shd"),"fill");
         if (/^[0-9a-f]{6}$/i.test(shade||"")) td.style.backgroundColor = "#"+shade;
         const cellMargins = wordFind(properties,"tcMar");
@@ -5412,7 +5434,7 @@ async function wordClipboardPatch(zip, html, attachments, marker, signal) {
 }
 
 function wordRestoreClipboardTableProperties(html,blocks) {
-  if (!/data-word-(?:exact-row-height|zero-padding|grid-gap)/.test(html)) return;
+  if (!/data-(?:word-(?:exact-row-height|zero-padding|grid-gap|cell-direction|cell-no-wrap)|tbl-header|cant-split)/.test(html)) return;
   const fragment = document.createElement("template");
   fragment.innerHTML = html;
   const sourceTables = fragment.content.querySelectorAll("table");
@@ -5426,12 +5448,16 @@ function wordRestoreClipboardTableProperties(html,blocks) {
     if (rows.length!==sourceRows.length) continue;
     for (const [rowIndex,row] of rows.entries()) {
       const sourceRow = sourceRows[rowIndex];
+      for (const property of ["tblHeader","cantSplit"]) {
+        const value = sourceRow.dataset[property];
+        if (value==="0" || value==="1") wordChild(wordChild(row,"trPr"),property,{val:value});
+      }
       const twips = Number(sourceRow.dataset.wordExactRowHeight);
       if (Number.isSafeInteger(twips) && twips>0) {
         // HTML height alone is converted to an at-least height by the importer.
         wordChild(wordChild(row,"trPr"),"trHeight",{val:twips,hRule:"exact"});
       }
-      if (!sourceRow.querySelector(":scope > [data-word-zero-padding], :scope > [data-word-grid-gap]")) continue;
+      if (!sourceRow.querySelector(":scope > :is([data-word-zero-padding],[data-word-grid-gap],[data-word-cell-direction],[data-word-cell-no-wrap])")) continue;
       const cells = Array.from(row.children).filter(cell=>{
         if (cell.localName!=="tc") return false;
         const merge = wordFind(wordFind(cell,"tcPr"),"vMerge");
@@ -5447,6 +5473,9 @@ function wordRestoreClipboardTableProperties(html,blocks) {
           cell.remove();
           continue;
         }
+        const {wordCellDirection:direction,wordCellNoWrap:noWrap} = source.dataset;
+        if (wordCellWritingModes.has(direction)) wordChild(wordChild(cell,"tcPr"),"textDirection",{val:direction});
+        if (noWrap==="0" || noWrap==="1") wordChild(wordChild(cell,"tcPr"),"noWrap",{val:noWrap});
         if (!source.hasAttribute("data-word-zero-padding")) continue;
         const zeroSides = ["top","left","bottom","right"].filter(side=>source.style.getPropertyValue("padding-"+side)==="0px");
         if (!zeroSides.length) continue;
