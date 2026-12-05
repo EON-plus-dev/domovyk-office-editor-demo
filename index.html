@@ -3085,13 +3085,16 @@ function* wordRenderContent(t,o,u){
     const grid = wordFind(s,"tblGrid");
     const widths = Array.from(grid?.children ?? [])
       .filter(column=>column.localName==="gridCol")
-      .map(column=>Number(an(column,"w")))
-      .filter(width=>Number.isFinite(width) && width>0);
+      .map(column=>Number(an(column,"w")) || 0);
     table.style.tableLayout = "fixed";
     if (widths.length) {
       const group = document.createElement("colgroup");
-      const total = widths.reduce((sum,width)=>sum+width,0);
-      for (const width of widths) {
+      const specified = widths.filter(width=>Number.isFinite(width) && width>0);
+      const specifiedTotal = specified.reduce((sum,width)=>sum+width,0);
+      const automatic = specified.length ? specifiedTotal/specified.length : 1440;
+      const total = specifiedTotal+(widths.length-specified.length)*automatic;
+      for (const size of widths) {
+        const width = Number.isFinite(size) && size>0 ? size : automatic;
         const col = document.createElement("col");
         col.style.width = 100*width/total+"%";
         col.dataset.wordColumnWidth = width;
