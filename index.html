@@ -4729,19 +4729,17 @@ async function wordClipboardPaste(context,{html,text},caret) {
   }
   if (inline) {
     wordKeepParagraphId(first,paragraph);
-    if (leading || trailing || plain) {
-      inheritProperties(first,leading || paragraph);
-      if (leading) {
-        const runs = Array.from(leading.children).filter(node=>node.localName!=="pPr");
-        const properties = wordFind(first,"pPr");
-        if (properties) properties.after(...runs);
-        else first.prepend(...runs);
-        leading.remove();
-      }
-      if (final!==first && plain) {
-        inheritProperties(final,last);
-        if (last!==paragraph) wordKeepParagraphId(final,last);
-      }
+    inheritProperties(first,leading || paragraph);
+    if (leading) {
+      const runs = Array.from(leading.children).filter(node=>node.localName!=="pPr");
+      const properties = wordFind(first,"pPr");
+      if (properties) properties.after(...runs);
+      else first.prepend(...runs);
+      leading.remove();
+    }
+    if (final!==first && plain) {
+      inheritProperties(final,last);
+      if (last!==paragraph) wordKeepParagraphId(final,last);
     }
   }
   let focus = final;
