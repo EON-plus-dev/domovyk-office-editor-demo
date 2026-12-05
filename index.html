@@ -1200,7 +1200,7 @@ function excelValidationRule(validation) {
     delete rule.operator;
     return rule;
   }
-  if (rule.type === "list" || rule.type === "custom") delete rule.operator;
+  if (!rule.operator || rule.type === "list" || rule.type === "custom") delete rule.operator;
   if (rule.operator != null && !Object.hasOwn(excelRuleOperators,rule.operator)) throw Error("Оберіть умову перевірки даних.");
   if (typeof rule.formulae === "string") {
     const values = excelLines(rule.formulae);
@@ -1210,7 +1210,7 @@ function excelValidationRule(validation) {
       }
       rule.formulae = ['"'+values.join(",")+'"'];
     } else {
-      rule.formulae = values.map(value=>value.replace(/^=/,"")).map(excelInputValue);
+      rule.formulae = values.map(value=>value.replace(/^=/,""));
     }
   }
   const required = rule.type === "list" || rule.type === "custom" ? 1 : excelRuleNeedsTwoBounds(rule.operator) ? 2 : 1;
@@ -1219,8 +1219,23 @@ function excelValidationRule(validation) {
     if (rule.type === "list") throw Error("Додайте щонайменше один варіант списку або вкажіть діапазон.");
     throw Error(required === 2 ? "Укажіть два значення або формули для цієї умови." : "Укажіть значення або формулу для цієї умови.");
   }
-  if (rule.type === "date" && rule.formulae.some(value=>Number.isNaN(new Date(value).valueOf()))) {
-    throw Error("Укажіть дату у форматі РРРР-ММ-ДД.");
+  if (rule.type === "date") {
+    for (const value of rule.formulae) {
+      const match = typeof value === "string" && value.match(/^(\d{4}-\d{2}-\d{2})(?:T.*)?$/);
+      const time = match && Date.parse(value);
+      if (!match || !Number.isFinite(time) || new Date(time).toISOString().slice(0,10) !== match[1]) {
+        throw Error("Укажіть дату у форматі РРРР-ММ-ДД.");
+      }
+    }
+  } else if (["whole","decimal","textLength"].includes(rule.type)) {
+    rule.formulae = rule.formulae.map(value=>typeof value === "string" ? excelInputValue(value.trim()) : value);
+    const valid = rule.type === "decimal" ? Number.isFinite : Number.isSafeInteger;
+    if (!rule.formulae.every(valid)) {
+      throw Error(rule.type === "decimal" ? "Укажіть числові межі." : "Укажіть цілі числа.");
+    }
+  } else {
+    if (rule.formulae.some(value=>typeof value !== "string" && !Number.isFinite(value))) throw Error("Укажіть джерело списку або формулу.");
+    rule.formulae = rule.formulae.map(String);
   }
   return rule;
 }
@@ -1266,9 +1281,11 @@ const excelWorkspaceFields = {
 };
 
 function excelValidationText(values, config) {
-  if (config.validation?.type === "list" && /^".*"$/.test(values?.[0] ?? "")) {
-    return values[0].slice(1,-1).split(",").join("\n");
+  if (config.validation?.type === "list" && values?.length) {
+    const source = values[0];
+    return /^".*"$/.test(source) ? source.slice(1,-1).split(",").join("\n") : "="+source.replace(/^=/,"");
   }
+  if (config.validation?.type === "date") return values?.map(value=>typeof value === "string" ? value.split("T")[0] : value).join("\n");
   return values?.join("\n");
 }
 
@@ -1293,7 +1310,7 @@ function excelFormField([key,title,type,parse,format],config) {
   input.addEventListener("input",()=>{ edited = true; });
   input.addEventListener("change",()=>{ edited = true; });
   label.append(title,input);
-  return {label,write(data) {
+  return {label,input,key,write(data) {
     const next = type === "checkbox" ? input.checked : input.value;
     if (!edited) return;
     let target = data;
@@ -1357,6 +1374,16 @@ function excelWorkspacePanel(host, name, context, defaults, apply, close) {
   function showFields(config) {
     fields = excelWorkspaceFields[name].map(item => excelFormField(item,config));
     panel.querySelector(".excel-panel-fields").replaceChildren(...fields.map(item=>item.label));
+    if (name === "Перевірка даних") {
+      const byKey = key => fields.find(item=>item.key === key).input;
+      byKey("validation.type").addEventListener("change",()=> {
+        for (const key of ["validation.formulae","validation.operator"]) {
+          const input = byKey(key);
+          input.value = "";
+          input.dispatchEvent(new Event("input"));
+        }
+      });
+    }
   }
   function showData(data, display) {
     params.value = JSON.stringify(data,(_,value) => value === "@" ? context.range : value,2);
