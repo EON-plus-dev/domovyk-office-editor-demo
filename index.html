@@ -6026,10 +6026,11 @@ function ou(model, options) {
   shell.addEventListener("keydown",event=>{
     if (!(event.ctrlKey||event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
-    if (["b","i","u"].includes(key)) {
+    const inPaper = paper.contains(event.target);
+    if (inPaper && ["b","i","u"].includes(key)) {
       event.preventDefault();
       trigger(quickCommand({b:"Жирний",i:"Курсив",u:"Підкреслення"}[key]));
-    } else if (key==="z" || key==="y") {
+    } else if ((key==="z" || key==="y") && (inPaper || event.target.closest(".word-picture-selection"))) {
       event.preventDefault();
       void moveHistory(key==="y"||event.shiftKey?"redo":"undo");
     }
