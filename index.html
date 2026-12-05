@@ -3087,9 +3087,13 @@ function* wordRenderContent(t,o,u){
     const margins = wordFind(tableProperties,"tblCellMar");
     const width = wordFind(tableProperties,"tblW");
     const units = an(width,"type");
-    const size = Number(an(width,"w"));
+    const rawWidth = an(width,"w") ?? "";
+    const size = Number(rawWidth);
     if (size>0 && units==="dxa") table.style.width = "min(100%,"+size/15+"px)";
-    if (size>0 && units==="pct") table.style.width = Math.min(100,size/50)+"%";
+    if (units==="pct") {
+      const percent = rawWidth.endsWith("%") ? Number(rawWidth.slice(0,-1)) : size/50;
+      if (percent>0) table.style.width = Math.min(100,percent)+"%";
+    }
     const align = an(wordFind(tableProperties,"jc"));
     if (align==="center" || align==="right" || align==="end") table.style.marginInlineStart = "auto";
     if (align==="center") table.style.marginInlineEnd = "auto";
@@ -5183,6 +5187,7 @@ function wordTableCellRange(grid,anchor,head) {
 
 function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
   const copy = table.cloneNode(false);
+  const copiedTables = new Map([[copy,table]]);
   const columns = table.querySelector(":scope > colgroup");
   if (columns) {
     const group = columns.cloneNode(false);
@@ -5206,6 +5211,8 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
         const text = box.cell.innerText;
         line.push(/["\t\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text);
         const clone = box.cell.cloneNode(true);
+        const sourceTables = box.cell.querySelectorAll("table");
+        for (const [index,nested] of clone.querySelectorAll("table").entries()) copiedTables.set(nested,sourceTables[index]);
         const sourceCells = [box.cell,...box.cell.querySelectorAll("td,th")];
         const targetCells = [clone,...clone.querySelectorAll("td,th")];
         for (const [index,source] of sourceCells.entries()) {
@@ -5230,13 +5237,18 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
     }
     lines.push(line.join("\t"));
   }
-  for (const copiedTable of [copy,...copy.querySelectorAll("table")]) {
+  for (const [copiedTable,sourceTable] of copiedTables) {
     const copiedColumns = copiedTable.querySelectorAll(":scope > colgroup > col");
     const count = copiedTable===copy ? right-left+1 : copiedColumns.length;
+    const relative = sourceTable.style.width.endsWith("%");
+    const originalColumns = relative ? Array.from(sourceTable.querySelectorAll(":scope > colgroup > col")) : [];
     let width = 0;
     let specified = 0;
-    for (const column of copiedColumns) {
-      const pixels = Number(column.dataset.wordColumnWidth)/15;
+    for (const [index,column] of copiedColumns.entries()) {
+      const original = originalColumns[(copiedTable===copy ? left : 0)+index];
+      const pixels = relative && original
+        ? Number.parseFloat(getComputedStyle(original).width)
+        : Number(column.dataset.wordColumnWidth)/15;
       column.removeAttribute("data-word-column-width");
       if (pixels>0) {
         column.style.width = pixels+"px";
@@ -5244,7 +5256,12 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
         specified++;
       }
     }
-    if (width>0 && specified===count) copiedTable.style.width = width+"px";
+    if (width>0 && specified===count) {
+      if (relative && copiedTable===copy && (left>0 || count<originalColumns.length)) {
+        const total = originalColumns.reduce((sum,column)=>sum+Number.parseFloat(getComputedStyle(column).width),0);
+        if (total>0) copiedTable.style.width = Number.parseFloat(sourceTable.style.width)*width/total+"%";
+      } else if (!relative) copiedTable.style.width = width+"px";
+    }
   }
   for (const cell of copy.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
   event.clipboardData.setData("text/html",copy.outerHTML);
