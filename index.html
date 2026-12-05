@@ -2883,12 +2883,17 @@ function $g(t, o) {
     if (italic!==undefined) span.style.fontStyle = italic?"italic":"normal";
     if (toggle("smallCaps")) span.style.fontVariant = "small-caps";
     if (toggle("caps")) span.style.textTransform = "uppercase";
+    const underline = wordPreviewProperty(properties,"u");
+    const underlined = wordPreviewEnabled(underline);
     const lines = [];
-    if (wordPreviewEnabled(wordPreviewProperty(properties,"u"))) lines.push("underline");
+    if (underlined) lines.push("underline");
     if (toggle("strike") || toggle("dstrike")) lines.push("line-through");
     if (lines.length) span.style.textDecorationLine = lines.join(" ");
+    const underlineStyle = an(underline);
+    if (underlined && ["double","dotted","dashed","wavy"].includes(underlineStyle)) span.style.textDecorationStyle = underlineStyle;
     const vertical = value("vertAlign");
     if (vertical==="superscript" || vertical==="subscript") span.style.verticalAlign = vertical==="subscript"?"sub":"super";
+    return {bold,italics:italic,underline:underlined};
   }
   if (!e) {
     function draw(node, parent) {
@@ -2959,13 +2964,14 @@ function $g(t, o) {
       r
     );
   }
+  const runFormats = [];
   return (
     i.forEach((h, c) => {
       let a = document.createElement("span");
       a.dataset.run = c;
       let f = hr(h, "rPr"),
         p = a;
-      styleRun(a,f);
+      runFormats.push(styleRun(a,f));
       for (let [d, g] of [
         ["b", "b"],
         ["i", "i"],
@@ -2993,6 +2999,7 @@ function $g(t, o) {
       xml: t,
       property: u,
       runs: i,
+      runFormats,
       original: r.innerHTML,
       style: r.style.textAlign,
     }),
@@ -3189,7 +3196,49 @@ async function iu(t) {
 }
 
 
-function zg(t,o,u){for(let[s,r]of[["b",u.bold],["i",u.italics],["u",u.underline]]){let n=hr(o,s);if(!r&&!n)continue;let i=n??Hr(t,s);ru(i,s==="u"?r?"single":"none":r?"1":"0"),n||o.append(i)}}function Ug(t,o,u){let{xml:s}=t,r=o.xml.cloneNode(!1),n=o.property?.cloneNode(!0)??Hr(s,"pPr");if(u.style.textAlign!==o.style){let e=hr(n,"jc")??Hr(s,"jc");ru(e,u.style.textAlign||"left"),e.parentNode||n.append(e)}n.childNodes.length&&r.append(n);let i=u.innerHTML==="<br>"?[]:wo(u);for(let e of i){let l=o.runs[e.source],h=l?.cloneNode(!1)??Hr(s,"r"),c=hr(l,"rPr")?.cloneNode(!0)??Hr(s,"rPr");if(zg(s,c,e),c.childNodes.length&&h.append(c),e.lineBreak)h.append(Hr(s,"br"));else for(let a of e.text.split(/(\t)/)){if(!a)continue;let f=Hr(s,a==="	"?"tab":"t");a!=="	"&&(f.setAttributeNS(Lg,"xml:space","preserve"),f.textContent=a),h.append(f)}r.append(h)}return r}
+function zg(xml, properties, current, previous) {
+  for (const [name,key] of [["b","bold"],["i","italics"],["u","underline"]]) {
+    const enabled = Boolean(current[key]);
+    if (enabled===Boolean(previous?.[key])) continue;
+    const setting = hr(properties,name) ?? Hr(xml,name);
+    ru(setting,name==="u"?(enabled?"single":"none"):(enabled?"1":"0"));
+    if (!setting.parentNode) properties.append(setting);
+  }
+}
+
+function Ug(imported, entry, element) {
+  const {xml} = imported;
+  const paragraph = entry.xml.cloneNode(false);
+  const properties = entry.property?.cloneNode(true) ?? Hr(xml,"pPr");
+  if (element.style.textAlign!==entry.style) {
+    const alignment = hr(properties,"jc") ?? Hr(xml,"jc");
+    ru(alignment,element.style.textAlign||"left");
+    if (!alignment.parentNode) properties.append(alignment);
+  }
+  if (properties.childNodes.length) paragraph.append(properties);
+  const fragments = element.innerHTML==="<br>" ? [] : wo(element);
+  for (const fragment of fragments) {
+    const source = entry.runs[fragment.source];
+    const run = source?.cloneNode(false) ?? Hr(xml,"r");
+    const formatting = hr(source,"rPr")?.cloneNode(true) ?? Hr(xml,"rPr");
+    // Formatting from the source run stays in its original OOXML representation until edited.
+    zg(xml,formatting,fragment,entry.runFormats[fragment.source]);
+    if (formatting.childNodes.length) run.append(formatting);
+    if (fragment.lineBreak) run.append(Hr(xml,"br"));
+    else for (const part of fragment.text.split(/(\t)/)) {
+      if (!part) continue;
+      const node = Hr(xml,part==="\t"?"tab":"t");
+      if (part!=="\t") {
+        node.setAttributeNS(Lg,"xml:space","preserve");
+        node.textContent = part;
+      }
+      run.append(node);
+    }
+    paragraph.append(run);
+  }
+  return paragraph;
+}
+
 async function Hg(model,rendered) {
   const {imported} = model;
   const paragraphs = Array.from(rendered.querySelectorAll("[data-paragraph]")).map(element=>({
