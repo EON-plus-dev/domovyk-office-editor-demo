@@ -4921,8 +4921,10 @@ function wordCopyWithDecorations(event,paper) {
   if (!start.closest(decorated) && !Array.from(start.querySelectorAll(decorated)).some(node=>range.intersectsNode(node))) return;
 
   // Browsers can drop the decoration style when copying only the text of a run.
+  const enclosingItem = start.closest("td, th, li");
+  const boundary = enclosingItem && paper.contains(enclosingItem) ? enclosingItem : paper;
   let contents = range.cloneContents();
-  for (let ancestor=start;ancestor!==paper;ancestor=ancestor.parentElement) {
+  for (let ancestor=start;ancestor!==boundary;ancestor=ancestor.parentElement) {
     const context = ancestor.cloneNode(false);
     context.append(contents);
     contents = context;
