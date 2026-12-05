@@ -307,6 +307,13 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper select[data-control],.paper input[data-control]{font:inherit; max-width:100%; vertical-align:middle;}
 .paper img[data-word-preview]{height:auto;max-width:100%;display:block;margin:6px 0;}
 .paper img[data-word-inline-image]{display:inline-block;margin:0;vertical-align:middle;}
+.paper img[data-word-picture-path]{cursor:pointer;}
+.word-picture-selection{position:absolute;z-index:16;outline:2px solid #4d43c5;pointer-events:none;}
+.word-picture-selection button{position:absolute;width:14px;height:14px;padding:0;border:2px solid #4d43c5;border-radius:3px;background:#fff;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);}
+.word-picture-selection [data-corner="nw"]{left:0;top:0;cursor:nwse-resize;}
+.word-picture-selection [data-corner="ne"]{left:100%;top:0;cursor:nesw-resize;}
+.word-picture-selection [data-corner="sw"]{left:0;top:100%;cursor:nesw-resize;}
+.word-picture-selection [data-corner="se"]{left:100%;top:100%;cursor:nwse-resize;}
 @media(max-width:600px){.word-command-panel{max-height:64vh;} .word-quick-tools{width:100%;}}
 </style>
 </head>
@@ -5486,6 +5493,13 @@ function wordPanel(host, command, submit, dismiss) {
   return panel;
 }
 
+function wordPictureLayout(ref) {
+  for (let node=ref.parentElement;node;node=node.parentElement) {
+    if (node.namespaceURI===wordDrawingLayoutNS && ["inline","anchor"].includes(node.localName)) return node;
+    if (node.namespaceURI===yr && node.localName==="p") break;
+  }
+}
+
 function wordDrawRunImages(node,host,model) {
   for (const ref of node.getElementsByTagNameNS(wordDrawingNS,"blip")) {
     const svg = ref.getElementsByTagNameNS(wordDrawingSvgNS,"svgBlip")[0];
@@ -5494,17 +5508,139 @@ function wordDrawRunImages(node,host,model) {
       .find(path=>path && /^media\/[^/]+\.(png|jpe?g|gif|bmp|svg)$/i.test(path) && model.zip.file("word/"+path));
     if (!file) continue;
     const image = document.createElement("img");
-    image.alt = node.getElementsByTagNameNS(wordDrawingLayoutNS,"docPr")[0]?.getAttribute("descr") || "Зображення DOCX";
+    const layout = wordPictureLayout(ref);
+    image.alt = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"docPr")[0]?.getAttribute("descr") || "Зображення DOCX";
     image.dataset.wordPreview = "";
     image.dataset.wordMedia = file;
-    if (node.getElementsByTagNameNS(wordDrawingLayoutNS,"inline").length) image.dataset.wordInlineImage = "";
-    const extent = node.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+    if (layout?.localName==="inline") image.dataset.wordInlineImage = "";
+    const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
     for (const [dimension,attribute] of [["width","cx"],["height","cy"]]) {
       const pixels = Math.round(Number(extent?.getAttribute(attribute))/9525);
       if (Number.isSafeInteger(pixels) && pixels>0) image[dimension] = pixels;
     }
+    if (layout && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
+      const path = [];
+      for (let part=layout;part?.parentElement;part=part.parentElement) {
+        if (part.namespaceURI===yr && part.localName==="p") break;
+        path.unshift(Array.from(part.parentElement.children).indexOf(part));
+      }
+      image.dataset.wordPicturePath = path.join(".");
+      image.tabIndex = 0;
+      image.draggable = false;
+    }
     host.append(image);
   }
+}
+
+function wordResizeDrawing(paragraph,path,factor) {
+  const layout = path.split(".").reduce((part,index)=>part?.children[index],paragraph);
+  const extent = layout?.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+  if (!extent || layout.namespaceURI!==wordDrawingLayoutNS) throw Error("Рисунок більше не доступний для зміни розміру.");
+  const transform = layout.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
+  const drawingSize = transform?.getElementsByTagNameNS(wordDrawingNS,"ext")[0];
+  for (const size of [extent,drawingSize].filter(Boolean)) {
+    for (const axis of ["cx","cy"]) {
+      const old = Number(size.getAttribute(axis));
+      if (old>0) size.setAttribute(axis,String(Math.max(1,Math.round(old*factor))));
+    }
+  }
+}
+
+function wordPictureSelection(shell,paper,signal,resize) {
+  const frame = document.createElement("div");
+  frame.className = "word-picture-selection";
+  frame.hidden = true;
+  frame.setAttribute("role","group");
+  frame.setAttribute("aria-label","Розмір рисунка");
+  for (const [corner,label] of [["nw","верхнього лівого"],["ne","верхнього правого"],["sw","нижнього лівого"],["se","нижнього правого"]]) {
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.dataset.corner = corner;
+    handle.setAttribute("aria-label","Змінити розмір з "+label+" кута");
+    handle.title = "Перетягніть або скористайтеся стрілками";
+    frame.append(handle);
+  }
+  shell.append(frame);
+  let selected = null;
+  let drag = null;
+
+  function draw() {
+    if (!selected?.isConnected) { frame.hidden = true; return; }
+    const {left,top,width,height} = selected.getBoundingClientRect();
+    const origin = shell.getBoundingClientRect();
+    const {factor=1,horizontal=1,vertical=1} = drag ?? {};
+    frame.hidden = !width || !height;
+    frame.style.left = left - origin.left + (horizontal<0 ? width*(1-factor) : 0) + "px";
+    frame.style.top = top - origin.top + (vertical<0 ? height*(1-factor) : 0) + "px";
+    frame.style.width = width*factor + "px";
+    frame.style.height = height*factor + "px";
+  }
+
+  const observer = new ResizeObserver(draw);
+  function select(image) {
+    observer.disconnect();
+    selected = image;
+    drag = null;
+    if (image) observer.observe(image);
+    draw();
+  }
+
+  function clamp(factor) {
+    const size = Math.max(Number(selected.getAttribute("width")),Number(selected.getAttribute("height")));
+    return Math.max(12/size,Math.min(3000/size,factor));
+  }
+
+  paper.addEventListener("click",event=>{
+    if (!event.target.matches("img[data-word-picture-path]") || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    event.target.focus({preventScroll:true});
+    select(event.target);
+  },{signal});
+  paper.addEventListener("focusin",event=>{
+    if (event.target.matches("img[data-word-picture-path]")) select(event.target);
+  },{signal});
+  document.addEventListener("pointerdown",event=>{
+    if (selected && event.target!==selected && !frame.contains(event.target)) select(null);
+  },{signal});
+  shell.addEventListener("keydown",event=>{
+    if (!selected || event.key!=="Escape") return;
+    event.preventDefault();
+    const image = selected;
+    if (frame.contains(document.activeElement)) image.focus({preventScroll:true});
+    select(null);
+  },{signal});
+  frame.addEventListener("keydown",event=>{
+    if (!selected || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    resize(selected,clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
+  },{signal});
+  frame.addEventListener("pointerdown",event=>{
+    const {corner} = event.target.dataset;
+    if (!selected || !corner || event.button!==0) return;
+    event.preventDefault();
+    event.target.setPointerCapture(event.pointerId);
+    const {width,height} = selected.getBoundingClientRect();
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,width,height,factor:1,
+      horizontal:corner.endsWith("w")?-1:1,vertical:corner.startsWith("n")?-1:1};
+  },{signal});
+  frame.addEventListener("pointermove",event=>{
+    if (!drag || drag.id!==event.pointerId) return;
+    const {x,y,width,height,horizontal,vertical} = drag;
+    const delta = (event.clientX-x)*width*horizontal + (event.clientY-y)*height*vertical;
+    drag.factor = clamp(1+delta/(width*width+height*height));
+    draw();
+  },{signal});
+  frame.addEventListener("pointerup",event=>{
+    if (!drag || drag.id!==event.pointerId) return;
+    const {factor} = drag;
+    drag = null;
+    draw();
+    if (Math.abs(factor-1)>0.001) resize(selected,factor);
+  },{signal});
+  frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
+  window.addEventListener("resize",draw,{signal});
+  signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
+  return {select,draw};
 }
 
 async function wordPreview(paper, model, active) {
@@ -5580,6 +5716,20 @@ function ou(model, options) {
   let selectedBlock = 0;
   let textChangedSinceCommand = false;
   const history = model.wordHistory ??= {undo:[],redo:[]};
+  const pictureSelection = wordPictureSelection(shell,paper,signal,(image,factor)=>{
+    if (busy) return;
+    const block = image.closest("[data-word-index]");
+    if (!block) return;
+    const index = Number(block.dataset.wordIndex);
+    const path = image.dataset.wordPicturePath;
+    void perform({apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
+      .then(()=>{
+        if (signal.aborted) return;
+        const picture = paper.querySelector(`[data-word-index="${index}"] img[data-word-picture-path="${CSS.escape(path)}"]`);
+        if (picture) pictureSelection.select(picture);
+      })
+      .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
+  });
 
   function flush() {
     const clone = paper.querySelector("[data-word-preview]") ? paper.cloneNode(true) : paper;
@@ -5605,6 +5755,7 @@ function ou(model, options) {
 
   function render(focus = false) {
     const display = ++generation;
+    pictureSelection.select(null);
     paper.innerHTML = model.html;
     paper.classList.toggle("imported-docx",!!model.imported);
     paper.style.zoom = String(scale/100);
@@ -5667,6 +5818,7 @@ function ou(model, options) {
       scale = wordInt(values.scale,60,160);
       model.scale = scale;
       paper.style.zoom = String(scale/100);
+      pictureSelection.draw();
       return;
     }
     busy = true;
