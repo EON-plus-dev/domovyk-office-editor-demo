@@ -2687,6 +2687,11 @@ function $g(t, o) {
     first = Number(an(ind, "firstLine"));
   if (left) r.style.marginLeft = left / 15 + "px";
   if (first) r.style.textIndent = first / 15 + "px";
+  const paragraphShading = hr(u,"shd");
+  const paragraphFill = an(paragraphShading,"fill");
+  if (an(paragraphShading)!=="nil" && /^[0-9a-f]{6}$/i.test(paragraphFill || "")) {
+    r.style.backgroundColor = "#"+paragraphFill;
+  }
   let i = Array.from(t.children).filter((h) => h !== u),
     e = i.every(
       (h) =>
@@ -4584,9 +4589,17 @@ async function wordClipboardPaste(context,{html,text},caret) {
   const leading = hasLeft ? first.previousElementSibling : null;
   const trailing = hasRight ? final.nextElementSibling : null;
   const firstProperties = wordFind(first,"pPr");
-  const firstStyle = an(wordFind(firstProperties,"pStyle"));
+  // Keep a differently formatted paragraph separate from the surrounding text.
+  const sameParagraphFormat = Array.from(firstProperties?.children ?? []).every(property=>{
+    const destination = wordFind(firstProps,property.localName);
+    if (property.localName==="pStyle" || property.localName==="jc") {
+      const defaultValue = property.localName==="pStyle" ? "Normal" : "left";
+      return an(property)===(an(destination) || defaultValue);
+    }
+    return property.isEqualNode(destination);
+  });
   const inline = plain || (inserted.length===1 && first.localName==="p" &&
-    (!firstStyle || firstStyle==="Normal") && !wordFind(firstProperties,"numPr"));
+    sameParagraphFormat && !wordFind(firstProperties,"numPr"));
   if (plain && destinationStyle) {
     for (const block of inserted) {
       for (const item of wordTextRuns(block)) item.run.prepend(destinationStyle.cloneNode(true));
