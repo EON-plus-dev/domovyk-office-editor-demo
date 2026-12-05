@@ -2749,8 +2749,9 @@ function $g(t, o) {
         const id = node.getAttributeNS(wordRelationshipNS,"id");
         const target = o.relations.get(id);
         if (target && /^(https?:\/\/|mailto:)/i.test(target)) {
+          const anchor = an(node,"anchor");
           const link = document.createElement("a");
-          link.href = target;
+          link.href = anchor && !target.includes("#") ? target+"#"+anchor : target;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           if (node.parentElement===t) link.dataset.wordInlineIndex = Array.from(t.children).indexOf(node);
