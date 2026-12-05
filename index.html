@@ -296,6 +296,9 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-command-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #dfe4ed;}
 .word-command-panel [data-result]{flex:1;min-width:120px;color:#8f2f43;}
 .paper [data-word-marker]::before{content:attr(data-word-marker) " "; user-select:none;}
+.paper .word-numbered{margin:0;padding:0;}
+.paper .word-numbered>li{margin:0;padding:0;}
+.paper .word-numbered>li::marker{content:"";}
 .paper select[data-control],.paper input[data-control]{font:inherit; max-width:100%; vertical-align:middle;}
 .paper img[data-word-preview]{height:auto;max-width:100%;display:block;margin:6px 0;}
 @media(max-width:600px){.word-command-panel{max-height:64vh;} .word-quick-tools{width:100%;}}
@@ -2734,6 +2737,19 @@ function $g(t, o) {
   if (!e) {
     function draw(node, parent) {
       if (node.namespaceURI !== yr) return;
+      if (node.localName==="hyperlink") {
+        const id = node.getAttributeNS(wordRelationshipNS,"id");
+        const target = o.relations.get(id);
+        if (target && /^(https?:\/\/|mailto:)/i.test(target)) {
+          const link = document.createElement("a");
+          link.href = target;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          for (const child of node.children) draw(child,link);
+          parent.append(link);
+          return;
+        }
+      }
       if (node.localName==="sdt") {
         const control = wordRenderControl(node,o);
         if (control) {
@@ -2749,6 +2765,7 @@ function $g(t, o) {
         const texts = Array.from(node.children).filter(child=>child.localName==="t");
         if (node.parentElement===t && texts.length===1 && Array.from(node.children).every(child=>["t","rPr"].includes(child.localName))) {
           a.dataset.control = o.controls.length;
+          a.dataset.wordTextRun = "";
           a.contentEditable = "plaintext-only";
           a.setAttribute("role","textbox");
           a.setAttribute("aria-label","Текст абзацу");
@@ -2808,7 +2825,40 @@ function $g(t, o) {
 }
 
 
-function nu(t,o,u){for(let s of t.children){if(s.namespaceURI!==yr)continue;if(s.localName==="p"){o.append($g(s,u));continue}if(s.localName==="sdt"){let c=Array.from(s.children).find(x=>x.localName==="sdtContent");if(c)nu(c,o,u);continue}if(s.localName!=="tbl")continue;let r=document.createElement("table"),pr=hr(s,"tblPr"),b=hr(pr,"tblBorders"),grid=hr(s,"tblGrid"),widths=grid?Array.from(grid.children).filter(x=>x.localName==="gridCol").map(x=>Number(an(x,"w"))).filter(x=>Number.isFinite(x)&&x>0):[];r.style.tableLayout="fixed";if(widths.length){let cg=document.createElement("colgroup"),sum=widths.reduce((a,x)=>a+x,0);for(let w of widths){let c=document.createElement("col");c.style.width=100*w/sum+"%";cg.append(c)}r.append(cg)}function edge(x){if(!x)return null;let v=an(x);return v==="nil"||v==="none"?"none":Math.max(.5,Number(an(x,"sz")||4)/6)+"px solid #444"}let defaultBorder=edge(hr(b,"insideH"))||edge(hr(b,"insideV"));for(let row of Array.from(s.children).filter(x=>x.localName==="tr")){let tr=r.insertRow();for(let cell of Array.from(row.children).filter(x=>x.localName==="tc")){let td=tr.insertCell(),cp=hr(cell,"tcPr"),span=Number(an(hr(cp,"gridSpan"))),shade=an(hr(cp,"shd"),"fill"),cb=hr(cp,"tcBorders");if(span>1)td.colSpan=span;if(defaultBorder)td.style.border=defaultBorder;if(/^[0-9a-f]{6}$/i.test(shade||""))td.style.backgroundColor="#"+shade;for(let side of ["top","right","bottom","left"]){let v=edge(hr(cb,side));if(v!==null)td.style["border"+side[0].toUpperCase()+side.slice(1)]=v}nu(cell,td,u)}}o.append(r)}}
+function wordRenderList(paragraph,host,lists,marker) {
+  const {id,level,value,format} = marker;
+  const type = format==="bullet" ? "ul" : "ol";
+  const parent = lists.slice(0,level).reverse().find(Boolean)?.list.lastElementChild ?? host;
+  lists.length = level+1;
+  let entry = lists[level];
+  if (!entry || entry.id!==id || entry.list.parentElement!==parent || entry.list.localName!==type) {
+    const list = document.createElement(type);
+    list.className = "word-numbered";
+    if (type==="ol") {
+      list.start = value;
+      list.type = {upperLetter:"A",lowerLetter:"a",upperRoman:"I",lowerRoman:"i"}[format] ?? "1";
+    }
+    parent.append(list);
+    entry = lists[level] = {id,list};
+  }
+  const item = document.createElement("li");
+  item.append(paragraph);
+  entry.list.append(item);
+}
+
+function nu(t,o,u){
+  const lists = [];
+  for(let s of t.children){
+    if(s.namespaceURI!==yr)continue;
+    if(s.localName==="p"){
+      const paragraph = $g(s,u);
+      const marker = u.markers.get(s);
+      if (marker) wordRenderList(paragraph,o,lists,marker);
+      else { lists.length = 0; o.append(paragraph); }
+      continue;
+    }
+    lists.length = 0;
+    if(s.localName==="sdt"){let c=Array.from(s.children).find(x=>x.localName==="sdtContent");if(c)nu(c,o,u);continue}if(s.localName!=="tbl")continue;let r=document.createElement("table"),pr=hr(s,"tblPr"),b=hr(pr,"tblBorders"),grid=hr(s,"tblGrid"),widths=grid?Array.from(grid.children).filter(x=>x.localName==="gridCol").map(x=>Number(an(x,"w"))).filter(x=>Number.isFinite(x)&&x>0):[];r.style.tableLayout="fixed";if(widths.length){let cg=document.createElement("colgroup"),sum=widths.reduce((a,x)=>a+x,0);for(let w of widths){let c=document.createElement("col");c.style.width=100*w/sum+"%";cg.append(c)}r.append(cg)}function edge(x){if(!x)return null;let v=an(x);return v==="nil"||v==="none"?"none":Math.max(.5,Number(an(x,"sz")||4)/6)+"px solid #444"}let defaultBorder=edge(hr(b,"insideH"))||edge(hr(b,"insideV"));for(let row of Array.from(s.children).filter(x=>x.localName==="tr")){let tr=r.insertRow();for(let cell of Array.from(row.children).filter(x=>x.localName==="tc")){let td=tr.insertCell(),cp=hr(cell,"tcPr"),span=Number(an(hr(cp,"gridSpan"))),shade=an(hr(cp,"shd"),"fill"),cb=hr(cp,"tcBorders");if(span>1)td.colSpan=span;if(defaultBorder)td.style.border=defaultBorder;if(/^[0-9a-f]{6}$/i.test(shade||""))td.style.backgroundColor="#"+shade;for(let side of ["top","right","bottom","left"]){let v=edge(hr(cb,side));if(v!==null)td.style["border"+side[0].toUpperCase()+side.slice(1)]=v}nu(cell,td,u)}}o.append(r)}}
 async function iu(t) {
   let o = await Qc.default.loadAsync(t),
     u = o.file(tu);
@@ -2847,6 +2897,8 @@ async function iu(t) {
     right: Number(an(mar, "right")),
   };
   n.markers = await wordNumberingPreview(o,n.indices.keys());
+  const relationships = await wordPart(o,"word/_rels/document.xml.rels").catch(()=>null);
+  n.relations = new Map(Array.from(relationships?.documentElement.children??[],item=>[item.getAttribute("Id"),item.getAttribute("Target")]));
   let i = document.createElement("div");
   return (nu(r, i, n), { imported: n, html: i.innerHTML });
 }
@@ -3007,17 +3059,30 @@ function wordNumberLabel(value,format) {
 async function wordNumberingPreview(zip,paragraphs) {
   const markers = new Map();
   if (!zip.file("word/numbering.xml")) return markers;
-  const numbering = await wordPart(zip,"word/numbering.xml").catch(()=>null);
+  const [numbering,styles] = await Promise.all(["numbering","styles"].map(name=>wordPart(zip,"word/"+name+".xml").catch(()=>null)));
   if (!numbering) return markers;
   const root = numbering.documentElement;
   const lookup = (name,key)=>new Map(Array.from(root.children).filter(item=>item.localName===name).map(item=>[an(item,key),item]));
   const abstracts = lookup("abstractNum","abstractNumId");
   const sequences = lookup("num","numId");
   const counts = new Map();
+  const paragraphStyles = new Map(Array.from(styles?.documentElement.children??[])
+    .filter(item=>item.localName==="style" && an(item,"type")==="paragraph").map(item=>[an(item,"styleId"),item]));
   for (const paragraph of paragraphs) {
-    const numbering = wordFind(wordFind(paragraph,"pPr"),"numPr");
-    const id = an(wordFind(numbering,"numId"));
-    const level = Number(an(wordFind(numbering,"ilvl"))||0);
+    const properties = wordFind(paragraph,"pPr");
+    const direct = wordFind(properties,"numPr");
+    let id = an(wordFind(direct,"numId"));
+    let depth = an(wordFind(direct,"ilvl"));
+    let style = paragraphStyles.get(an(wordFind(properties,"pStyle")));
+    const visited = new Set();
+    while (style && id==null && !visited.has(style)) {
+      visited.add(style);
+      const inherited = wordFind(wordFind(style,"pPr"),"numPr");
+      id = an(wordFind(inherited,"numId"));
+      depth ??= an(wordFind(inherited,"ilvl"));
+      style = paragraphStyles.get(an(wordFind(style,"basedOn")));
+    }
+    const level = Number(depth||0);
     const sequence = sequences.get(id);
     const abstract = abstracts.get(an(wordFind(sequence,"abstractNumId")));
     if (!abstract || !Number.isInteger(level) || level<0 || level>8) continue;
@@ -3035,7 +3100,7 @@ async function wordNumberingPreview(zip,paragraphs) {
       const definition = levels.find(item=>item.localName==="lvl" && Number(an(item,"ilvl"))===index);
       return wordNumberLabel(counters[index]??1,an(wordFind(definition,"numFmt"))||"decimal");
     });
-    markers.set(paragraph,{label,level});
+    markers.set(paragraph,{id,label,level,value:counters[level],format:an(wordFind(config,"numFmt"))});
   }
   return markers;
 }
@@ -3310,11 +3375,32 @@ async function wordPatchArchive(context, patches, extra = {}) {
   await Promise.all(Object.keys(context.zip.files).filter(path=>/\.(xml|rels)$/.test(path) && patched.file(path)).map(async path=>{
     const original = await context.zip.file(path).async("string");
     const saved = await patched.file(path).async("string");
-    if (original!==saved && wordXml(original).documentElement.isEqualNode(wordXml(saved).documentElement)) {
+    if (original!==saved && wordUnchangedXml(original,saved)) {
       patched.file(path,await context.zip.file(path).async("uint8array"));
     }
   }));
   return wordArchive(patched);
+}
+
+function wordUnchangedXml(before,after) {
+  const original = wordXml(before).documentElement;
+  const saved = wordXml(after).documentElement;
+  const declarations = "http://www.w3.org/2000/xmlns/";
+  const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+  const added = new Set();
+  for (const attr of Array.from(saved.attributes)) {
+    if (attr.namespaceURI===declarations && !original.hasAttributeNS(declarations,attr.localName)) {
+      added.add(attr.localName);
+      saved.removeAttributeNode(attr);
+    }
+  }
+  const ignorable = saved.getAttributeNodeNS(compatibility,"Ignorable");
+  if (ignorable) {
+    const kept = ignorable.value.split(/\s+/).filter(prefix=>!added.has(prefix));
+    if (!kept.length && !original.hasAttributeNS(compatibility,"Ignorable")) saved.removeAttributeNode(ignorable);
+    else ignorable.value = kept.join(" ");
+  }
+  return original.isEqualNode(saved);
 }
 
 function wordRangeText(range) {
@@ -3334,14 +3420,23 @@ function wordRangeText(range) {
   return textOf(range.cloneContents());
 }
 
-function wordToolbarSelection(paper, loaded) {
+const wordDraftBlock = "p,div,h1,h2,h3,h4,h5,h6,li";
+
+function wordDraftParagraphs(paper) {
+  return Array.from(paper.querySelectorAll(wordDraftBlock)).filter(block=>block.tagName!=="DIV" || !block.querySelector(wordDraftBlock));
+}
+
+function wordToolbarSelection(paper, loaded, current) {
   const selection = document.getSelection();
-  const current = selection.rangeCount ? selection.getRangeAt(0) : null;
+  current ??= selection.rangeCount ? selection.getRangeAt(0) : null;
   if (!current || !paper.contains(current.startContainer) || !paper.contains(current.endContainer)) return null;
-  const block = (current.startContainer.nodeType===Node.ELEMENT_NODE?current.startContainer:current.startContainer.parentElement)?.closest("p,h1,h2,h3,h4,h5,h6,li");
+  const node = current.startContainer.nodeType===Node.ELEMENT_NODE?current.startContainer:current.startContainer.parentElement;
+  const drafts = loaded ? [] : wordDraftParagraphs(paper);
+  const nearest = node?.closest(loaded?"[data-word-index]":wordDraftBlock);
+  const block = nearest && paper.contains(nearest) ? nearest : !loaded && !drafts.length ? paper : null;
   if (!block) return null;
   let index = Number(block.dataset.wordIndex);
-  if (!loaded) index = Array.from(paper.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li")).indexOf(block);
+  if (!loaded) index = block===paper?0:drafts.indexOf(block);
   if (!Number.isInteger(index) || index<0) return null;
   const before = current.cloneRange();
   before.selectNodeContents(block);
@@ -4333,6 +4428,190 @@ function wordHtml(context,{html}) {
   return wordPatch(context,content,{level:"file"});
 }
 
+function wordClipboardRange(paper, loaded) {
+  const selection = document.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!paper.contains(range.startContainer) || !paper.contains(range.endContainer)) return null;
+  const blocks = loaded ? Array.from(paper.querySelectorAll("[data-word-index]")) : wordDraftParagraphs(paper);
+  function endpoint(start) {
+    const point = range.cloneRange();
+    point.collapse(start);
+    const position = wordToolbarSelection(paper,loaded,point);
+    if (position) return position;
+    const block = (start?blocks:blocks.slice().reverse()).find(node=>range.intersectsNode(node));
+    if (!block) return null;
+    point.selectNodeContents(block);
+    point.collapse(start);
+    return wordToolbarSelection(paper,loaded,point);
+  }
+  const start = endpoint(true);
+  const end = endpoint(false);
+  return start && end ? {...start,lastIndex:end.index,lastOffset:end.start} : null;
+}
+
+async function wordClipboardPaste(context,{html,text},caret) {
+  const {zip,xml,paragraph,selection} = context;
+  const paragraphs = wordBodyParagraphs(xml);
+  const last = paragraphs[selection.lastIndex];
+  const parent = paragraph.parentElement;
+  const siblings = Array.from(parent.children);
+  const firstIndex = siblings.indexOf(paragraph);
+  const lastIndex = siblings.indexOf(last);
+  const removed = siblings.slice(firstIndex,lastIndex+1);
+  if (lastIndex<firstIndex || removed.some((node,index)=>node.localName!=="p" ||
+      (index<removed.length-1 && wordFind(wordFind(node,"pPr"),"sectPr")))) {
+    throw Error("Вставляйте фрагмент у межах одного текстового блоку або клітинки.");
+  }
+  let content = html ? WordLib.htmlToContent(html.replaceAll("\0","")) : [];
+  const plain = !content.length;
+  if (plain) {
+    if (!text) throw Error("У буфері немає підтримуваного вмісту.");
+    content = text.replace(/\r\n?/g,"\n").split("\n").map(line=>new WordLib.Paragraph({
+      children:[new WordLib.TextRun({children:line.split(/(\t)/).map(piece=>piece==="\t"?new WordLib.Tab():piece)})]
+    }));
+  }
+  const destinationRun = plain ? wordTextRuns(paragraph).find(item=>item.start<=selection.start && selection.start<=item.end)?.run : null;
+  const destinationStyle = wordFind(destinationRun,"rPr");
+
+  const startMarker = wordElement(paragraph,"r");
+  const endMarker = paragraph===last && selection.start===selection.lastOffset ? startMarker : wordElement(last,"r");
+  if (endMarker!==startMarker) wordInsertRuns(last,{end:selection.lastOffset},endMarker);
+  wordInsertRuns(paragraph,{end:selection.start},startMarker);
+  const leftChildren = Array.from(paragraph.children).slice(0,Array.from(paragraph.children).indexOf(startMarker)).filter(node=>node.localName!=="pPr");
+  const rightChildren = Array.from(last.children).slice(Array.from(last.children).indexOf(endMarker)+1);
+  const left = paragraph.cloneNode(false);
+  const right = last.cloneNode(false);
+  const firstProps = wordFind(paragraph,"pPr");
+  const lastProps = wordFind(last,"pPr");
+  if (firstProps) {
+    const properties = firstProps.cloneNode(true);
+    wordFind(properties,"sectPr")?.remove();
+    left.append(properties);
+  }
+  if (lastProps) right.append(lastProps.cloneNode(true));
+  left.append(...leftChildren);
+  right.append(...rightChildren);
+  const hasLeft = leftChildren.length>0;
+  const hasRight = rightChildren.length>0 || !!wordFind(lastProps,"sectPr");
+  const marker = "domovyk_"+crypto.randomUUID().replaceAll("-","");
+  const placeholder = wordElement(paragraph,"p",{},[wordText(paragraph,"{{"+marker+"}}")]);
+  paragraph.before(...(hasLeft?[left]:[]),placeholder,...(hasRight?[right]:[]));
+  for (const item of removed) item.remove();
+  const path = [];
+  for (let node=parent;node.parentElement;node=node.parentElement) {
+    path.unshift(Array.from(node.parentElement.children).indexOf(node));
+  }
+  wordStore(zip,tu,xml);
+  const result = await wordPatchArchive(context,{[marker]:{type:"file",children:content}});
+  const output = await Qc.default.loadAsync(result);
+  const documentXml = wordXml(await output.file(tu).async("string"));
+  const target = path.reduce((node,index)=>node.children[index],documentXml.documentElement);
+  const start = firstIndex+Number(hasLeft);
+  const inserted = Array.from(target.children).slice(start,start+content.length);
+  const first = inserted[0];
+  const final = inserted.at(-1);
+  const leading = hasLeft ? first.previousElementSibling : null;
+  const trailing = hasRight ? final.nextElementSibling : null;
+  const firstProperties = wordFind(first,"pPr");
+  const firstStyle = an(wordFind(firstProperties,"pStyle"));
+  const inline = plain || (inserted.length===1 && first.localName==="p" &&
+    (!firstStyle || firstStyle==="Normal") && !wordFind(firstProperties,"numPr"));
+  if (destinationStyle) {
+    for (const block of inserted) {
+      for (const item of wordTextRuns(block)) item.run.prepend(destinationStyle.cloneNode(true));
+    }
+  }
+  function inheritProperties(target, source) {
+    wordFind(target,"pPr")?.remove();
+    const properties = wordFind(source,"pPr")?.cloneNode(true);
+    if (properties) {
+      wordFind(properties,"sectPr")?.remove();
+      target.prepend(properties);
+    }
+  }
+  if (inline && (leading || trailing || plain)) {
+    inheritProperties(first,leading || paragraph);
+    if (leading) {
+      const runs = Array.from(leading.children).filter(node=>node.localName!=="pPr");
+      const properties = wordFind(first,"pPr");
+      if (properties) properties.after(...runs);
+      else first.prepend(...runs);
+      leading.remove();
+    }
+    if (final!==first && plain) inheritProperties(final,last);
+  }
+  let focus = final;
+  let offset = wordTextRuns(final).at(-1)?.end??0;
+  if (inline && trailing) {
+    const section = wordFind(wordFind(trailing,"pPr"),"sectPr");
+    if (section) wordChild(wordChild(final,"pPr"),"sectPr").replaceWith(section);
+    final.append(...Array.from(trailing.children).filter(node=>node.localName!=="pPr"));
+    trailing.remove();
+  }
+  if (final.localName!=="p" || wordFind(wordFind(final,"pPr"),"sectPr")) {
+    focus = final.nextElementSibling;
+    if (focus?.localName!=="p") {
+      focus = wordElement(final,"p");
+      final.after(focus);
+    }
+    offset = 0;
+  } else if (!inline && trailing) {
+    focus = trailing;
+    offset = 0;
+  } else if (final.lastElementChild?.localName==="hyperlink" || wordFind(final.lastElementChild,"drawing")) {
+    const text = wordElement(final,"t");
+    text.setAttributeNS(Lg,"xml:space","preserve");
+    final.append(wordElement(final,"r",{},[text]));
+  }
+  const index = wordBodyParagraphs(documentXml).indexOf(focus);
+  Object.assign(caret,{index,offset});
+  wordStore(output,tu,documentXml);
+  return wordArchive(output);
+}
+
+function wordRestoreCaret(paper,{index,offset}) {
+  const block = paper.querySelector('[data-word-index="'+index+'"]');
+  if (!block) return;
+  let editor = block;
+  if (!block.isContentEditable) {
+    editor = Array.from(block.querySelectorAll("[data-word-text-run]")).find(run=>{
+      const before = document.createRange();
+      before.selectNodeContents(block);
+      before.setEndBefore(run);
+      const start = wordRangeText(before).length;
+      if (start<=offset && offset<=start+run.textContent.length) {
+        offset -= start;
+        return true;
+      }
+      return false;
+    });
+  }
+  if (!editor) return;
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.collapse(false);
+  const cursor = document.createTreeWalker(editor,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT,{
+    acceptNode(node) {
+      if (node.nodeType===Node.ELEMENT_NODE && node.hasAttribute("data-word-preview")) return NodeFilter.FILTER_REJECT;
+      return node.nodeType===Node.TEXT_NODE || node.nodeName==="BR" ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    }
+  });
+  for (let node=cursor.nextNode();node;node=cursor.nextNode()) {
+    if (node.nodeType===Node.TEXT_NODE) {
+      if (offset<=node.length) { range.setStart(node,offset); break; }
+      offset -= node.length;
+    } else {
+      if (offset<=1) { if (offset===1) range.setStartAfter(node); else range.setStartBefore(node); break; }
+      offset--;
+    }
+  }
+  range.collapse(true);
+  editor.focus({preventScroll:true});
+  document.getSelection().removeAllRanges();
+  document.getSelection().addRange(range);
+}
+
 function wordEditableRange(context,values) {
   const {xml,paragraph,selection} = context;
   const id = Math.max(0,...Array.from(xml.getElementsByTagNameNS(yr,"permStart"),item=>Number(an(item,"id"))||0))+1;
@@ -4566,11 +4845,7 @@ function wordPanel(host, command, submit, dismiss) {
 
 async function wordPreview(paper, model, active) {
   if (!model.imported) return;
-  const {zip,xml} = model.imported;
-  const relsFile = zip.file("word/_rels/document.xml.rels");
-  if (!relsFile) return;
-  const rels = wordXml(await relsFile.async("string"));
-  const targets = new Map(Array.from(rels.documentElement.children,item=>[item.getAttribute("Id"),item.getAttribute("Target")]));
+  const {zip,xml,relations} = model.imported;
   const paragraphs = wordBodyParagraphs(xml);
   const embeddedFiles = [["drawing","Об’єкт"],["object","Вбудований файл"],["oMath","Формула"],["pict","Графічний об’єкт"]];
   for (const element of paper.querySelectorAll("[data-word-index]")) {
@@ -4581,7 +4856,7 @@ async function wordPreview(paper, model, active) {
     if (!imageRefs.length && !element.classList.contains("omitted")) continue;
     const fragment = document.createDocumentFragment();
     for (const ref of imageRefs) {
-      const file = targets.get(ref.getAttributeNS(wordRelationshipNS,"embed"));
+      const file = relations.get(ref.getAttributeNS(wordRelationshipNS,"embed"));
       if (!file || !/^media\/[^/]+\.(png|jpe?g|gif|bmp)$/i.test(file)) continue;
       const entry = zip.file("word/"+file);
       if (!entry) continue;
@@ -4721,7 +4996,8 @@ function ou(model, options) {
       paragraph = wordElement(body,"p");
       body.insertBefore(paragraph,wordFind(body,"sectPr")??null);
     }
-    const cursor = {start:selection?.start??0,end:selection?.end??0,text:selection?.text??""};
+    const cursor = {start:selection?.start??0,end:selection?.end??0,text:selection?.text??"",
+      lastIndex:selection?.lastIndex??chosen,lastOffset:selection?.lastOffset??selection?.end??0};
     return {zip,xml,body,paragraph,selection:cursor,section:wordSection(paragraph,body)};
   }
 
@@ -4882,9 +5158,23 @@ function ou(model, options) {
     updateButtons();
   },{signal});
   paper.addEventListener("paste",event=>{
-    if (!event.target.isContentEditable) return;
+    if (!event.target.isContentEditable || !event.clipboardData) return;
     event.preventDefault();
-    document.execCommand("insertText",false,event.clipboardData.getData("text/plain"));
+    const text = event.clipboardData.getData("text/plain");
+    const html = event.clipboardData.getData("text/html");
+    if (event.target.closest("[data-control]:not([data-word-text-run])")) {
+      document.execCommand("insertText",false,text);
+      return;
+    }
+    if (!text && !html) return;
+    const location = wordClipboardRange(paper,!!model.imported);
+    if (!location) return;
+    selection = location;
+    selectedBlock = location.index;
+    const caret = {};
+    void perform({apply:context=>wordClipboardPaste(context,{html,text},caret)})
+      .then(()=>{ if (!signal.aborted) wordRestoreCaret(paper,caret); })
+      .catch(error=>notify(error.message,true));
   },{signal});
   paper.addEventListener("beforeinput",event=>{
     if (event.inputType==="insertParagraph" && model.imported && event.target.dataset.paragraph!==undefined) {
