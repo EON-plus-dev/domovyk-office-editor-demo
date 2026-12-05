@@ -539,30 +539,42 @@ function excelShiftCoordinates(first,last,move) {
   return span && [{...first,[axis]:span[0]},{...last,[axis]:span[1]}];
 }
 
-function excelShiftFormulaReference(text,firstText,lastText,move) {
+function excelShiftFormulaReference(text,firstText,lastText,move,prefix = "") {
   const decode = address => ze(address.replaceAll("$","").toUpperCase());
   const first = decode(firstText);
   const last = lastText ? decode(lastText) : first;
   const valid = cell => cell && cell.col <= 16384 && cell.row <= 1048576;
-  if (!valid(first) || !valid(last)) return text;
-  if (first.row === last.row && first.col === last.col && move.retained?.has(xr(first.col)+first.row)) return text;
+  if (!valid(first) || !valid(last)) return prefix+text;
   const low = {row:Math.min(first.row,last.row),col:Math.min(first.col,last.col)};
   const high = {row:Math.max(first.row,last.row),col:Math.max(first.col,last.col)};
   const shifted = excelShiftCoordinates(low,high,move);
-  if (!shifted) return "#REF!";
-  const [nextLow,nextHigh] = shifted;
-  if (nextLow.row === low.row && nextLow.col === low.col && nextHigh.row === high.row && nextHigh.col === high.col) return text;
-  if (!valid(nextHigh)) throw Error("Посилання вийде за межі аркуша Excel.");
   const format = (original,row,col) => {
     const [, fixedCol,, fixedRow] = original.match(/^(\$?)([A-Z]+)(\$?)\d+$/i);
     return fixedCol+xr(col)+fixedRow+row;
   };
+  // A merge master can survive a deletion outside the remaining rectangle.
+  const retained = [...move.retained?.values() ?? []].filter(({row,col}) =>
+    row >= low.row && row <= high.row && col >= low.col && col <= high.col &&
+    (!shifted || row > shifted[1].row || col > shifted[1].col));
+  const edgeSize = move.axis === "row" ? high.col-low.col+1 : high.row-low.row+1;
+  if (retained.length === edgeSize) return prefix+text;
+  const extra = retained.map(({row,col})=>prefix+format(lastText ?? firstText,row,col));
+  if (!shifted) return excelReferenceUnion(extra);
+  const [nextLow,nextHigh] = shifted;
+  if (nextLow.row === low.row && nextLow.col === low.col && nextHigh.row === high.row && nextHigh.col === high.col) return prefix+text;
+  if (!valid(nextHigh)) throw Error("Посилання вийде за межі аркуша Excel.");
   const address = format(firstText,first.row <= last.row ? nextLow.row : nextHigh.row,first.col <= last.col ? nextLow.col : nextHigh.col);
-  return lastText ? address+":"+format(lastText,last.row >= first.row ? nextHigh.row : nextLow.row,last.col >= first.col ? nextHigh.col : nextLow.col) : address;
+  const range = lastText ? address+":"+format(lastText,last.row >= first.row ? nextHigh.row : nextLow.row,last.col >= first.col ? nextHigh.col : nextLow.col) : address;
+  return excelReferenceUnion([prefix+range,...extra]);
 }
 
-function excelShiftFormulaAxis(firstText,lastText,move) {
-  const text = firstText+":"+lastText;
+function excelReferenceUnion(parts) {
+  if (parts.length > 1) return "("+parts.join(",")+")";
+  return parts[0] ?? "#REF!";
+}
+
+function excelShiftFormulaAxis(firstText,lastText,move,prefix) {
+  const text = prefix+firstText+":"+lastText;
   const columns = /^\$?[A-Z]+$/i.test(firstText);
   if (columns !== /^\$?[A-Z]+$/i.test(lastText) || move.axis !== (columns ? "column" : "row")) return text;
   const parse = address => columns ? ze(address.replace("$","").toUpperCase()+"1")?.col : Number(address.replace("$",""));
@@ -571,12 +583,16 @@ function excelShiftFormulaAxis(firstText,lastText,move) {
   const limit = columns ? 16384 : 1048576;
   if (!first || !last || Math.max(first,last) > limit) return text;
   const low = Math.min(first,last), high = Math.max(first,last);
-  const shifted = excelShiftSpan(low,high,columns ? move.col : move.row,move.delta);
-  if (!shifted) return "#REF!";
+  const start = columns ? move.col : move.row;
+  const shifted = excelShiftSpan(low,high,start,move.delta);
+  const retained = start === high ? [...move.retained?.values() ?? []] : [];
+  const extra = retained.map(({row,col})=>prefix+xr(col)+row);
+  if (!shifted) return excelReferenceUnion(extra);
   if (shifted[1] > limit) throw Error("Посилання вийде за межі аркуша Excel.");
   if (shifted[0] === low && shifted[1] === high) return text;
   const format = (original,value) => (original.startsWith("$") ? "$" : "")+(columns ? xr(value) : value);
-  return format(firstText,shifted[first <= last ? 0 : 1])+":"+format(lastText,shifted[first <= last ? 1 : 0]);
+  const range = prefix+format(firstText,shifted[first <= last ? 0 : 1])+":"+format(lastText,shifted[first <= last ? 1 : 0]);
+  return excelReferenceUnion([range,...extra]);
 }
 
 function excelRewriteFormula(formula,rewrite) {
@@ -601,10 +617,10 @@ function excelRewriteFormula(formula,rewrite) {
 function excelShiftFormula(formula,local,target,move) {
   return excelRewriteFormula(formula,({owner,first,last,axisFirst,axisLast})=>{
     if ((owner ? excelSheetReferenceKey(excelUnquoteSheetName(owner)) : local) !== target) return;
-    const updated = first
-      ? excelShiftFormulaReference(last ? first+":"+last : first,first,last,move)
-      : excelShiftFormulaAxis(axisFirst,axisLast,move);
-    return updated === "#REF!" ? updated : (owner ? owner+"!" : "")+updated;
+    const prefix = owner ? owner+"!" : "";
+    return first
+      ? excelShiftFormulaReference(last ? first+":"+last : first,first,last,move,prefix)
+      : excelShiftFormulaAxis(axisFirst,axisLast,move,prefix);
   });
 }
 
@@ -2227,7 +2243,7 @@ else if(colInsert){if(range.left>=col){next.left++;next.right++}else if(range.ri
 else if(colDelete){if(range.left>col){next.left--;next.right--}else if(range.right>=col){if(range.left===col){if(range.right===col)continue;masters.push({row:range.top,col,value:structuredClone(c.getCell(range.top,range.left).value),style:structuredClone(c.getCell(range.top,range.left).style)})}next.right--}}
 if(next.top!==next.bottom||next.left!==next.right)moved.push(next)
 }
-move.retained = new Set(masters.map(master=>b(master.row,master.col)));
+move.retained = new Map(masters.map(master=>[b(master.row,master.col),master]));
 formulas = excelPlanShiftFormulas(l,c,move);
 for(let range of ranges)c.unMergeCells(W(range));
 if(rowInsert)c.spliceRows(row,0,[]);
