@@ -421,6 +421,7 @@ use chrome, FireFox or Internet Explorer 11`)}var i=t("safe-buffer"),e=t("random
  * @license MIT
  * @copyright Louis-Dominique Dubeau
  */function s(r){return r>=65&&r<=90||r===95||r>=97&&r<=122||r>=192&&r<=214||r>=216&&r<=246||r>=248&&r<=767||r>=880&&r<=893||r>=895&&r<=8191||r>=8204&&r<=8205||r>=8304&&r<=8591||r>=11264&&r<=12271||r>=12289&&r<=55295||r>=63744&&r<=64975||r>=65008&&r<=65533||r>=65536&&r<=983039}Object.defineProperty(u,"__esModule",{value:!0}),u.NC_NAME_START_CHAR="A-Z_a-z\xC0-\xD6\xD8-\xF6\xF8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}",u.NC_NAME_CHAR="-"+u.NC_NAME_START_CHAR+".0-9\xB7\u0300-\u036F\u203F-\u2040",u.NC_NAME_START_CHAR_RE=new RegExp("^["+u.NC_NAME_START_CHAR+"]$","u"),u.NC_NAME_CHAR_RE=new RegExp("^["+u.NC_NAME_CHAR+"]$","u"),u.NC_NAME_RE=new RegExp("^["+u.NC_NAME_START_CHAR+"]["+u.NC_NAME_CHAR+"]*$","u"),u.isNCNameStartChar=s,u.isNCNameChar=function(r){return s(r)||r===45||r===46||r>=48&&r<=57||r===183||r>=768&&r<=879||r>=8255&&r<=8256}},{}]},{},[15])(15)}))});var cu=Bi((A6,_o)=>{var lu={},Wg=function(o){o.version="0.11.2";function u(E){for(var F="",V=E.length-1;V>=0;)F+=E.charAt(V--);return F}function s(E,F){for(var V="";V.length<F;)V+=E;return V}function r(E,F){var V=""+E;return V.length>=F?V:s("0",F-V.length)+V}function n(E,F){var V=""+E;return V.length>=F?V:s(" ",F-V.length)+V}function i(E,F){var V=""+E;return V.length>=F?V:V+s(" ",F-V.length)}function e(E,F){var V=""+Math.round(E);return V.length>=F?V:s("0",F-V.length)+V}function l(E,F){var V=""+E;return V.length>=F?V:s("0",F-V.length)+V}var h=Math.pow(2,32);function c(E,F){if(E>h||E<-h)return e(E,F);var V=Math.round(E);return l(V,F)}function a(E,F){return F=F||0,E.length>=7+F&&(E.charCodeAt(F)|32)===103&&(E.charCodeAt(F+1)|32)===101&&(E.charCodeAt(F+2)|32)===110&&(E.charCodeAt(F+3)|32)===101&&(E.charCodeAt(F+4)|32)===114&&(E.charCodeAt(F+5)|32)===97&&(E.charCodeAt(F+6)|32)===108}var f=[["Sun","Sunday"],["Mon","Monday"],["Tue","Tuesday"],["Wed","Wednesday"],["Thu","Thursday"],["Fri","Friday"],["Sat","Saturday"]],p=[["J","Jan","January"],["F","Feb","February"],["M","Mar","March"],["A","Apr","April"],["M","May","May"],["J","Jun","June"],["J","Jul","July"],["A","Aug","August"],["S","Sep","September"],["O","Oct","October"],["N","Nov","November"],["D","Dec","December"]];function d(E){E[0]="General",E[1]="0",E[2]="0.00",E[3]="#,##0",E[4]="#,##0.00",E[9]="0%",E[10]="0.00%",E[11]="0.00E+00",E[12]="# ?/?",E[13]="# ??/??",E[14]="m/d/yy",E[15]="d-mmm-yy",E[16]="d-mmm",E[17]="mmm-yy",E[18]="h:mm AM/PM",E[19]="h:mm:ss AM/PM",E[20]="h:mm",E[21]="h:mm:ss",E[22]="m/d/yy h:mm",E[37]="#,##0 ;(#,##0)",E[38]="#,##0 ;[Red](#,##0)",E[39]="#,##0.00;(#,##0.00)",E[40]="#,##0.00;[Red](#,##0.00)",E[45]="mm:ss",E[46]="[h]:mm:ss",E[47]="mmss.0",E[48]="##0.0E+0",E[49]="@",E[56]='"\u4E0A\u5348/\u4E0B\u5348 "hh"\u6642"mm"\u5206"ss"\u79D2 "'}var g={};d(g);var m=[],w=0;for(w=5;w<=8;++w)m[w]=32+w;for(w=23;w<=26;++w)m[w]=0;for(w=27;w<=31;++w)m[w]=14;for(w=50;w<=58;++w)m[w]=14;for(w=59;w<=62;++w)m[w]=w-58;for(w=67;w<=68;++w)m[w]=w-58;for(w=72;w<=75;++w)m[w]=w-58;for(w=67;w<=68;++w)m[w]=w-57;for(w=76;w<=78;++w)m[w]=w-56;for(w=79;w<=81;++w)m[w]=w-34;var _=[];_[5]=_[63]='"$"#,##0_);\\("$"#,##0\\)',_[6]=_[64]='"$"#,##0_);[Red]\\("$"#,##0\\)',_[7]=_[65]='"$"#,##0.00_);\\("$"#,##0.00\\)',_[8]=_[66]='"$"#,##0.00_);[Red]\\("$"#,##0.00\\)',_[41]='_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)',_[42]='_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',_[43]='_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)',_[44]='_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)';function C(E,F,V){for(var Q=E<0?-1:1,X=E*Q,$=0,Y=1,J=0,z=1,G=0,Z=0,tt=Math.floor(X);G<F&&(tt=Math.floor(X),J=tt*Y+$,Z=tt*G+z,!(X-tt<5e-8));)X=1/(X-tt),$=Y,Y=J,z=G,G=Z;if(Z>F&&(G>F?(Z=z,J=$):(Z=G,J=Y)),!V)return[0,Q*J,Z];var rt=Math.floor(Q*J/Z);return[rt,Q*J-rt*Z,Z]}function N(E,F,V){if(E>2958465||E<0)return null;var Q=E|0,X=Math.floor(86400*(E-Q)),$=0,Y=[],J={D:Q,T:X,u:86400*(E-Q)-X,y:0,m:0,d:0,H:0,M:0,S:0,q:0};if(Math.abs(J.u)<1e-6&&(J.u=0),F&&F.date1904&&(Q+=1462),J.u>.9999&&(J.u=0,++X==86400&&(J.T=X=0,++Q,++J.D)),Q===60)Y=V?[1317,10,29]:[1900,2,29],$=3;else if(Q===0)Y=V?[1317,8,29]:[1900,1,0],$=6;else{Q>60&&--Q;var z=new Date(1900,0,1);z.setDate(z.getDate()+Q-1),Y=[z.getFullYear(),z.getMonth()+1,z.getDate()],$=z.getDay(),Q<60&&($=($+6)%7),V&&($=k(z,Y))}return J.y=Y[0],J.m=Y[1],J.d=Y[2],J.S=X%60,X=Math.floor(X/60),J.M=X%60,X=Math.floor(X/60),J.H=X,J.q=$,J}o.parse_date_code=N;var B=new Date(1899,11,31,0,0,0),R=B.getTime(),O=new Date(1900,2,1,0,0,0);function j(E,F){var V=E.getTime();return F?V-=1262304e5:E>=O&&(V+=864e5),(V-(R+(E.getTimezoneOffset()-B.getTimezoneOffset())*6e4))/864e5}function U(E){return E.toString(10)}o._general_int=U;var P=(function(){var F=/(?:\.0*|(\.\d*[1-9])0+)$/;function V(G){return G.indexOf(".")==-1?G:G.replace(F,"$1")}var Q=/(?:\.0*|(\.\d*[1-9])0+)[Ee]/,X=/(E[+-])(\d)$/;function $(G){return G.indexOf("E")==-1?G:G.replace(Q,"$1E").replace(X,"$10$2")}function Y(G){var Z=G<0?12:11,tt=V(G.toFixed(12));return tt.length<=Z||(tt=G.toPrecision(10),tt.length<=Z)?tt:G.toExponential(5)}function J(G){var Z=V(G.toFixed(11));return Z.length>(G<0?12:11)||Z==="0"||Z==="-0"?G.toPrecision(6):Z}function z(G){var Z=Math.floor(Math.log(Math.abs(G))*Math.LOG10E),tt;return Z>=-4&&Z<=-1?tt=G.toPrecision(10+Z):Math.abs(Z)<=9?tt=Y(G):Z===10?tt=G.toFixed(10).substr(0,12):tt=J(G),V($(tt.toUpperCase()))}return z})();o._general_num=P;function T(E,F){switch(typeof E){case"string":return E;case"boolean":return E?"TRUE":"FALSE";case"number":return(E|0)===E?E.toString(10):P(E);case"undefined":return"";case"object":if(E==null)return"";if(E instanceof Date)return q(14,j(E,F&&F.date1904),F)}throw new Error("unsupported value in General format: "+E)}o._general=T;function k(E,F){F[0]-=581;var V=E.getDay();return E<60&&(V=(V+6)%7),V}var L="\u0E50\u0E51\u0E52\u0E53\u0E54\u0E55\u0E56\u0E57\u0E58\u0E59".split("");function b(E,F,V,Q){var X="",$=0,Y=0,J=V.y,z,G=0;switch(E){case 98:J=V.y+543;case 121:switch(F.length){case 1:case 2:z=J%100,G=2;break;default:z=J%1e4,G=4;break}break;case 109:switch(F.length){case 1:case 2:z=V.m,G=F.length;break;case 3:return p[V.m-1][1];case 5:return p[V.m-1][0];default:return p[V.m-1][2]}break;case 100:switch(F.length){case 1:case 2:z=V.d,G=F.length;break;case 3:return f[V.q][0];default:return f[V.q][1]}break;case 104:switch(F.length){case 1:case 2:z=1+(V.H+11)%12,G=F.length;break;default:throw"bad hour format: "+F}break;case 72:switch(F.length){case 1:case 2:z=V.H,G=F.length;break;default:throw"bad hour format: "+F}break;case 77:switch(F.length){case 1:case 2:z=V.M,G=F.length;break;default:throw"bad minute format: "+F}break;case 115:if(F!="s"&&F!="ss"&&F!=".0"&&F!=".00"&&F!=".000")throw"bad second format: "+F;return V.u===0&&(F=="s"||F=="ss")?r(V.S,F.length):(Q>=2?Y=Q===3?1e3:100:Y=Q===1?10:1,$=Math.round(Y*(V.S+V.u)),$>=60*Y&&($=0),F==="s"?$===0?"0":""+$/Y:(X=r($,2+Q),F==="ss"?X.substr(0,2):"."+X.substr(2,F.length-1)));case 90:switch(F){case"[h]":case"[hh]":z=V.D*24+V.H;break;case"[m]":case"[mm]":z=(V.D*24+V.H)*60+V.M;break;case"[s]":case"[ss]":z=((V.D*24+V.H)*60+V.M)*60+Math.round(V.S+V.u);break;default:throw"bad abstime format: "+F}G=F.length===3?1:2;break;case 101:z=J,G=1;break}var Z=G>0?r(z,G):"";return Z}function v(E){var F=3;if(E.length<=F)return E;for(var V=E.length%F,Q=E.substr(0,V);V!=E.length;V+=F)Q+=(Q.length>0?",":"")+E.substr(V,F);return Q}var x=(function(){var F=/%/g;function V(yt,ot,st){var mt=ot.replace(F,""),ut=ot.length-mt.length;return x(yt,mt,st*Math.pow(10,2*ut))+s("%",ut)}function Q(yt,ot,st){for(var mt=ot.length-1;ot.charCodeAt(mt-1)===44;)--mt;return x(yt,ot.substr(0,mt),st/Math.pow(10,3*(ot.length-mt)))}function X(yt,ot){var st,mt=yt.indexOf("E")-yt.indexOf(".")-1;if(yt.match(/^#+0.0E\+0$/)){if(ot==0)return"0.0E+0";if(ot<0)return"-"+X(yt,-ot);var ut=yt.indexOf(".");ut===-1&&(ut=yt.indexOf("E"));var ct=Math.floor(Math.log(ot)*Math.LOG10E)%ut;if(ct<0&&(ct+=ut),st=(ot/Math.pow(10,ct)).toPrecision(mt+1+(ut+ct)%ut),st.indexOf("e")===-1){var Ct=Math.floor(Math.log(ot)*Math.LOG10E);for(st.indexOf(".")===-1?st=st.charAt(0)+"."+st.substr(1)+"E+"+(Ct-st.length+ct):st+="E+"+(Ct-ct);st.substr(0,2)==="0.";)st=st.charAt(0)+st.substr(2,ut)+"."+st.substr(2+ut),st=st.replace(/^0+([1-9])/,"$1").replace(/^0+\./,"0.");st=st.replace(/\+-/,"-")}st=st.replace(/^([+-]?)(\d*)\.(\d*)[Ee]/,function(Mt,Nt,Wt,Et){return Nt+Wt+Et.substr(0,(ut+ct)%ut)+"."+Et.substr(ct)+"E"})}else st=ot.toExponential(mt);return yt.match(/E\+00$/)&&st.match(/e[+-]\d$/)&&(st=st.substr(0,st.length-1)+"0"+st.charAt(st.length-1)),yt.match(/E\-/)&&st.match(/e\+/)&&(st=st.replace(/e\+/,"e")),st.replace("e","E")}var $=/# (\?+)( ?)\/( ?)(\d+)/;function Y(yt,ot,st){var mt=parseInt(yt[4],10),ut=Math.round(ot*mt),ct=Math.floor(ut/mt),Ct=ut-ct*mt,Mt=mt;return st+(ct===0?"":""+ct)+" "+(Ct===0?s(" ",yt[1].length+1+yt[4].length):n(Ct,yt[1].length)+yt[2]+"/"+yt[3]+r(Mt,yt[4].length))}function J(yt,ot,st){return st+(ot===0?"":""+ot)+s(" ",yt[1].length+2+yt[4].length)}var z=/^#*0*\.([0#]+)/,G=/\).*[0#]/,Z=/\(###\) ###\\?-####/;function tt(yt){for(var ot="",st,mt=0;mt!=yt.length;++mt)switch(st=yt.charCodeAt(mt)){case 35:break;case 63:ot+=" ";break;case 48:ot+="0";break;default:ot+=String.fromCharCode(st)}return ot}function rt(yt,ot){var st=Math.pow(10,ot);return""+Math.round(yt*st)/st}function et(yt,ot){var st=yt-Math.floor(yt),mt=Math.pow(10,ot);return ot<(""+Math.round(st*mt)).length?0:Math.round(st*mt)}function it(yt,ot){return ot<(""+Math.round((yt-Math.floor(yt))*Math.pow(10,ot))).length?1:0}function ht(yt){return yt<2147483647&&yt>-2147483648?""+(yt>=0?yt|0:yt-1|0):""+Math.floor(yt)}function lt(yt,ot,st){if(yt.charCodeAt(0)===40&&!ot.match(G)){var mt=ot.replace(/\( */,"").replace(/ \)/,"").replace(/\)/,"");return st>=0?lt("n",mt,st):"("+lt("n",mt,-st)+")"}if(ot.charCodeAt(ot.length-1)===44)return Q(yt,ot,st);if(ot.indexOf("%")!==-1)return V(yt,ot,st);if(ot.indexOf("E")!==-1)return X(ot,st);if(ot.charCodeAt(0)===36)return"$"+lt(yt,ot.substr(ot.charAt(1)==" "?2:1),st);var ut,ct,Ct,Mt,Nt=Math.abs(st),Wt=st<0?"-":"";if(ot.match(/^00+$/))return Wt+c(Nt,ot.length);if(ot.match(/^[#?]+$/))return ut=c(st,0),ut==="0"&&(ut=""),ut.length>ot.length?ut:tt(ot.substr(0,ot.length-ut.length))+ut;if(ct=ot.match($))return Y(ct,Nt,Wt);if(ot.match(/^#+0+$/))return Wt+c(Nt,ot.length-ot.indexOf("0"));if(ct=ot.match(z))return ut=rt(st,ct[1].length).replace(/^([^\.]+)$/,"$1."+tt(ct[1])).replace(/\.$/,"."+tt(ct[1])).replace(/\.(\d*)$/,function(jt,xe){return"."+xe+s("0",tt(ct[1]).length-xe.length)}),ot.indexOf("0.")!==-1?ut:ut.replace(/^0\./,".");if(ot=ot.replace(/^#+([0.])/,"$1"),ct=ot.match(/^(0*)\.(#*)$/))return Wt+rt(Nt,ct[2].length).replace(/\.(\d*[1-9])0*$/,".$1").replace(/^(-?\d*)$/,"$1.").replace(/^0\./,ct[1].length?"0.":".");if(ct=ot.match(/^#{1,3},##0(\.?)$/))return Wt+v(c(Nt,0));if(ct=ot.match(/^#,##0\.([#0]*0)$/))return st<0?"-"+lt(yt,ot,-st):v(""+(Math.floor(st)+it(st,ct[1].length)))+"."+r(et(st,ct[1].length),ct[1].length);if(ct=ot.match(/^#,#*,#0/))return lt(yt,ot.replace(/^#,#*,/,""),st);if(ct=ot.match(/^([0#]+)(\\?-([0#]+))+$/))return ut=u(lt(yt,ot.replace(/[\\-]/g,""),st)),Ct=0,u(u(ot.replace(/\\/g,"")).replace(/[0#]/g,function(jt){return Ct<ut.length?ut.charAt(Ct++):jt==="0"?"0":""}));if(ot.match(Z))return ut=lt(yt,"##########",st),"("+ut.substr(0,3)+") "+ut.substr(3,3)+"-"+ut.substr(6);var Et="";if(ct=ot.match(/^([#0?]+)( ?)\/( ?)([#0?]+)/))return Ct=Math.min(ct[4].length,7),Mt=C(Nt,Math.pow(10,Ct)-1,!1),ut=""+Wt,Et=x("n",ct[1],Mt[1]),Et.charAt(Et.length-1)==" "&&(Et=Et.substr(0,Et.length-1)+"0"),ut+=Et+ct[2]+"/"+ct[3],Et=i(Mt[2],Ct),Et.length<ct[4].length&&(Et=tt(ct[4].substr(ct[4].length-Et.length))+Et),ut+=Et,ut;if(ct=ot.match(/^# ([#0?]+)( ?)\/( ?)([#0?]+)/))return Ct=Math.min(Math.max(ct[1].length,ct[4].length),7),Mt=C(Nt,Math.pow(10,Ct)-1,!0),Wt+(Mt[0]||(Mt[1]?"":"0"))+" "+(Mt[1]?n(Mt[1],Ct)+ct[2]+"/"+ct[3]+i(Mt[2],Ct):s(" ",2*Ct+1+ct[2].length+ct[3].length));if(ct=ot.match(/^[#0?]+$/))return ut=c(st,0),ot.length<=ut.length?ut:tt(ot.substr(0,ot.length-ut.length))+ut;if(ct=ot.match(/^([#0?]+)\.([#0]+)$/)){ut=""+st.toFixed(Math.min(ct[2].length,10)).replace(/([^0])0+$/,"$1"),Ct=ut.indexOf(".");var Ft=ot.indexOf(".")-Ct,ie=ot.length-ut.length-Ft;return tt(ot.substr(0,Ft)+ut+ot.substr(ot.length-ie))}if(ct=ot.match(/^00,000\.([#0]*0)$/))return Ct=et(st,ct[1].length),st<0?"-"+lt(yt,ot,-st):v(ht(st)).replace(/^\d,\d{3}$/,"0$&").replace(/^\d*$/,function(jt){return"00,"+(jt.length<3?r(0,3-jt.length):"")+jt})+"."+r(Ct,ct[1].length);switch(ot){case"###,##0.00":return lt(yt,"#,##0.00",st);case"###,###":case"##,###":case"#,###":var zt=v(c(Nt,0));return zt!=="0"?Wt+zt:"";case"###,###.00":return lt(yt,"###,##0.00",st).replace(/^0\./,".");case"#,###.00":return lt(yt,"#,##0.00",st).replace(/^0\./,".");default:}throw new Error("unsupported format |"+ot+"|")}function ft(yt,ot,st){for(var mt=ot.length-1;ot.charCodeAt(mt-1)===44;)--mt;return x(yt,ot.substr(0,mt),st/Math.pow(10,3*(ot.length-mt)))}function xt(yt,ot,st){var mt=ot.replace(F,""),ut=ot.length-mt.length;return x(yt,mt,st*Math.pow(10,2*ut))+s("%",ut)}function wt(yt,ot){var st,mt=yt.indexOf("E")-yt.indexOf(".")-1;if(yt.match(/^#+0.0E\+0$/)){if(ot==0)return"0.0E+0";if(ot<0)return"-"+wt(yt,-ot);var ut=yt.indexOf(".");ut===-1&&(ut=yt.indexOf("E"));var ct=Math.floor(Math.log(ot)*Math.LOG10E)%ut;if(ct<0&&(ct+=ut),st=(ot/Math.pow(10,ct)).toPrecision(mt+1+(ut+ct)%ut),!st.match(/[Ee]/)){var Ct=Math.floor(Math.log(ot)*Math.LOG10E);st.indexOf(".")===-1?st=st.charAt(0)+"."+st.substr(1)+"E+"+(Ct-st.length+ct):st+="E+"+(Ct-ct),st=st.replace(/\+-/,"-")}st=st.replace(/^([+-]?)(\d*)\.(\d*)[Ee]/,function(Mt,Nt,Wt,Et){return Nt+Wt+Et.substr(0,(ut+ct)%ut)+"."+Et.substr(ct)+"E"})}else st=ot.toExponential(mt);return yt.match(/E\+00$/)&&st.match(/e[+-]\d$/)&&(st=st.substr(0,st.length-1)+"0"+st.charAt(st.length-1)),yt.match(/E\-/)&&st.match(/e\+/)&&(st=st.replace(/e\+/,"e")),st.replace("e","E")}function bt(yt,ot,st){if(yt.charCodeAt(0)===40&&!ot.match(G)){var mt=ot.replace(/\( */,"").replace(/ \)/,"").replace(/\)/,"");return st>=0?bt("n",mt,st):"("+bt("n",mt,-st)+")"}if(ot.charCodeAt(ot.length-1)===44)return ft(yt,ot,st);if(ot.indexOf("%")!==-1)return xt(yt,ot,st);if(ot.indexOf("E")!==-1)return wt(ot,st);if(ot.charCodeAt(0)===36)return"$"+bt(yt,ot.substr(ot.charAt(1)==" "?2:1),st);var ut,ct,Ct,Mt,Nt=Math.abs(st),Wt=st<0?"-":"";if(ot.match(/^00+$/))return Wt+r(Nt,ot.length);if(ot.match(/^[#?]+$/))return ut=""+st,st===0&&(ut=""),ut.length>ot.length?ut:tt(ot.substr(0,ot.length-ut.length))+ut;if(ct=ot.match($))return J(ct,Nt,Wt);if(ot.match(/^#+0+$/))return Wt+r(Nt,ot.length-ot.indexOf("0"));if(ct=ot.match(z))return ut=(""+st).replace(/^([^\.]+)$/,"$1."+tt(ct[1])).replace(/\.$/,"."+tt(ct[1])),ut=ut.replace(/\.(\d*)$/,function(jt,xe){return"."+xe+s("0",tt(ct[1]).length-xe.length)}),ot.indexOf("0.")!==-1?ut:ut.replace(/^0\./,".");if(ot=ot.replace(/^#+([0.])/,"$1"),ct=ot.match(/^(0*)\.(#*)$/))return Wt+(""+Nt).replace(/\.(\d*[1-9])0*$/,".$1").replace(/^(-?\d*)$/,"$1.").replace(/^0\./,ct[1].length?"0.":".");if(ct=ot.match(/^#{1,3},##0(\.?)$/))return Wt+v(""+Nt);if(ct=ot.match(/^#,##0\.([#0]*0)$/))return st<0?"-"+bt(yt,ot,-st):v(""+st)+"."+s("0",ct[1].length);if(ct=ot.match(/^#,#*,#0/))return bt(yt,ot.replace(/^#,#*,/,""),st);if(ct=ot.match(/^([0#]+)(\\?-([0#]+))+$/))return ut=u(bt(yt,ot.replace(/[\\-]/g,""),st)),Ct=0,u(u(ot.replace(/\\/g,"")).replace(/[0#]/g,function(jt){return Ct<ut.length?ut.charAt(Ct++):jt==="0"?"0":""}));if(ot.match(Z))return ut=bt(yt,"##########",st),"("+ut.substr(0,3)+") "+ut.substr(3,3)+"-"+ut.substr(6);var Et="";if(ct=ot.match(/^([#0?]+)( ?)\/( ?)([#0?]+)/))return Ct=Math.min(ct[4].length,7),Mt=C(Nt,Math.pow(10,Ct)-1,!1),ut=""+Wt,Et=x("n",ct[1],Mt[1]),Et.charAt(Et.length-1)==" "&&(Et=Et.substr(0,Et.length-1)+"0"),ut+=Et+ct[2]+"/"+ct[3],Et=i(Mt[2],Ct),Et.length<ct[4].length&&(Et=tt(ct[4].substr(ct[4].length-Et.length))+Et),ut+=Et,ut;if(ct=ot.match(/^# ([#0?]+)( ?)\/( ?)([#0?]+)/))return Ct=Math.min(Math.max(ct[1].length,ct[4].length),7),Mt=C(Nt,Math.pow(10,Ct)-1,!0),Wt+(Mt[0]||(Mt[1]?"":"0"))+" "+(Mt[1]?n(Mt[1],Ct)+ct[2]+"/"+ct[3]+i(Mt[2],Ct):s(" ",2*Ct+1+ct[2].length+ct[3].length));if(ct=ot.match(/^[#0?]+$/))return ut=""+st,ot.length<=ut.length?ut:tt(ot.substr(0,ot.length-ut.length))+ut;if(ct=ot.match(/^([#0]+)\.([#0]+)$/)){ut=""+st.toFixed(Math.min(ct[2].length,10)).replace(/([^0])0+$/,"$1"),Ct=ut.indexOf(".");var Ft=ot.indexOf(".")-Ct,ie=ot.length-ut.length-Ft;return tt(ot.substr(0,Ft)+ut+ot.substr(ot.length-ie))}if(ct=ot.match(/^00,000\.([#0]*0)$/))return st<0?"-"+bt(yt,ot,-st):v(""+st).replace(/^\d,\d{3}$/,"0$&").replace(/^\d*$/,function(jt){return"00,"+(jt.length<3?r(0,3-jt.length):"")+jt})+"."+r(0,ct[1].length);switch(ot){case"###,###":case"##,###":case"#,###":var zt=v(""+Nt);return zt!=="0"?Wt+zt:"";default:if(ot.match(/\.[0#?]*$/))return bt(yt,ot.slice(0,ot.lastIndexOf(".")),st)+tt(ot.slice(ot.lastIndexOf(".")))}throw new Error("unsupported format |"+ot+"|")}return function(ot,st,mt){return(mt|0)===mt?bt(ot,st,mt):lt(ot,st,mt)}})();function y(E){for(var F=[],V=!1,Q=0,X=0;Q<E.length;++Q)switch(E.charCodeAt(Q)){case 34:V=!V;break;case 95:case 42:case 92:++Q;break;case 59:F[F.length]=E.substr(X,Q-X),X=Q+1}if(F[F.length]=E.substr(X),V===!0)throw new Error("Format |"+E+"| unterminated string ");return F}o._split=y;var S=/\[[HhMmSs\u0E0A\u0E19\u0E17]*\]/;function A(E){for(var F=0,V="",Q="";F<E.length;)switch(V=E.charAt(F)){case"G":a(E,F)&&(F+=6),F++;break;case'"':for(;E.charCodeAt(++F)!==34&&F<E.length;);++F;break;case"\\":F+=2;break;case"_":F+=2;break;case"@":++F;break;case"B":case"b":if(E.charAt(F+1)==="1"||E.charAt(F+1)==="2")return!0;case"M":case"D":case"Y":case"H":case"S":case"E":case"m":case"d":case"y":case"h":case"s":case"e":case"g":return!0;case"A":case"a":case"\u4E0A":if(E.substr(F,3).toUpperCase()==="A/P"||E.substr(F,5).toUpperCase()==="AM/PM"||E.substr(F,5).toUpperCase()==="\u4E0A\u5348/\u4E0B\u5348")return!0;++F;break;case"[":for(Q=V;E.charAt(F++)!=="]"&&F<E.length;)Q+=E.charAt(F);if(Q.match(S))return!0;break;case".":case"0":case"#":for(;F<E.length&&("0#?.,E+-%".indexOf(V=E.charAt(++F))>-1||V=="\\"&&E.charAt(F+1)=="-"&&"0#".indexOf(E.charAt(F+2))>-1););break;case"?":for(;E.charAt(++F)===V;);break;case"*":++F,(E.charAt(F)==" "||E.charAt(F)=="*")&&++F;break;case"(":case")":++F;break;case"1":case"2":case"3":case"4":case"5":case"6":case"7":case"8":case"9":for(;F<E.length&&"0123456789".indexOf(E.charAt(++F))>-1;);break;case" ":++F;break;default:++F;break}return!1}o.is_date=A;function I(E,F,V,Q){for(var X=[],$="",Y=0,J="",z="t",G,Z,tt,rt="H";Y<E.length;)switch(J=E.charAt(Y)){case"G":if(!a(E,Y))throw new Error("unrecognized character "+J+" in "+E);X[X.length]={t:"G",v:"General"},Y+=7;break;case'"':for($="";(tt=E.charCodeAt(++Y))!==34&&Y<E.length;)$+=String.fromCharCode(tt);X[X.length]={t:"t",v:$},++Y;break;case"\\":var et=E.charAt(++Y),it=et==="("||et===")"?et:"t";X[X.length]={t:it,v:et},++Y;break;case"_":X[X.length]={t:"t",v:" "},Y+=2;break;case"@":X[X.length]={t:"T",v:F},++Y;break;case"B":case"b":if(E.charAt(Y+1)==="1"||E.charAt(Y+1)==="2"){if(G==null&&(G=N(F,V,E.charAt(Y+1)==="2"),G==null))return"";X[X.length]={t:"X",v:E.substr(Y,2)},z=J,Y+=2;break}case"M":case"D":case"Y":case"H":case"S":case"E":J=J.toLowerCase();case"m":case"d":case"y":case"h":case"s":case"e":case"g":if(F<0||G==null&&(G=N(F,V),G==null))return"";for($=J;++Y<E.length&&E.charAt(Y).toLowerCase()===J;)$+=J;J==="m"&&z.toLowerCase()==="h"&&(J="M"),J==="h"&&(J=rt),X[X.length]={t:J,v:$},z=J;break;case"A":case"a":case"\u4E0A":var ht={t:J,v:J};if(G==null&&(G=N(F,V)),E.substr(Y,3).toUpperCase()==="A/P"?(G!=null&&(ht.v=G.H>=12?"P":"A"),ht.t="T",rt="h",Y+=3):E.substr(Y,5).toUpperCase()==="AM/PM"?(G!=null&&(ht.v=G.H>=12?"PM":"AM"),ht.t="T",Y+=5,rt="h"):E.substr(Y,5).toUpperCase()==="\u4E0A\u5348/\u4E0B\u5348"?(G!=null&&(ht.v=G.H>=12?"\u4E0B\u5348":"\u4E0A\u5348"),ht.t="T",Y+=5,rt="h"):(ht.t="t",++Y),G==null&&ht.t==="T")return"";X[X.length]=ht,z=J;break;case"[":for($=J;E.charAt(Y++)!=="]"&&Y<E.length;)$+=E.charAt(Y);if($.slice(-1)!=="]")throw'unterminated "[" block: |'+$+"|";if($.match(S)){if(G==null&&(G=N(F,V),G==null))return"";X[X.length]={t:"Z",v:$.toLowerCase()},z=$.charAt(1)}else $.indexOf("$")>-1&&($=($.match(/\$([^-\[\]]*)/)||[])[1]||"$",A(E)||(X[X.length]={t:"t",v:$}));break;case".":if(G!=null){for($=J;++Y<E.length&&(J=E.charAt(Y))==="0";)$+=J;X[X.length]={t:"s",v:$};break}case"0":case"#":for($=J;++Y<E.length&&"0#?.,E+-%".indexOf(J=E.charAt(Y))>-1;)$+=J;X[X.length]={t:"n",v:$};break;case"?":for($=J;E.charAt(++Y)===J;)$+=J;X[X.length]={t:J,v:$},z=J;break;case"*":++Y,(E.charAt(Y)==" "||E.charAt(Y)=="*")&&++Y;break;case"(":case")":X[X.length]={t:Q===1?"t":J,v:J},++Y;break;case"1":case"2":case"3":case"4":case"5":case"6":case"7":case"8":case"9":for($=J;Y<E.length&&"0123456789".indexOf(E.charAt(++Y))>-1;)$+=E.charAt(Y);X[X.length]={t:"D",v:$};break;case" ":X[X.length]={t:J,v:J},++Y;break;case"$":X[X.length]={t:"t",v:"$"},++Y;break;default:if(",$-+/():!^&'~{}<>=\u20ACacfijklopqrtuvwxzP".indexOf(J)===-1)throw new Error("unrecognized character "+J+" in "+E);X[X.length]={t:"t",v:J},++Y;break}var lt=0,ft=0,xt;for(Y=X.length-1,z="t";Y>=0;--Y)switch(X[Y].t){case"h":case"H":X[Y].t=rt,z="h",lt<1&&(lt=1);break;case"s":(xt=X[Y].v.match(/\.0+$/))&&(ft=Math.max(ft,xt[0].length-1)),lt<3&&(lt=3);case"d":case"y":case"M":case"e":z=X[Y].t;break;case"m":z==="s"&&(X[Y].t="M",lt<2&&(lt=2));break;case"X":break;case"Z":lt<1&&X[Y].v.match(/[Hh]/)&&(lt=1),lt<2&&X[Y].v.match(/[Mm]/)&&(lt=2),lt<3&&X[Y].v.match(/[Ss]/)&&(lt=3)}switch(lt){case 0:break;case 1:G.u>=.5&&(G.u=0,++G.S),G.S>=60&&(G.S=0,++G.M),G.M>=60&&(G.M=0,++G.H);break;case 2:G.u>=.5&&(G.u=0,++G.S),G.S>=60&&(G.S=0,++G.M);break}var wt="",bt;for(Y=0;Y<X.length;++Y)switch(X[Y].t){case"t":case"T":case" ":case"D":break;case"X":X[Y].v="",X[Y].t=";";break;case"d":case"m":case"y":case"h":case"H":case"M":case"s":case"e":case"b":case"Z":X[Y].v=b(X[Y].t.charCodeAt(0),X[Y].v,G,ft),X[Y].t="t";break;case"n":case"?":for(bt=Y+1;X[bt]!=null&&((J=X[bt].t)==="?"||J==="D"||(J===" "||J==="t")&&X[bt+1]!=null&&(X[bt+1].t==="?"||X[bt+1].t==="t"&&X[bt+1].v==="/")||X[Y].t==="("&&(J===" "||J==="n"||J===")")||J==="t"&&(X[bt].v==="/"||X[bt].v===" "&&X[bt+1]!=null&&X[bt+1].t=="?"));)X[Y].v+=X[bt].v,X[bt]={v:"",t:";"},++bt;wt+=X[Y].v,Y=bt-1;break;case"G":X[Y].t="t",X[Y].v=T(F,V);break}var yt="",ot,st;if(wt.length>0){wt.charCodeAt(0)==40?(ot=F<0&&wt.charCodeAt(0)===45?-F:F,st=x("n",wt,ot)):(ot=F<0&&Q>1?-F:F,st=x("n",wt,ot),ot<0&&X[0]&&X[0].t=="t"&&(st=st.substr(1),X[0].v="-"+X[0].v)),bt=st.length-1;var mt=X.length;for(Y=0;Y<X.length;++Y)if(X[Y]!=null&&X[Y].t!="t"&&X[Y].v.indexOf(".")>-1){mt=Y;break}var ut=X.length;if(mt===X.length&&st.indexOf("E")===-1){for(Y=X.length-1;Y>=0;--Y)X[Y]==null||"n?".indexOf(X[Y].t)===-1||(bt>=X[Y].v.length-1?(bt-=X[Y].v.length,X[Y].v=st.substr(bt+1,X[Y].v.length)):bt<0?X[Y].v="":(X[Y].v=st.substr(0,bt+1),bt=-1),X[Y].t="t",ut=Y);bt>=0&&ut<X.length&&(X[ut].v=st.substr(0,bt+1)+X[ut].v)}else if(mt!==X.length&&st.indexOf("E")===-1){for(bt=st.indexOf(".")-1,Y=mt;Y>=0;--Y)if(!(X[Y]==null||"n?".indexOf(X[Y].t)===-1)){for(Z=X[Y].v.indexOf(".")>-1&&Y===mt?X[Y].v.indexOf(".")-1:X[Y].v.length-1,yt=X[Y].v.substr(Z+1);Z>=0;--Z)bt>=0&&(X[Y].v.charAt(Z)==="0"||X[Y].v.charAt(Z)==="#")&&(yt=st.charAt(bt--)+yt);X[Y].v=yt,X[Y].t="t",ut=Y}for(bt>=0&&ut<X.length&&(X[ut].v=st.substr(0,bt+1)+X[ut].v),bt=st.indexOf(".")+1,Y=mt;Y<X.length;++Y)if(!(X[Y]==null||"n?(".indexOf(X[Y].t)===-1&&Y!==mt)){for(Z=X[Y].v.indexOf(".")>-1&&Y===mt?X[Y].v.indexOf(".")+1:0,yt=X[Y].v.substr(0,Z);Z<X[Y].v.length;++Z)bt<st.length&&(yt+=st.charAt(bt++));X[Y].v=yt,X[Y].t="t",ut=Y}}}for(Y=0;Y<X.length;++Y)X[Y]!=null&&"n?".indexOf(X[Y].t)>-1&&(ot=Q>1&&F<0&&Y>0&&X[Y-1].v==="-"?-F:F,X[Y].v=x(X[Y].t,X[Y].v,ot),X[Y].t="t");var ct="";for(Y=0;Y!==X.length;++Y)X[Y]!=null&&(ct+=X[Y].v);return ct}o._eval=I;var H=/\[[=<>]/,W=/\[(=|>[=]?|<[>=]?)(-?\d+(?:\.\d*)?)\]/;function K(E,F){if(F==null)return!1;var V=parseFloat(F[2]);switch(F[1]){case"=":if(E==V)return!0;break;case">":if(E>V)return!0;break;case"<":if(E<V)return!0;break;case"<>":if(E!=V)return!0;break;case">=":if(E>=V)return!0;break;case"<=":if(E<=V)return!0;break}return!1}function D(E,F){var V=y(E),Q=V.length,X=V[Q-1].indexOf("@");if(Q<4&&X>-1&&--Q,V.length>4)throw new Error("cannot find right format for |"+V.join("|")+"|");if(typeof F!="number")return[4,V.length===4||X>-1?V[V.length-1]:"@"];switch(V.length){case 1:V=X>-1?["General","General","General",V[0]]:[V[0],V[0],V[0],"@"];break;case 2:V=X>-1?[V[0],V[0],V[0],V[1]]:[V[0],V[1],V[0],"@"];break;case 3:V=X>-1?[V[0],V[1],V[0],V[2]]:[V[0],V[1],V[2],"@"];break;case 4:break}var $=F>0?V[0]:F<0?V[1]:V[2];if(V[0].indexOf("[")===-1&&V[1].indexOf("[")===-1)return[Q,$];if(V[0].match(H)!=null||V[1].match(H)!=null){var Y=V[0].match(W),J=V[1].match(W);return K(F,Y)?[Q,V[0]]:K(F,J)?[Q,V[1]]:[Q,V[Y!=null&&J!=null?2:1]]}return[Q,$]}function q(E,F,V){V==null&&(V={});var Q="";switch(typeof E){case"string":E=="m/d/yy"&&V.dateNF?Q=V.dateNF:Q=E;break;case"number":E==14&&V.dateNF?Q=V.dateNF:Q=(V.table!=null?V.table:g)[E],Q==null&&(Q=V.table&&V.table[m[E]]||g[m[E]]),Q==null&&(Q=_[E]||"General");break}if(a(Q,0))return T(F,V);F instanceof Date&&(F=j(F,V.date1904));var X=D(Q,F);if(a(X[1]))return T(F,V);if(F===!0)F="TRUE";else if(F===!1)F="FALSE";else if(F===""||F==null)return"";return I(X[1],F,V,X[0])}function M(E,F){if(typeof F!="number"){F=+F||-1;for(var V=0;V<392;++V){if(g[V]==null){F<0&&(F=V);continue}if(g[V]==E){F=V;break}}F<0&&(F=391)}return g[F]=E,F}o.load=M,o._table=g,o.get_table=function(){return g},o.load_table=function(F){for(var V=0;V!=392;++V)F[V]!==void 0&&M(F[V],V)},o.init_table=d,o.format=q};Wg(lu);typeof _o<"u"&&typeof DO_NOT_EXPORT_SSF>"u"&&(_o.exports=lu)});var Ku={brand:'<path d="M4.5 10 12 4l7.5 6v8a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z"/><path d="M9 12h6m-6 4h6"/>',folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2"/><path d="M3 7v11a1 1 0 0 0 1 1h14a2 2 0 0 0 2-1.6l1-5.2a1 1 0 0 0-1-1.2H7a2 2 0 0 0-2 1.5L3.5 18"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',plus:'<path d="M12 5v14M5 12h14"/>',chevron:'<path d="m6 9 6 6 6-6"/>',word:'<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z"/><path d="M13 3v7h7M8 14l1.5 4 2.5-4 2.5 4 1.5-4"/>',sheet:'<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z"/><path d="M13 3v7h7M8 13h8v5H8zm0 2.5h8m-4-2.5v5"/>',shield:'<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/>',undo:'<path d="M9 5 4 10l5 5m-5-5h10a5 5 0 0 1 0 10h-2"/>',redo:'<path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/>',bold:'<path d="M7 12h6a4 4 0 0 0 0-8H7v16h7a4 4 0 0 0 0-8h-1"/>',italic:'<path d="M11 4h8M5 20h8M15 4 9 20"/>',underline:'<path d="M6 4v7a6 6 0 0 0 12 0V4M4 21h16"/>',left:'<path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>',center:'<path d="M4 5h16M7 10h10M4 15h16M7 20h10"/>',right:'<path d="M4 5h16m-10 5h10M4 15h16m-10 5h10"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" stroke-linecap="round"/>',numbers:'<path d="M10 6h10M10 12h10M10 18h10M5 4l-1 1m1-1v4m-1 3a1.5 1.5 0 1 1 2 2l-2 2h3m-3 2h2l-1 1h1v2H4"/>',check:'<path d="m5 12 4 4L19 6"/>',panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',alert:'<circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/>'};function Pr(t){return`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${Ku[t]??""}</svg>`}function Wo(t){for(let o of t.querySelectorAll("[data-icon]"))o.insertAdjacentHTML("afterbegin",Pr(o.dataset.icon))}function Dr(t,o,u){let s=document.createElement("button");return s.type="button",s.className="icon-button",s.title=o,s.setAttribute("aria-label",o),s.innerHTML=Pr(t),s.addEventListener("click",u),s}
+/* Start of the standalone docx bundle. */
 /* docx 9.16.2
 The MIT License (MIT)
 
@@ -2668,6 +2669,92 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 <ol><li><strong>\u041F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0438\u043C\u043E\u0433\u0438 \u0442\u0430 \u043F\u043E\u0433\u043E\u0434\u0438\u0442\u0438 \u043F\u0440\u0456\u043E\u0440\u0438\u0442\u0435\u0442\u0438.</li><li><strong>\u0412\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F.</strong> \u0420\u043E\u0437\u043F\u043E\u0434\u0456\u043B\u0438\u0442\u0438 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E.</li><li><strong>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0442\u0430 \u0437\u0430\u0444\u0456\u043A\u0441\u0443\u0432\u0430\u0442\u0438 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.</li></ol>
 <h2>\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u0437\u0443\u0441\u0442\u0440\u0456\u0447</h2>
 <p>\u041F\u043E\u043A\u0430\u0436\u0435\u043C\u043E \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E \u0442\u0430 \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u043C\u043E, \u0449\u043E \u0432\u0445\u043E\u0434\u0438\u0442\u044C \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0435\u0442\u0430\u043F\u0443.</p>`,jg={H1:xi.HEADING_1,H2:xi.HEADING_2,H3:xi.HEADING_3};function hr(t,o){return t?.getElementsByTagNameNS(yr,o)[0]}function an(t,o="val"){return t?.getAttributeNS(yr,o)}function Bg(t,o){let u=hr(t,o);return!!(u&&!["0","false","off","none"].includes(an(u)))}function Hr(t,o){return t.createElementNS(yr,`w:${o}`)}function ru(t,o){t.setAttributeNS(yr,"w:val",o)}function wo(t,o={},u=[]){if(t.nodeType===Node.TEXT_NODE)return t.nodeValue&&u.push({...o,text:t.nodeValue}),u;if(!(t instanceof HTMLElement)||["UL","OL"].includes(t.tagName))return u;if(t.tagName==="BR")return u.push({...o,lineBreak:!0}),u;let s={...o};t.dataset.run!==void 0&&(s.source=Number(t.dataset.run)),["B","STRONG"].includes(t.tagName)&&(s.bold=!0),["I","EM"].includes(t.tagName)&&(s.italics=!0),t.tagName==="U"&&(s.underline=!0),t.style.fontWeight&&(s.bold=/^(bold|[6-9]00)$/.test(t.style.fontWeight)),t.style.fontStyle&&(s.italics=t.style.fontStyle==="italic"),t.style.textDecorationLine&&(s.underline=t.style.textDecorationLine.includes("underline"));for(let r of t.childNodes)wo(r,s,u);return u}
+async function wordPreviewStyles(zip, relationships) {
+  const links = Array.from(relationships?.documentElement.children ?? []);
+  async function read(type, path) {
+    try {
+      const link = links.find(item=>item.getAttribute("Type")===wordRelationshipNS+"/"+type && item.getAttribute("TargetMode")!=="External");
+      if (link) path = wordResolvePart(tu,link.getAttribute("Target"));
+      return (await wordPart(zip,path)).documentElement;
+    } catch { return null; }
+  }
+  const [root,theme,fontTable] = await Promise.all([
+    read("styles","word/styles.xml"),
+    read("theme","word/theme/theme1.xml"),
+    read("fontTable","word/fontTable.xml")
+  ]);
+  const themeFonts = new Map(["major","minor"].map(role=>{
+    const scheme = theme?.getElementsByTagNameNS(wordDrawingNS,role+"Font")[0];
+    return [role,scheme?.getElementsByTagNameNS(wordDrawingNS,"latin")[0]?.getAttribute("typeface")];
+  }));
+  const fontInfo = new Map(Array.from(fontTable?.children ?? [],font=>[an(font,"name"),font]));
+  const styles = new Map();
+  const defaults = new Map();
+  for (const style of root?.children ?? []) {
+    if (style.namespaceURI!==yr || style.localName!=="style") continue;
+    const type = an(style,"type");
+    const id = an(style,"styleId");
+    if (!type || !id) continue;
+    if (!styles.has(type)) styles.set(type,new Map());
+    styles.get(type).set(id,style);
+    if (["1","true","on"].includes(an(style,"default"))) defaults.set(type,id);
+  }
+  const docDefaults = wordFind(root,"docDefaults");
+  const chains = new Map();
+  return {
+    paragraph:wordFind(wordFind(docDefaults,"pPrDefault"),"pPr"),
+    run:wordFind(wordFind(docDefaults,"rPrDefault"),"rPr"),
+    font(layers) {
+      for (const layer of layers) {
+        const font = wordFind(layer,"rFonts");
+        const direct = an(font,"ascii") || an(font,"hAnsi");
+        const reference = an(font,"asciiTheme") || an(font,"hAnsiTheme");
+        const themed = themeFonts.get(reference?.slice(0,5));
+        if (!themed && !direct) continue;
+        const metadata = fontInfo.get(themed || direct);
+        const family = an(wordFind(metadata,"family"));
+        const generic = an(wordFind(metadata,"pitch"))==="fixed" ? "monospace" :
+          ({roman:"serif",modern:"monospace",script:"cursive",decorative:"fantasy"}[family] ?? "sans-serif");
+        const names = [themed,direct,an(wordFind(metadata,"altName"))].filter(Boolean);
+        return [...new Set(names)].map(name=>CSS.escape(name)).concat(generic).join(", ");
+      }
+    },
+    chain(type, id) {
+      const byId = styles.get(type);
+      if (!byId?.has(id)) id = defaults.get(type);
+      if (!byId?.has(id)) return [];
+      const key = type+":"+id;
+      if (chains.has(key)) return chains.get(key);
+      const chain = [];
+      const seen = new Set();
+      for (let style=byId?.get(id);style && !seen.has(style);style=byId.get(an(wordFind(style,"basedOn")))) {
+        seen.add(style);
+        chain.unshift(style);
+      }
+      chains.set(key,chain);
+      return chain;
+    }
+  };
+}
+
+function wordPreviewProperty(layers, name) {
+  for (const layer of layers) {
+    const property = wordFind(layer,name);
+    if (property) return property;
+  }
+}
+
+function wordPreviewValue(layers, name, key = "val") {
+  for (const layer of layers) {
+    const value = an(wordFind(layer,name),key);
+    if (value!=null) return value;
+  }
+}
+
+function wordPreviewEnabled(property) {
+  return !!property && !["0","false","off","none"].includes(an(property));
+}
+
 function wordPreviewBorder(border) {
   if (!border) return "";
   const type = an(border);
@@ -2678,10 +2765,15 @@ function wordPreviewBorder(border) {
 }
 
 function $g(t, o) {
-  let u = Array.from(t.children).find((h) => h.localName === "pPr"),
-    s = an(hr(u, "pStyle"))?.match(/^Heading([1-6])$/i),
-    r = document.createElement(s ? `h${s[1]}` : "p"),
-    n = an(hr(u, "jc"));
+  const u = wordFind(t,"pPr");
+  const styleId = an(wordFind(u,"pStyle"));
+  const styleChain = o.styles.chain("paragraph",styleId);
+  const layers = [u,...Array.from(styleChain,style=>wordFind(style,"pPr")).reverse(),o.styles.paragraph].filter(Boolean);
+  const runLayers = styleChain.map(style=>wordFind(style,"rPr")).filter(Boolean);
+  const outline = Number(wordPreviewValue(layers,"outlineLvl"));
+  const level = styleId?.match(/^Heading([1-6])$/i)?.[1] ?? (Number.isInteger(outline) && outline>=0 && outline<6 ? outline+1 : null);
+  const r = document.createElement(level ? `h${level}` : "p");
+  const n = wordPreviewValue(layers,"jc");
   r.dataset.wordIndex = o.indices.get(t) ?? "";
   const marker = o.markers.get(t);
   if (marker) {
@@ -2691,26 +2783,24 @@ function $g(t, o) {
   (["center", "left", "right", "justify"].includes(n) &&
     (r.style.textAlign = n),
     n === "both" && (r.style.textAlign = "justify"));
-  let sp = hr(u, "spacing"),
-    ind = hr(u, "ind");
-  for (let key of ["before", "after"]) {
-    let v = Number(an(sp, key));
-    if (v > 0)
-      r.style["margin" + key[0].toUpperCase() + key.slice(1)] = v / 15 + "px";
+  for (const [key, side] of [["before","Top"],["after","Bottom"]]) {
+    const v = Number(wordPreviewValue(layers,"spacing",key));
+    if (Number.isFinite(v) && v>=0)
+      r.style["margin"+side] = v/15+"px";
   }
-  let left = Number(an(ind, "left")),
-    first = Number(an(ind, "firstLine"));
+  const left = Number(wordPreviewValue(layers,"ind","left"));
+  const first = Number(wordPreviewValue(layers,"ind","firstLine"));
   if (left) r.style.marginLeft = left / 15 + "px";
   if (first) r.style.textIndent = first / 15 + "px";
-  const paragraphShading = hr(u,"shd");
+  const paragraphShading = wordPreviewProperty(layers,"shd");
   const paragraphFill = an(paragraphShading,"fill");
   if (an(paragraphShading)!=="nil" && /^[0-9a-f]{6}$/i.test(paragraphFill || "")) {
     r.style.backgroundColor = "#"+paragraphFill;
   }
-  const borders = wordFind(u,"pBdr");
-  if (borders) {
+  const borders = layers.map(layer=>wordFind(layer,"pBdr")).filter(Boolean);
+  if (borders.length) {
     for (const side of ["top","right","bottom","left"]) {
-      const border = wordFind(borders,side);
+      const border = wordPreviewProperty(borders,side);
       if (!border) continue;
       r.style.setProperty("border-"+side,wordPreviewBorder(border));
       const space = Number(an(border,"space"));
@@ -2747,35 +2837,52 @@ function $g(t, o) {
       else wordDrawRunImages(child,c,o);
     }
   }
-  if (Number(an(hr(u,"spacing"),"line"))>0 && an(hr(u,"spacing"),"lineRule")==="auto") {
-    r.style.lineHeight = String(Number(an(hr(u,"spacing"),"line"))/240);
+  const line = Number(wordPreviewValue(layers,"spacing","line"));
+  if (line>0 && wordPreviewValue(layers,"spacing","lineRule")==="auto") {
+    r.style.lineHeight = String(line/240);
   }
-  if (Bg(u,"pageBreakBefore")) {
+  if (wordPreviewEnabled(wordPreviewProperty(layers,"pageBreakBefore"))) {
     r.style.breakBefore = "page";
     r.dataset.wordPageBreak = "";
   }
   function styleRun(span, prop) {
-    const color = an(hr(prop,"color"));
-    const shade = an(hr(prop,"shd"),"fill");
-    const mark = an(hr(prop,"highlight"));
-    const font = an(hr(prop,"rFonts"),"ascii");
-    const size = Number(an(hr(prop,"sz")));
-    const spacing = an(hr(prop,"spacing"));
+    const chain = o.styles.chain("character",an(wordFind(prop,"rStyle")));
+    const styles = [...runLayers,...chain.map(style=>wordFind(style,"rPr")).filter(Boolean)];
+    const properties = [prop,...styles.slice().reverse(),o.styles.run].filter(Boolean);
+    const value = (name,key) => wordPreviewValue(properties,name,key);
+    function toggle(name) {
+      const direct = wordFind(prop,name);
+      if (direct) return wordPreviewEnabled(direct);
+      const fallback = wordFind(o.styles.run,name);
+      let enabled = fallback ? wordPreviewEnabled(fallback) : undefined;
+      for (const style of styles) {
+        if (wordPreviewEnabled(wordFind(style,name))) enabled = !enabled;
+      }
+      return enabled;
+    }
+    const color = value("color");
+    const shade = value("shd","fill");
+    const mark = value("highlight");
+    const font = o.styles.font(properties);
+    const size = Number(value("sz"));
+    const spacing = value("spacing");
     if (font) span.style.fontFamily = font;
     if (size>0) span.style.fontSize = size/2+"pt";
-    if (spacing!==null && Number.isFinite(Number(spacing))) span.style.letterSpacing = Number(spacing)/15+"px";
+    if (spacing!=null && Number.isFinite(Number(spacing))) span.style.letterSpacing = Number(spacing)/15+"px";
     if (/^[0-9a-f]{6}$/i.test(color||"")) span.style.color = "#"+color;
     if (/^[0-9a-f]{6}$/i.test(shade||"")) span.style.backgroundColor = "#"+shade;
     if (mark && mark!=="none") span.style.backgroundColor = mark;
-    if (Bg(prop,"b")) span.style.fontWeight = "bold";
-    if (Bg(prop,"i")) span.style.fontStyle = "italic";
-    if (Bg(prop,"smallCaps")) span.style.fontVariant = "small-caps";
-    if (Bg(prop,"caps")) span.style.textTransform = "uppercase";
+    const bold = toggle("b");
+    const italic = toggle("i");
+    if (bold!==undefined) span.style.fontWeight = bold?"bold":"normal";
+    if (italic!==undefined) span.style.fontStyle = italic?"italic":"normal";
+    if (toggle("smallCaps")) span.style.fontVariant = "small-caps";
+    if (toggle("caps")) span.style.textTransform = "uppercase";
     const lines = [];
-    if (Bg(prop,"u")) lines.push("underline");
-    if (Bg(prop,"strike") || Bg(prop,"dstrike")) lines.push("line-through");
+    if (wordPreviewEnabled(wordPreviewProperty(properties,"u"))) lines.push("underline");
+    if (toggle("strike") || toggle("dstrike")) lines.push("line-through");
     if (lines.length) span.style.textDecorationLine = lines.join(" ");
-    const vertical = an(hr(prop,"vertAlign"));
+    const vertical = value("vertAlign");
     if (vertical==="superscript" || vertical==="subscript") span.style.verticalAlign = vertical==="subscript"?"sub":"super";
   }
   if (!e) {
@@ -3044,7 +3151,7 @@ async function iu(t) {
   const relationships = await wordPart(o,"word/_rels/document.xml.rels").catch(()=>null);
   n.relations = new Map(Array.from(relationships?.documentElement.children??[],item=>[item.getAttribute("Id"),item.getAttribute("Target")]));
   const preview = document.createElement("div");
-  const rendering = wordRenderContent(r,preview,n);
+  const rendering = wordRenderContent(r,preview,{...n,styles:await wordPreviewStyles(o,relationships)});
   let batchStart = performance.now();
   while (!rendering.next().done) {
     if (performance.now()-batchStart<16) continue;
@@ -4773,8 +4880,9 @@ async function wordClipboardPatch(zip, html, image, marker, signal) {
   const archive = await zip.generateAsync({type:"uint8array"});
   signal.throwIfAborted();
   const script = wordLibraryScript.textContent;
-  const start = script.indexOf("\n/* docx 9.16.2");
+  const start = script.indexOf("\n/* Start of the standalone docx bundle. */");
   const end = script.indexOf("\n/* End of the standalone docx bundle. */",start);
+  if (start<0 || end<=start) throw Error("Бібліотека обробки DOCX недоступна.");
   const source = new Blob([script.slice(start,end),"\n(",String(wordConvertClipboard),")();"],{type:"text/javascript"});
   const url = URL.createObjectURL(source);
   let worker;
