@@ -3053,6 +3053,7 @@ function wordAttributes(node, values) {
 
 const wordOrder = {
   document:"background body",
+  settings:"writeProtection view zoom removePersonalInformation removeDateAndTime doNotDisplayPageBoundaries displayBackgroundShape printPostScriptOverText printFractionalCharacterWidth printFormsData embedTrueTypeFonts embedSystemFonts saveSubsetFonts saveFormsData mirrorMargins stylePaneFormatFilter stylePaneSortMethod documentType mailMerge revisionView trackRevisions doNotTrackMoves doNotTrackFormatting documentProtection autoFormatOverride styleLockTheme styleLockQFSet defaultTabStop autoHyphenation consecutiveHyphenLimit hyphenationZone doNotHyphenateCaps showEnvelope summaryLength clickAndTypeStyle defaultTableStyle evenAndOddHeaders bookFoldRevPrinting bookFoldPrinting bookFoldPrintingSheets updateFields hdrShapeDefaults footnotePr endnotePr compat docVars rsids mathPr themeFontLang clrSchemeMapping",
   style:"name aliases basedOn next link autoRedefine hidden uiPriority semiHidden unhideWhenUsed qFormat locked personal personalCompose personalReply rsid pPr rPr tblPr trPr tcPr tblStylePr",
   pPr:"pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange",
   rPr:"rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange",
@@ -3162,43 +3163,68 @@ function wordBodyParagraphs(xml) {
 
 function wordBlock(paragraph) {
   let node = paragraph;
-  while (node.parentElement?.localName !== "body" && node.parentElement) node = node.parentElement;
+  while (node?.parentElement && node.parentElement.localName!=="body") node = node.parentElement;
   return node;
 }
 
-function wordSection(paragraph,body) {
+function wordSection(paragraph,body,create=true) {
   for (let block=wordBlock(paragraph);block;block=block.nextElementSibling) {
     const properties = wordFind(wordFind(block,"pPr"),"sectPr");
     if (properties) return properties;
   }
-  return wordChild(body,"sectPr");
+  return create ? wordChild(body,"sectPr") : wordFind(body,"sectPr");
+}
+
+function wordPageFields(section) {
+  const size = wordFind(section,"pgSz");
+  const margins = wordFind(section,"pgMar");
+  const dimensions = {width:an(size,"w"),height:an(size,"h")};
+  const page = {};
+  if (size) page.orientation = an(size,"orient") || (Number(dimensions.width)>Number(dimensions.height)?"landscape":"portrait");
+  for (const edge of ["top","right","bottom","left","header","footer","gutter"]) dimensions[edge] = an(margins,edge);
+  for (const [key,value] of Object.entries(dimensions)) if (value!=null && Number.isFinite(Number(value))) page[key] = (Number(value)/566.92913).toFixed(2);
+  return page;
 }
 
 function wordTextRuns(paragraph) {
   let end = 0;
-  return Array.from(paragraph.getElementsByTagNameNS(yr,"r")).filter(run=>{let parent=run.parentElement;while (parent && parent.localName!=="p") parent=parent.parentElement;return parent===paragraph;}).map(run=>{
+  return Array.from(paragraph.getElementsByTagNameNS(yr,"r")).filter(run=>{
+    let parent = run.parentElement;
+    while (parent && parent.localName!=="p") parent = parent.parentElement;
+    return parent===paragraph;
+  }).map(run=>{
     const start = end;
     const children = Array.from(run.children).filter(node=>node.localName!=="rPr");
-    for (const child of children) {
-      if (child.localName==="t") end += child.textContent.length;
-      else if (["br","tab","cr"].includes(child.localName)) end++;
-    }
-    return {run,start,end,text:children.length===1 && children[0].localName==="t" ? children[0] : null};
+    const parts = children.map(node=>{
+      const from = end;
+      if (node.localName==="t") end += node.textContent.length;
+      else if (["br","tab","cr"].includes(node.localName)) end++;
+      return {node,from,to:end};
+    });
+    const text = children.length>0 && children.every(node=>node.namespaceURI===yr && node.localName==="t");
+    const splittable = children.every(node=>node.namespaceURI===yr && ["t","br","tab","cr"].includes(node.localName));
+    return {run,start,end,text,splittable,parts};
   });
 }
 
-function wordSplitRun(item, boundaries) {
-  if (!item.text || !boundaries.length) return [item];
-  const ends = [...boundaries.map(x=>x-item.start),item.end-item.start];
-  const source = item.text.textContent;
-  let previous = 0;
-  const pieces = ends.map(end=>{
-    const clone = item.run.cloneNode(true);
-    const text = wordFind(clone,"t");
-    text.textContent = source.slice(previous,end);
-    text.setAttributeNS(Lg,"xml:space","preserve");
-    const result = {run:clone,start:item.start+previous,end:item.start+end};
-    previous = end;
+function wordSplitRun(item,boundaries) {
+  if (!item.splittable || !boundaries.length) return [item];
+  let from = item.start;
+  const props = wordFind(item.run,"rPr");
+  const pieces = [...boundaries,item.end].map(to=>{
+    const clone = item.run.cloneNode(false);
+    if (props) clone.append(props.cloneNode(true));
+    for (const part of item.parts) {
+      if (part.from>=to || part.to<=from) continue;
+      const node = part.node.cloneNode(true);
+      if (node.localName==="t") {
+        node.textContent = node.textContent.slice(Math.max(from,part.from)-part.from,Math.min(to,part.to)-part.from);
+        node.setAttributeNS(Lg,"xml:space","preserve");
+      }
+      clone.append(node);
+    }
+    const result = {run:clone,start:from,end:to};
+    from = to;
     return result;
   });
   item.run.replaceWith(...pieces.map(piece=>piece.run));
@@ -3227,7 +3253,7 @@ function wordInsertRuns(paragraph, selection, ...nodes) {
   const item = wordTextRuns(paragraph).find(candidate=>candidate.run.parentElement===paragraph && offset<=candidate.end);
   if (!item) paragraph.append(...nodes);
   else if (offset<=item.start) item.run.before(...nodes);
-  else if (offset>=item.end || !item.text) item.run.after(...nodes);
+  else if (offset>=item.end || !item.splittable) item.run.after(...nodes);
   else wordSplitRun(item,[offset])[0].run.after(...nodes);
 }
 
@@ -3267,6 +3293,23 @@ async function wordPatchArchive(context, patches, extra = {}) {
   return wordArchive(patched);
 }
 
+function wordRangeText(range) {
+  function textOf(node) {
+    if (node.nodeType===Node.TEXT_NODE) return node.nodeValue;
+    if (node.nodeType===Node.ELEMENT_NODE) {
+      if ("wordPreview" in node.dataset) return "";
+      if (node.tagName==="BR") return "\n";
+      if ("control" in node.dataset) {
+        if (node.type==="checkbox") return node.checked?"☒":"☐";
+        if (node.tagName==="SELECT") return node.selectedOptions[0]?.textContent??"";
+        if (node.tagName==="INPUT") return node.value;
+      }
+    }
+    return Array.from(node.childNodes,textOf).join("");
+  }
+  return textOf(range.cloneContents());
+}
+
 function wordToolbarSelection(paper, loaded) {
   const selection = document.getSelection();
   const current = selection.rangeCount ? selection.getRangeAt(0) : null;
@@ -3279,8 +3322,9 @@ function wordToolbarSelection(paper, loaded) {
   const before = current.cloneRange();
   before.selectNodeContents(block);
   before.setEnd(current.startContainer,current.startOffset);
-  const start = before.toString().length;
-  return {index,start,end:start+current.toString().length,text:current.toString(),range:current.cloneRange()};
+  const start = wordRangeText(before).length;
+  const text = wordRangeText(current);
+  return {index,start,end:start+text.length,text,range:current.cloneRange()};
 }
 
 function wordInt(value,min,max) {
@@ -3304,7 +3348,10 @@ const wordField = {
   number:(name,label,value="",min,max,step="1")=>({name,label,value,type:"number",min,max,step}),
   color:(name,label,value="#222222")=>({name,label,value,type:"color"}),
   check:(name,label,value=false)=>({name,label,value,type:"checkbox"}),
-  choice:(name,label,keys,value)=>({name,label,value,options:Array.isArray(keys)?Object.fromEntries(keys.map(key=>[key,wordOptions[key]??key])):keys}),
+  choice:(name,label,keys,value)=>{
+    const options = Array.isArray(keys)?Object.fromEntries(keys.map(key=>[key,wordOptions[key]??key])):keys;
+    return {name,label,value:value??(Object.hasOwn(options,"")?"":undefined),options};
+  },
   file:(name,label,accept)=>({name,label,type:"file",accept})
 };
 
@@ -3355,15 +3402,23 @@ function wordTableChange(context, action) {
 }
 
 function wordPageSettings({section},values) {
-  const orientation = values.orientation;
-  const width = Math.round(Number(values.width)*566.92913);
-  const height = Math.round(Number(values.height)*566.92913);
-  wordChild(section,"pgSz",{w:width,h:height,orient:orientation});
-  const borders = {};
-  for (const edge of ["top","right","bottom","left","header","footer","gutter"]) {
-    if (values[edge]!=="") borders[edge] = Math.round(Number(values[edge])*566.92913);
+  const size = wordFind(section,"pgSz");
+  if (values.width || values.height || values.orientation) {
+    let width = values.width ? Math.round(Number(values.width)*566.92913) : Number(an(size,"w")) || 11906;
+    let height = values.height ? Math.round(Number(values.height)*566.92913) : Number(an(size,"h")) || 16838;
+    if (values.orientation && !values.width && !values.height && (width>height)!==(values.orientation==="landscape")) {
+      [width,height] = [height,width];
+    }
+    wordChild(section,"pgSz",{w:width,h:height,orient:values.orientation});
   }
-  wordChild(section,"pgMar",borders);
+  const margins = {};
+  for (const edge of ["top","right","bottom","left","header","footer","gutter"]) {
+    if (values[edge]!=="") margins[edge] = Math.round(Number(values[edge])*566.92913);
+  }
+  if (Object.keys(margins).length) {
+    const defaults = wordFind(section,"pgMar") ? {} : {top:1440,right:1440,bottom:1440,left:1440,header:720,footer:720,gutter:0};
+    wordChild(section,"pgMar",{...defaults,...margins});
+  }
 }
 
 async function wordStory(context, values, kind, addNew = false) {
@@ -3371,16 +3426,32 @@ async function wordStory(context, values, kind, addNew = false) {
   const type = values.variant;
   const {zip,section} = context;
   const rels = await wordPart(zip,"word/_rels/document.xml.rels",'<Relationships xmlns="'+wordPackageRelNS+'"/>');
-  let reference = Array.from(section.children).find(node=>node.localName===kind+"Reference" && an(node,"type")===type);
-  const related = Array.from(rels.documentElement.children).find(node=>node.getAttribute("Id")===reference?.getAttributeNS(wordRelationshipNS,"id"));
-  let target = related?.getAttribute("Target");
-  if (!target || !/^[-\w.]+\.xml$/u.test(target)) {
-    let n=1;
-    while (zip.file("word/"+kind+n+".xml")) n++;
-    target = kind+n+".xml";
+  const storyReference = section=>Array.from(section.children).find(node=>node.localName===kind+"Reference" && an(node,"type")===type);
+  const sections = Array.from(context.xml.getElementsByTagNameNS(yr,"sectPr")).filter(node=>node.parentElement?.localName!=="sectPrChange");
+  let reference = storyReference(section);
+  let source = reference;
+  for (let index=sections.indexOf(section)-1;!source && index>=0;index--) source = storyReference(sections[index]);
+  const relationships = Array.from(rels.documentElement.children).filter(node=>node.getAttribute("Type")===wordRelationshipNS+"/"+kind);
+  function sourcePath(reference) {
+    const relation = relationships.find(node=>node.getAttribute("Id")===reference?.getAttributeNS(wordRelationshipNS,"id"));
+    const target = relation?.getAttribute("Target");
+    return target && relation.getAttribute("TargetMode")!=="External" ? wordResolvePart(tu,target) : null;
   }
-  const path = "word/"+target;
-  const xml = await wordPart(zip,path,'<w:'+rootName+' xmlns:w="'+yr+'"/>');
+  const original = sourcePath(source);
+  const shared = original && (!reference || sections.some(other=>other!==section && sourcePath(storyReference(other))===original));
+  let path = original;
+  if (!path || shared) {
+    const directory = original?.split("/").slice(0,-1).join("/") || "word";
+    let n=1;
+    do path = directory+"/"+kind+n+++".xml"; while (zip.file(path));
+    if (shared) {
+      const relPath = part=>directory+"/_rels/"+part.split("/").at(-1)+".rels";
+      const part = zip.file(relPath(original));
+      if (part) zip.file(relPath(path),await part.async("uint8array"));
+    }
+  }
+  const target = path.startsWith("word/") ? path.slice(5) : "/"+path;
+  const xml = await wordPart(zip,original??path,'<w:'+rootName+' xmlns:w="'+yr+'"/>');
   if (xml.documentElement.localName!==rootName) throw Error("Некоректна частина колонтитула.");
   const p = wordElement(xml.documentElement,"p");
   const align = wordChild(p,"pPr");
@@ -3395,7 +3466,8 @@ async function wordStory(context, values, kind, addNew = false) {
   if (!addNew && first && !["drawing","object","sdt"].some(name=>first.getElementsByTagNameNS(yr,name).length) && !Array.from(first.children).some(x=>!["pPr","r","fldSimple"].includes(x.localName))) first.replaceWith(p);
   else xml.documentElement.prepend(p);
   wordStore(zip,path,xml);
-  const id = await wordTypedPart(zip,kind,target);
+  await wordContentOverride(zip,path,"application/vnd.openxmlformats-officedocument.wordprocessingml."+kind+"+xml");
+  const id = await wordPartRelation(zip,kind,target);
   if (!reference) {
     reference = wordElement(section,kind+"Reference",{type});
     const before = Array.from(section.children).find(node=>node.localName!=="headerReference" && (kind==="header" || node.localName!=="footerReference"));
@@ -3765,7 +3837,7 @@ function wordNamedFields() {
     metadata:[text("title","Назва"),text("creator","Автор"),text("subject","Тема"),multiline("description","Опис"),text("keywords","Ключові слова"),text("category","Категорія"),text("lastModifiedBy","Дата редакції: автор"),number("revision","Номер редакції","",1,999999)],
     fonts:[text("name","Назва сімейства"),file("data","Звичайний шрифт",".ttf,.otf"),file("bold","Жирний",".ttf,.otf"),file("italic","Курсив",".ttf,.otf"),file("boldItalic","Жирний курсив",".ttf,.otf")],
     theme:[text("name","Назва теми"),text("headings","Шрифт заголовків"),text("body","Шрифт основного тексту"),...["accent1","accent2","accent3","accent4","accent5","accent6"].map((key,i)=>text(key,"Акцент "+(i+1)+" (HEX)")),text("dark1","Темний текст (HEX)"),text("light1","Світлий фон (HEX)"),text("hyperlink","Посилання (HEX)"),text("followedHyperlink","Відвідане посилання (HEX)")],
-    page:[choice("orientation","Орієнтація",["portrait","landscape"]),number("width","Ширина, см","21",5,55,"0.01"),number("height","Висота, см","29.7",5,55,"0.01"),...Object.entries({top:"Верхнє",bottom:"Нижнє",left:"Ліве",right:"Праве",header:"Відступ колонтитула вгорі",footer:"Відступ колонтитула внизу",gutter:"Поле на палітурку"}).map(([key,title])=>number(key,title+", см","",0,25,"0.01"))],
+    page:[choice("orientation","Орієнтація",wordKeep(["portrait","landscape"])),number("width","Ширина, см","",5,55,"0.01"),number("height","Висота, см","",5,55,"0.01"),...Object.entries({top:"Верхнє",bottom:"Нижнє",left:"Ліве",right:"Праве",header:"Відступ колонтитула вгорі",footer:"Відступ колонтитула внизу",gutter:"Поле на палітурку"}).map(([key,title])=>number(key,title+", см","",0,25,"0.01"))],
     columns:[number("count","Кількість колонок","2",1,12),number("gap","Проміжок, см","1.25",0,20,"0.01"),check("rule","Лінія між колонками"),text("custom","Окремі ширини в см через кому")],
     section:[choice("type","Початок секції",["nextPage","continuous","evenPage","oddPage","nextColumn"]),choice("valign","Вирівнювання сторінки",{top:"Зверху",center:"По центру",bottom:"Знизу",both:"За висотою"}),check("bidi","Розмітка справа наліво"),check("noEndnote","Не друкувати кінцеві примітки цієї секції")],
     pageNumber:[number("start","Початковий номер","1",0,999999),choice("format","Формат",["decimal","upperRoman","lowerRoman","upperLetter","lowerLetter"])],
@@ -3784,7 +3856,7 @@ function wordNamedFields() {
     symbol:[text("character","Символ або код U+","✓"),text("font","Шрифт")],
     control:[choice("kind","Елемент",{check:"Прапорець",text:"Текстове поле",drop:"Розкривний список",combo:"Поле зі списком",date:"Дата"}),text("title","Назва поля"),text("tag","Тег поля"),multiline("choices","Варіанти, кожен з нового рядка"),text("value","Початкове значення"),check("checked","Установити прапорець")],
     protection:[choice("mode","Режим",{none:"Вимкнути обмеження",readOnly:"Лише читання",comments:"Лише коментарі",trackedChanges:"Лише виправлення",forms:"Лише заповнення форм"}),check("enforce","Примусове обмеження",true),{name:"password",label:"Новий пароль (до 15 символів)",type:"password"}],
-    layoutOptions:[check("track","Записувати виправлення"),check("hyphen","Автоматичне перенесення слів"),check("update","Оновлювати поля під час відкриття",true),check("mirror","Дзеркальні поля"),check("even","Різні парні й непарні колонтитули"),number("zoom","Масштаб, %","100",10,500),number("tab","Типова табуляція, см","1.25",0.1,20,"0.01")],
+    layoutOptions:[wordToggle("track","Записувати виправлення"),wordToggle("hyphen","Автоматичне перенесення слів"),wordToggle("update","Оновлювати поля під час відкриття"),wordToggle("mirror","Дзеркальні поля"),wordToggle("even","Різні парні й непарні колонтитули"),number("zoom","Масштаб, %","",10,500),number("tab","Типова табуляція, см","",0.1,20,"0.01")],
     style:[text("id","Ідентифікатор стилю"),text("name","Назва стилю"),choice("type","Тип",{paragraph:"Стиль абзацу",character:"Символьний стиль",table:"Стиль таблиці"}),text("based","Батьківський стиль","Normal"),text("font","Шрифт"),number("size","Розмір, пт","",1,200,"0.5"),color("color","Колір","#222222"),check("bold","Жирний"),check("italic","Курсив"),choice("alignment","Вирівнювання",align)],
     template:[multiline("values","Підстановки у форматі ключ=текст"),text("open","Відкривальні дужки","{{"),text("close","Закривальні дужки","}}"),check("styles","Залишити оформлення шаблону",true),check("trim","Дозволити пробіли біля ключа",true),check("pages","Оцінити номери сторінок")],
     html:[multiline("html","Вихідний HTML")],
@@ -4275,9 +4347,11 @@ function wordGroups() {
       build("Власна властивість документа",[text("name","Назва властивості"),text("value","Значення"),check("remove","Видалити цю властивість")],wordCustomProperty),
       opt("protection","Обмежити редагування",wordProtection),
       opt("layoutOptions","Параметри документа",(ctx,v)=>wordSettings(ctx,root=>{
-        for (const [source,key] of Object.entries({track:"trackRevisions",hyphen:"autoHyphenation",update:"updateFields",mirror:"mirrorMargins",even:"evenAndOddHeaders"})) wordChild(root,key,{val:v[source]?"1":"0"});
-        wordChild(root,"zoom",{percent:v.zoom});
-        wordChild(root,"defaultTabStop",{val:Math.round(Number(v.tab)*566.92913)});
+        for (const [source,key] of Object.entries({track:"trackRevisions",hyphen:"autoHyphenation",update:"updateFields",mirror:"mirrorMargins",even:"evenAndOddHeaders"})) {
+          if (v[source]!=="") wordChild(root,key,{val:v[source]});
+        }
+        if (v.zoom!=="") wordChild(root,"zoom",{percent:v.zoom});
+        if (v.tab!=="") wordChild(root,"defaultTabStop",{val:Math.round(Number(v.tab)*566.92913)});
       }))
     ]],
     "Редагування":[[
@@ -4719,19 +4793,28 @@ function ou(model, options) {
       return;
     }
     if (command.fields?.length) {
+      const isPageCommand = command.apply===wordPageSettings;
+      const pageModel = model.imported?.xml;
+      const openSelection = selection;
+      const openBlock = selectedBlock;
+      const page = isPageCommand && pageModel
+        ? wordPageFields(wordSection(wordBodyParagraphs(pageModel)[openSelection?.index??openBlock],hr(pageModel,"body"),false))
+        : {};
       const fields = command.fields.map(field=>{
         if (command.name==="Посилання" && field.name==="text") return {...field,value:selection?.text||""};
         if (command.ui && field.name==="scale") return {...field,value:scale};
-        if (command.name==="Розмір, орієнтація й поля" && model.imported?.page) {
-          const value = model.imported.page[field.name];
-          if (field.name==="orientation" && value) return {...field,value};
-          if (Number.isFinite(value) && (value>0 || !["width","height"].includes(field.name))) return {...field,value:(value/566.92913).toFixed(2)};
+        if (isPageCommand && Object.hasOwn(page,field.name)) {
+          const value = page[field.name];
+          return field.type==="number" ? {...field,value,min:Math.min(field.min,Number(value)),max:Math.max(field.max,Number(value))} : {...field,value};
         }
         return field;
       });
-      const openSelection = selection;
       panel = wordPanel(shell,{...command,fields},async values=>{
         selection = openSelection;
+        selectedBlock = openBlock;
+        if (isPageCommand) {
+          for (const field of fields) if (String(field.value??"")===values[field.name]) values[field.name] = "";
+        }
         await perform(command,values);
       },closePanel);
       workspace.classList.add("word-panel-open");
