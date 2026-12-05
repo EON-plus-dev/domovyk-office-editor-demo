@@ -5724,12 +5724,14 @@ function wordPictureSelection(shell,paper,signal,resize) {
   for (const [corner,label] of [["nw","верхнього лівого"],["ne","верхнього правого"],["sw","нижнього лівого"],["se","нижнього правого"]]) {
     const handle = document.createElement("button");
     handle.type = "button";
+    handle.tabIndex = -1;
     handle.dataset.corner = corner;
     handle.setAttribute("aria-label","Змінити розмір з "+label+" кута");
     handle.title = "Перетягніть або скористайтеся стрілками";
     frame.append(handle);
   }
   shell.append(frame);
+  const handles = Array.from(frame.children);
   let selected = null;
   let drag = null;
 
@@ -5781,7 +5783,20 @@ function wordPictureSelection(shell,paper,signal,resize) {
     if (selected && event.target!==selected) select(null);
   },{signal});
   shell.addEventListener("keydown",event=>{
-    if (!selected || event.key!=="Escape") return;
+    if (!selected) return;
+    if (event.key==="Tab") {
+      const current = handles.indexOf(event.target);
+      if (event.target===selected && !event.shiftKey) {
+        event.preventDefault();
+        handles[0].focus();
+      } else if (current>=0) {
+        const next = handles[current+(event.shiftKey?-1:1)];
+        if (next || event.shiftKey) event.preventDefault();
+        (next ?? selected).focus({preventScroll:true});
+      }
+      return;
+    }
+    if (event.key!=="Escape") return;
     event.preventDefault();
     const image = selected;
     if (frame.contains(document.activeElement)) image.focus({preventScroll:true});
@@ -5956,7 +5971,8 @@ function ou(model, options) {
     }
     if (focus) {
       const editor = paper.querySelector('[data-word-index="'+selectedBlock+'"][contenteditable]') ?? paper.querySelector("[contenteditable]") ?? paper;
-      if (editor.isContentEditable) editor.focus({preventScroll:true});
+      if (!editor.isContentEditable) editor.tabIndex = -1;
+      editor.focus({preventScroll:true});
     }
     selection = null;
     stats.textContent = "Слів: "+(paper.innerText.trim().match(/\S+/g)?.length||0);
