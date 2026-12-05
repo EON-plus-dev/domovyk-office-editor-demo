@@ -5119,7 +5119,18 @@ function wordCopyTableCells(event,table,{cells,top,bottom,left,right}) {
   const columns = table.querySelector(":scope > colgroup");
   if (columns) {
     const group = columns.cloneNode(false);
-    group.append(...Array.from(columns.children).slice(left,right+1).map(column=>column.cloneNode(false)));
+    const scale = table.getBoundingClientRect().width/table.offsetWidth;
+    let width = 0;
+    for (const column of Array.from(columns.children).slice(left,right+1)) {
+      const output = column.cloneNode(false);
+      const pixels = column.getBoundingClientRect().width/scale;
+      if (pixels>0) {
+        output.style.width = pixels+"px";
+        width += pixels;
+      }
+      group.append(output);
+    }
+    if (width>0 && group.children.length===right-left+1) copy.style.width = width+"px";
     copy.append(group);
   }
   const byPosition = new Map(Array.from(cells,box=>[box.top+":"+box.left,box]));
