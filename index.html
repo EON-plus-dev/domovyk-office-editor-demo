@@ -302,6 +302,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper .word-numbered>li::marker{content:"";}
 .paper select[data-control],.paper input[data-control]{font:inherit; max-width:100%; vertical-align:middle;}
 .paper img[data-word-preview]{height:auto;max-width:100%;display:block;margin:6px 0;}
+.paper img[data-word-inline-image]{display:inline-block;margin:0;vertical-align:middle;}
 @media(max-width:600px){.word-command-panel{max-height:64vh;} .word-quick-tools{width:100%;}}
 </style>
 </head>
@@ -2707,12 +2708,13 @@ function $g(t, o) {
         ),
     );
   function l(h, c) {
-    for (let a of h.children)
-      a.namespaceURI === yr &&
-        (a.localName === "t" && c.append(a.textContent),
-        ["br", "cr"].includes(a.localName) &&
-          c.append(document.createElement("br")),
-        a.localName === "tab" && c.append("	"));
+    for (const child of h.children) {
+      const type = child.namespaceURI===yr ? child.localName : "";
+      if (type==="t") c.append(child.textContent);
+      else if (["br","cr"].includes(type)) c.append(document.createElement("br"));
+      else if (type==="tab") c.append("\t");
+      else wordDrawRunImages(child,c,o);
+    }
   }
   if (Number(an(hr(u,"spacing"),"line"))>0 && an(hr(u,"spacing"),"lineRule")==="auto") {
     r.style.lineHeight = String(Number(an(hr(u,"spacing"),"line"))/240);
@@ -2781,6 +2783,7 @@ function $g(t, o) {
         const control = wordRenderControl(node,o);
         if (control) {
           parent.append(control);
+          wordDrawRunImages(node,parent,o);
           return;
         }
       }
@@ -2805,7 +2808,7 @@ function $g(t, o) {
     }
     for (let h of i) draw(h, r);
     return (
-      r.textContent.trim() || r.querySelector("[data-control]") || (r.textContent = "Вбудований елемент Word"),
+      r.textContent.trim() || r.querySelector("[data-control], img[data-word-media]") || (r.textContent = "Вбудований елемент Word"),
       !r.querySelector("[data-control]") && r.classList.add("omitted"),
       r
     );
@@ -3046,6 +3049,8 @@ const wordRelationshipNS = "http://schemas.openxmlformats.org/officeDocument/200
 const wordPackageRelNS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const wordMimeNS = "http://schemas.openxmlformats.org/package/2006/content-types";
 const wordDrawingNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const wordDrawingLayoutNS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const wordDrawingSvgNS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
 const wordXmlSerializer = new XMLSerializer();
 const wordStyles = {
   Normal:"Звичайний",Title:"Назва",Subtitle:"Підзаголовок",
@@ -5103,34 +5108,46 @@ function wordPanel(host, command, submit, dismiss) {
   return panel;
 }
 
+function wordDrawRunImages(node,host,model) {
+  for (const ref of node.getElementsByTagNameNS(wordDrawingNS,"blip")) {
+    const svg = ref.getElementsByTagNameNS(wordDrawingSvgNS,"svgBlip")[0];
+    const file = [svg,ref]
+      .map(blip=>model.relations.get(blip?.getAttributeNS(wordRelationshipNS,"embed")))
+      .find(path=>path && /^media\/[^/]+\.(png|jpe?g|gif|bmp|svg)$/i.test(path) && model.zip.file("word/"+path));
+    if (!file) continue;
+    const image = document.createElement("img");
+    image.alt = node.getElementsByTagNameNS(wordDrawingLayoutNS,"docPr")[0]?.getAttribute("descr") || "Зображення DOCX";
+    image.dataset.wordPreview = "";
+    image.dataset.wordMedia = file;
+    if (node.getElementsByTagNameNS(wordDrawingLayoutNS,"inline").length) image.dataset.wordInlineImage = "";
+    const extent = node.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+    for (const [dimension,attribute] of [["width","cx"],["height","cy"]]) {
+      const pixels = Math.round(Number(extent?.getAttribute(attribute))/9525);
+      if (Number.isSafeInteger(pixels) && pixels>0) image[dimension] = pixels;
+    }
+    host.append(image);
+  }
+}
+
 async function wordPreview(paper, model, active) {
   if (!model.imported) return;
-  const {zip,xml,relations} = model.imported;
+  const {zip,xml} = model.imported;
   const paragraphs = wordBodyParagraphs(xml);
   const embeddedFiles = [["drawing","Об’єкт"],["object","Вбудований файл"],["oMath","Формула"],["pict","Графічний об’єкт"]];
   for (const element of paper.querySelectorAll("[data-word-index]")) {
     if (!active()) return;
     const source = paragraphs[Number(element.dataset.wordIndex)];
     if (!source) continue;
-    const imageRefs = Array.from(source.getElementsByTagNameNS(wordDrawingNS,"blip"));
-    if (!imageRefs.length && !element.classList.contains("omitted")) continue;
-    const fragment = document.createDocumentFragment();
-    for (const ref of imageRefs) {
-      const file = relations.get(ref.getAttributeNS(wordRelationshipNS,"embed"));
-      if (!file || !/^media\/[^/]+\.(png|jpe?g|gif|bmp)$/i.test(file)) continue;
-      const entry = zip.file("word/"+file);
-      if (!entry) continue;
+    const images = element.querySelectorAll("img[data-word-media]");
+    for (const image of images) {
+      const file = image.dataset.wordMedia;
       const extension = file.split(".").at(-1).toLowerCase();
-      const image = document.createElement("img");
-      image.alt = source.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing","docPr")[0]?.getAttribute("descr") || "Зображення DOCX";
-      image.dataset.wordPreview = "";
-      image.src = "data:image/"+(extension==="jpg"?"jpeg":extension)+";base64,"+await entry.async("base64");
-      fragment.append(image);
+      const format = {jpg:"jpeg",svg:"svg+xml"}[extension] ?? extension;
+      const data = await zip.file("word/"+file).async("base64");
+      if (!active()) return;
+      image.src = "data:image/"+format+";base64,"+data;
     }
-    if (!active()) return;
-    if (fragment.childNodes.length) {
-      element.append(fragment);
-    } else if (element.textContent==="Вбудований елемент Word") {
+    if (!images.length && element.textContent==="Вбудований елемент Word") {
       for (const [name,label] of embeddedFiles) {
         if (source.getElementsByTagNameNS("*",name).length) {
           const badge=document.createElement("span");badge.dataset.wordPreview="";badge.textContent=" · "+label;element.append(badge);break;
