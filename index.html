@@ -5649,7 +5649,15 @@ function wordPictureSelection(shell,paper,signal,resize) {
   frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
   window.addEventListener("resize",draw,{signal});
   signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
-  return {select,draw};
+  function current() {
+    if (!selected) return null;
+    return {
+      index: selected.closest("[data-word-index]").dataset.wordIndex,
+      path: selected.dataset.wordPicturePath,
+      focused: document.activeElement===selected || frame.contains(document.activeElement),
+    };
+  }
+  return {select,draw,current};
 }
 
 async function wordPreview(paper, model, active) {
@@ -5731,15 +5739,7 @@ function ou(model, options) {
     if (!block) return;
     const index = Number(block.dataset.wordIndex);
     const path = image.dataset.wordPicturePath;
-    void perform({apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
-      .then(()=>{
-        if (signal.aborted) return;
-        const picture = paper.querySelector(`[data-word-index="${index}"] img[data-word-picture-path="${CSS.escape(path)}"]`);
-        if (picture) {
-          picture.focus({preventScroll:true});
-          pictureSelection.select(picture);
-        }
-      })
+    void perform({resizePicture:true,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
 
@@ -5854,7 +5854,14 @@ function ou(model, options) {
       Object.assign(model,after);
       textChangedSinceCommand = false;
       changed();
-      render(!panel);
+      const currentPicture = command.resizePicture ? pictureSelection.current() : null;
+      render(!panel && !currentPicture?.focused);
+      if (currentPicture) {
+        const {index,path,focused} = currentPicture;
+        const picture = paper.querySelector(`[data-word-index="${index}"] img[data-word-picture-path="${CSS.escape(path)}"]`);
+        if (picture && focused) picture.focus({preventScroll:true});
+        pictureSelection.select(picture);
+      }
     } finally { busy = false; updateButtons(); }
   }
 
