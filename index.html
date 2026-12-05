@@ -301,7 +301,6 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper [data-word-page-break]{position:relative;padding-block-start:18px}
 .paper [data-word-page-break]::after{position:absolute;inset:0 0 auto;content:"";border-top:1px dashed #c0c6d6;pointer-events:none}
 .paper [data-word-page-rule]{display:block;height:0;border-top:1px dashed #c0c6d6;pointer-events:none}
-.paper [data-word-page-break] [data-word-page-rule]{display:none}
 .paper .word-numbered{margin:0;padding:0;}
 .paper .word-numbered>li{margin:0;padding:0;}
 .paper .word-numbered>li::marker{content:"";}
@@ -2954,7 +2953,6 @@ function $g(t, o) {
       for (let c of node.children) draw(c, parent);
     }
     for (let h of i) draw(h, r);
-    if (!r.textContent.trim() && r.querySelector("br[data-word-page-line]")) r.dataset.wordPageBreak = "";
     return (
       r.textContent.trim() || r.querySelector("[data-control], img[data-word-media], br[data-word-page-line]") || (r.textContent = "Вбудований елемент Word"),
       !r.querySelector("[data-control]") && r.classList.add("omitted"),
@@ -3071,14 +3069,23 @@ function* wordRenderContent(t,o,u){
       }
       table.append(group);
     }
-    const defaultBorder = wordPreviewBorder(wordFind(borders,"insideH")) || wordPreviewBorder(wordFind(borders,"insideV"));
+    const rows = Array.from(s.children).filter(element=>element.localName==="tr");
+    const insideH = wordFind(borders,"insideH");
+    const insideV = wordFind(borders,"insideV");
+    const outerLeft = wordFind(borders,"left") ?? wordFind(borders,"start");
+    const outerRight = wordFind(borders,"right") ?? wordFind(borders,"end");
     let previousMerges = new Map();
-    for (const row of Array.from(s.children).filter(element=>element.localName==="tr")) {
+    for (const [rowIndex,row] of rows.entries()) {
       const tr = table.insertRow();
       const nextMerges = new Map();
+      const top = rowIndex===0 ? wordFind(borders,"top") : insideH;
+      const bottom = rowIndex===rows.length-1 ? wordFind(borders,"bottom") : insideH;
+      const cells = Array.from(row.children).filter(element=>element.localName==="tc");
       let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore"))) || 0;
-      for (const cell of Array.from(row.children).filter(element=>element.localName==="tc")) {
+      for (const [cellIndex,cell] of cells.entries()) {
         const properties = wordFind(cell,"tcPr");
+        const cellBorders = wordFind(properties,"tcBorders");
+        const directBottom = wordFind(cellBorders,"bottom");
         const span = Math.max(1,Number(an(wordFind(properties,"gridSpan"))) || 1);
         const key = column+":"+span;
         column += span;
@@ -3086,25 +3093,29 @@ function* wordRenderContent(t,o,u){
         const mode = an(merge) || (merge ? "continue" : "");
         const continued = mode==="continue" ? previousMerges.get(key) : null;
         if (continued) {
-          continued.rowSpan++;
+          continued.td.rowSpan++;
+          continued.td.style.borderBottom = wordPreviewBorder(directBottom ?? continued.directBottom ?? bottom);
           nextMerges.set(key,continued);
           continue;
         }
         const td = tr.insertCell();
-        if (mode==="restart") nextMerges.set(key,td);
+        if (mode==="restart") nextMerges.set(key,{td,directBottom});
         if (span>1) td.colSpan = span;
-        if (defaultBorder) td.style.border = defaultBorder;
         const shade = an(wordFind(properties,"shd"),"fill");
         if (/^[0-9a-f]{6}$/i.test(shade||"")) td.style.backgroundColor = "#"+shade;
-        const cellBorders = wordFind(properties,"tcBorders");
         const cellMargins = wordFind(properties,"tcMar");
-        if (cellBorders || cellMargins || margins) {
-          for (const side of ["top","right","bottom","left"]) {
-            const value = wordPreviewBorder(wordFind(cellBorders,side));
-            if (value) td.style.setProperty("border-"+side,value);
-            const margin = wordFind(cellMargins,side) ?? wordFind(margins,side);
-            if (margin && an(margin,"type")==="dxa") td.style.setProperty("padding-"+side,Number(an(margin,"w"))/15+"px");
-          }
+        const sides = [
+          ["top",top],
+          ["right",cellIndex===cells.length-1 ? outerRight : insideV,"end"],
+          ["bottom",bottom],
+          ["left",cellIndex===0 ? outerLeft : insideV,"start"]
+        ];
+        for (const [side,tableBorder,logical] of sides) {
+          const direct = wordFind(cellBorders,side) ?? (logical ? wordFind(cellBorders,logical) : null);
+          const value = wordPreviewBorder(direct ?? tableBorder);
+          if (value) td.style.setProperty("border-"+side,value);
+          const margin = wordFind(cellMargins,side) ?? wordFind(margins,side);
+          if (margin && an(margin,"type")==="dxa") td.style.setProperty("padding-"+side,Number(an(margin,"w"))/15+"px");
         }
         yield* wordRenderContent(cell,td,u);
       }
