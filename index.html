@@ -3021,7 +3021,7 @@ async function Hg(model,rendered) {
     for (const {value,entry} of controls) {
       const original = entry.texts.map(node=>node.textContent);
       restore.push(()=>entry.texts.forEach((node,index)=>{node.textContent = original[index];}));
-      entry.texts[0].textContent = entry.display ? entry.display(value) : value;
+      entry.texts[0].textContent = wordControlStoredText(entry,value);
       for (const node of entry.texts.slice(1)) node.textContent = "";
       if (entry.attribute) {
         const {element,namespace,name} = entry.attribute;
@@ -3065,11 +3065,19 @@ function wordControlValue(element) {
   return element.textContent;
 }
 
-function wordReflectControl(element) {
+function wordControlStoredText(entry,value) {
+  if (value===entry.original) return entry.texts.map(node=>node.textContent).join("");
+  return entry.display?.(value) ?? value;
+}
+
+function wordReflectControl(element,entry) {
   if (element.type==="checkbox") element.toggleAttribute("checked",element.checked);
   else if (element.tagName==="SELECT") {
     for (const option of element.options) option.toggleAttribute("selected",option.selected);
   } else if (element.tagName==="INPUT") element.setAttribute("value",element.value);
+  if (entry && ["INPUT","SELECT"].includes(element.tagName)) {
+    element.dataset.wordControlText = wordControlStoredText(entry,wordControlValue(element));
+  }
 }
 
 function wordRenderControl(node,model) {
@@ -3131,8 +3139,8 @@ function wordRenderControl(node,model) {
     else field.contentEditable = "false";
   }
   field.dataset.control = model.controls.length;
-  wordReflectControl(field);
   record.original = wordControlValue(field);
+  wordReflectControl(field,record);
   model.controls.push(record);
   return field;
 }
@@ -3526,11 +3534,7 @@ function wordRangeText(range) {
     if (node.nodeType===Node.ELEMENT_NODE) {
       if ("wordPreview" in node.dataset) return "";
       if (node.tagName==="BR") return "\n";
-      if ("control" in node.dataset) {
-        if (node.type==="checkbox") return node.checked?"☒":"☐";
-        if (node.tagName==="SELECT") return node.selectedOptions[0]?.textContent??"";
-        if (node.tagName==="INPUT") return node.value;
-      }
+      if ("wordControlText" in node.dataset) return node.dataset.wordControlText;
     }
     return Array.from(node.childNodes,textOf).join("");
   }
@@ -5429,7 +5433,10 @@ function ou(model, options) {
     if (block) selectedBlock = Number(block.dataset.wordIndex);
   },{signal});
   paper.addEventListener("input",event=>{
-    if (event.target.hasAttribute("data-control")) wordReflectControl(event.target);
+    if (event.target.hasAttribute("data-control")) {
+      const entry = model.imported?.controls[Number(event.target.dataset.control)];
+      wordReflectControl(event.target,entry);
+    }
     if (!textChangedSinceCommand) history.redo.length = 0;
     textChangedSinceCommand = true;
     flush();
