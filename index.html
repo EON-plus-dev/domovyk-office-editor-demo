@@ -3120,6 +3120,13 @@ function* wordRenderContent(t,o,u){
       const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
       const cells = Array.from(row.children).filter(element=>element.localName==="tc");
       const rowProperties = wordFind(row,"trPr");
+      const height = wordFind(rowProperties,"trHeight");
+      const twips = Number(an(height));
+      const heightRule = an(height,"hRule");
+      if (twips>0 && heightRule!=="auto") {
+        tr.style.height = twips/15+"px";
+        if (heightRule==="exact") tr.dataset.wordExactRowHeight = twips;
+      }
       let column = Number(an(wordFind(rowProperties,"gridBefore"))) || 0;
       addGridGap(tr,column);
       for (const [cellIndex,cell] of cells.entries()) {
@@ -3141,6 +3148,9 @@ function* wordRenderContent(t,o,u){
         const td = tr.insertCell();
         if (mode==="restart") nextMerges.set(key,{td,directBottom});
         if (span>1) td.colSpan = span;
+        const vertical = an(wordFind(properties,"vAlign"));
+        if (vertical==="center") td.style.verticalAlign = "middle";
+        if (vertical==="top" || vertical==="bottom") td.style.verticalAlign = vertical;
         const shade = an(wordFind(properties,"shd"),"fill");
         if (/^[0-9a-f]{6}$/i.test(shade||"")) td.style.backgroundColor = "#"+shade;
         const cellMargins = wordFind(properties,"tcMar");
@@ -5370,6 +5380,29 @@ async function wordClipboardPatch(zip, html, attachments, marker, signal) {
   }
 }
 
+function wordRestoreClipboardRowHeights(html,blocks) {
+  if (!html.includes("data-word-exact-row-height")) return;
+  const fragment = document.createElement("template");
+  fragment.innerHTML = html;
+  const sourceTables = fragment.content.querySelectorAll("table");
+  const tables = blocks.flatMap(block=>[
+    ...(block.localName==="tbl"?[block]:[]),...block.getElementsByTagNameNS(yr,"tbl")
+  ]);
+  if (tables.length!==sourceTables.length) return;
+  for (const [index,table] of tables.entries()) {
+    const sourceRows = sourceTables[index].rows;
+    const rows = Array.from(table.children).filter(row=>row.localName==="tr");
+    if (rows.length!==sourceRows.length) continue;
+    for (const [rowIndex,row] of rows.entries()) {
+      const twips = Number(sourceRows[rowIndex].dataset.wordExactRowHeight);
+      if (Number.isSafeInteger(twips) && twips>0) {
+        // HTML height alone is converted to an at-least height by the importer.
+        wordChild(wordChild(row,"trPr"),"trHeight",{val:twips,hRule:"exact"});
+      }
+    }
+  }
+}
+
 async function wordClipboardPaste(context,{html,text,attachments},caret,signal) {
   const {zip,xml,paragraph,selection} = context;
   const paragraphs = wordBodyParagraphs(xml);
@@ -5441,6 +5474,7 @@ async function wordClipboardPaste(context,{html,text,attachments},caret,signal) 
       ));
       if (hasContent) {
         wordRenamePastedBookmarks(blocks,xml);
+        wordRestoreClipboardRowHeights(html,blocks);
         output = patchedZip;
         documentXml = patchedXml;
         inserted = blocks;
