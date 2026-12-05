@@ -5500,6 +5500,14 @@ function wordPictureLayout(ref) {
   }
 }
 
+function wordSetPictureExtent(image,extent) {
+  for (const [dimension,attribute] of [["width","cx"],["height","cy"]]) {
+    const emu = Number(extent?.getAttribute(attribute));
+    const pixels = Math.max(1,Math.round(emu/9525));
+    if (emu>0 && Number.isSafeInteger(pixels)) image[dimension] = pixels;
+  }
+}
+
 function wordDrawRunImages(node,host,model) {
   for (const ref of node.getElementsByTagNameNS(wordDrawingNS,"blip")) {
     const svg = ref.getElementsByTagNameNS(wordDrawingSvgNS,"svgBlip")[0];
@@ -5514,10 +5522,7 @@ function wordDrawRunImages(node,host,model) {
     image.dataset.wordMedia = file;
     if (layout?.localName==="inline") image.dataset.wordInlineImage = "";
     const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
-    for (const [dimension,attribute] of [["width","cx"],["height","cy"]]) {
-      const pixels = Math.round(Number(extent?.getAttribute(attribute))/9525);
-      if (Number.isSafeInteger(pixels) && pixels>0) image[dimension] = pixels;
-    }
+    wordSetPictureExtent(image,extent);
     if (layout && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
       const path = [];
       for (let part=layout;part?.parentElement;part=part.parentElement) {
@@ -5544,6 +5549,7 @@ function wordResizeDrawing(paragraph,path,factor) {
       if (old>0) size.setAttribute(axis,String(Math.max(1,Math.round(old*factor))));
     }
   }
+  return extent;
 }
 
 function wordPictureSelection(shell,paper,signal,resize) {
@@ -5649,15 +5655,7 @@ function wordPictureSelection(shell,paper,signal,resize) {
   frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
   window.addEventListener("resize",draw,{signal});
   signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
-  function current() {
-    if (!selected) return null;
-    return {
-      index: selected.closest("[data-word-index]").dataset.wordIndex,
-      path: selected.dataset.wordPicturePath,
-      focused: document.activeElement===selected || frame.contains(document.activeElement),
-    };
-  }
-  return {select,draw,current};
+  return {select,draw};
 }
 
 async function wordPreview(paper, model, active) {
@@ -5739,7 +5737,7 @@ function ou(model, options) {
     if (!block) return;
     const index = Number(block.dataset.wordIndex);
     const path = image.dataset.wordPicturePath;
-    void perform({resizePicture:true,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
+    void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
 
@@ -5854,14 +5852,10 @@ function ou(model, options) {
       Object.assign(model,after);
       textChangedSinceCommand = false;
       changed();
-      const currentPicture = command.resizePicture ? pictureSelection.current() : null;
-      render(!panel && !currentPicture?.focused);
-      if (currentPicture) {
-        const {index,path,focused} = currentPicture;
-        const picture = paper.querySelector(`[data-word-index="${index}"] img[data-word-picture-path="${CSS.escape(path)}"]`);
-        if (picture && focused) picture.focus({preventScroll:true});
-        pictureSelection.select(picture);
-      }
+      if (command.resizePicture) {
+        wordSetPictureExtent(command.resizePicture,outcome);
+        pictureSelection.draw();
+      } else render(!panel);
     } finally { busy = false; updateButtons(); }
   }
 
@@ -6029,7 +6023,7 @@ function ou(model, options) {
       void perform({apply:context=>{wordUiParagraphSplit(context);selectedBlock++;}}).catch(error=>notify(error.message,true));
     }
   },{signal});
-  paper.addEventListener("keydown",event=>{
+  shell.addEventListener("keydown",event=>{
     if (!(event.ctrlKey||event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (["b","i","u"].includes(key)) {
