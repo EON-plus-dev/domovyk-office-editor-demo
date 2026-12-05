@@ -221,8 +221,6 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .excel-command select, .excel-command textarea, .excel-command input { min-width: 0; width: 100%; padding: 7px; color: inherit; background: white; border: 1px solid var(--line); border-radius: 5px; font: inherit; }
 .excel-command p { min-height: 1.4em; font-size: 13px; margin: 8px 0; }
 .excel-command p.error { color: #a32132; }
-.word-clipboard-pictures iframe { display: block; width: 100%; height: 54px; margin: 12px 0; border: 0; }
-.word-clipboard-pictures .excel-command-actions { justify-content: flex-end; }
 .excel-csv-import fieldset { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
 .excel-csv-import .excel-panel-fields { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); }
 .excel-csv-import .excel-csv-column { grid-template-columns: minmax(0,1fr) minmax(0,2fr) auto; align-items: end; margin-bottom: 8px; }
@@ -4802,167 +4800,6 @@ function wordClipboardImageName(source) {
   catch { return name; }
 }
 
-function wordClipboardPictureSlots(html,attachments) {
-  if (!/<img\b[^>]*\bsrc\s*=\s*["']?file:/i.test(html)) return [];
-  const root = document.createElement("template");
-  root.innerHTML = html;
-  const generator = root.content.querySelector('meta[name="generator"]');
-  if (!generator?.content.startsWith("LibreOffice ")) return [];
-  const elements = Array.from(root.content.querySelectorAll("img"));
-  const slots = elements.map(img=>({
-    source: img.getAttribute("src")?.trim() ?? "",
-    width: Number(img.getAttribute("width")),
-    height: Number(img.getAttribute("height")),
-  }));
-  const names = new Map();
-  for (const {source} of slots) {
-    const name = wordClipboardImageName(source).toLowerCase();
-    names.set(name,(names.get(name)??0)+1);
-  }
-  if (attachments.length) wordClipboardImages(root.content,attachments,Object.create(null));
-  return slots.map((slot,index)=>({
-    ...slot,
-    recover: /^file:\/\/\//i.test(slot.source) && slot.width>0 && slot.height>0 &&
-      names.get(wordClipboardImageName(slot.source).toLowerCase())===1 &&
-      elements[index].getAttribute("src")?.trim()===slot.source,
-  }));
-}
-
-function wordClipboardPictureBody(html) {
-  const body = html.search(/<body(?=[\s>])/i);
-  // LibreOffice may change temporary paths and link styles on the second read.
-  return html.slice(Math.max(0,body)).replace(/(\bsrc\s*=\s*["'])file:\/\/\/[^"']*?_tmp_([0-9a-f]+\.[a-z0-9]+)(?=["'])/gi,"$1clipboard:$2");
-}
-
-function wordClipboardPictureReader() {
-  let reading = false;
-  const field = document.querySelector("textarea");
-  window.addEventListener("message",event=>{
-    if (event.source===parent && event.data==="focus") field.focus();
-  });
-  field.addEventListener("keydown",event=>{
-    if (event.key==="Escape") parent.postMessage("cancel","*");
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="v") parent.postMessage("reading","*");
-  });
-  field.addEventListener("paste",async event=>{
-    event.preventDefault();
-    if (reading || !event.clipboardData) return;
-    reading = true;
-    try {
-      const {clipboardData} = event;
-      const html = clipboardData.getData("text/html");
-      const source = clipboardData.getData("text/rtf");
-      const groups = Array.from(source.matchAll(/\{\\\*\\shppict\s*\{\\pict\b/g));
-      const images = Array(groups.length).fill(null);
-      for (const [index,group] of groups.entries()) {
-        const headerStart = group.index+group[0].length;
-        const alternative = source.indexOf("{\\nonshppict",headerStart);
-        const boundary = Math.min(groups[index+1]?.index ?? source.length,alternative<0?source.length:alternative);
-        const header = source.slice(headerStart,Math.min(boundary,headerStart+65536));
-        const match = /(?<!\\)\\(png|jpeg)blip\b/.exec(header);
-        if (!match) continue;
-        const start = headerStart+match.index+match[0].length;
-        const end = source.indexOf("}",start);
-        if (end===-1 || end>=boundary) continue;
-        const hex = source.slice(start,end).replace(/\s/g,"").toLowerCase();
-        const png = match[1]==="png";
-        const valid = png
-          ? hex.startsWith("89504e470d0a1a0a0000000d49484452") && hex.endsWith("0000000049454e44ae426082")
-          : hex.startsWith("ffd8ff") && hex.endsWith("ffd9");
-        if (!valid || hex.length%2 || /[^0-9a-f]/.test(hex)) continue;
-        const bytes = new Uint8Array(hex.length/2);
-        for (let i=0;i<bytes.length;i++) bytes[i] = Number.parseInt(hex.slice(2*i,2*i+2),16);
-        const type = "image/"+match[1];
-        if (png) {
-          const header = new DataView(bytes.buffer);
-          images[index] = {bytes:bytes.buffer,type,width:header.getUint32(16),height:header.getUint32(20)};
-        } else {
-          try {
-            const bitmap = await createImageBitmap(new Blob([bytes],{type}));
-            images[index] = {bytes:bytes.buffer,type,width:bitmap.width,height:bitmap.height};
-            bitmap.close();
-          } catch { /* An unsupported image keeps its place in the sequence. */ }
-        }
-      }
-      parent.postMessage({html,images},"*",images.filter(Boolean).map(image=>image.bytes));
-    } catch {
-      parent.postMessage({images:[]},"*");
-    } finally { reading = false; }
-  });
-}
-
-function wordReadClipboardPictures(html,slots,signal) {
-  const expected = wordClipboardPictureBody(html);
-  const needed = slots.filter(slot=>slot.recover).length;
-  const dialog = document.createElement("dialog");
-  dialog.className = "excel-command word-clipboard-pictures";
-  dialog.setAttribute("aria-label","Вставити зображення з LibreOffice");
-  dialog.innerHTML = `
-    <h2>Вставити зображення з LibreOffice</h2>
-    <p>Натисніть Ctrl+V або ⌘V у полі нижче ще раз. Час читання рисунків залежить від розміру документа.</p>
-    <iframe title="Поле для вставлення рисунків" sandbox="allow-scripts"></iframe>
-    <p role="status" hidden></p>
-    <div class="excel-command-actions">
-      <button class="button secondary" type="button" data-cancel>Скасувати</button>
-      <button class="button secondary" type="button" data-partial>Вставити доступне</button>
-    </div>`;
-  const frame = dialog.querySelector("iframe");
-  frame.srcdoc = `<!doctype html><html lang="uk"><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-    <style>body{margin:2px}textarea{box-sizing:border-box;width:100%;height:46px;padding:10px;font:inherit;resize:none}</style>
-    <textarea aria-label="Вставлення рисунків" placeholder="Ctrl+V" spellcheck="false"></textarea>
-    <script>(${wordClipboardPictureReader.toString()})();</${"script"}>`;
-  return new Promise(resolve=>{
-    const lifetime = new AbortController();
-    let recovered = [];
-    const finish = files=>{
-      lifetime.abort();
-      dialog.close();
-      dialog.remove();
-      resolve(files);
-    };
-    const status = dialog.querySelector('[role="status"]');
-    dialog.querySelector("[data-cancel]").onclick = ()=>finish(null);
-    dialog.querySelector("[data-partial]").onclick = ()=>finish(recovered);
-    dialog.addEventListener("cancel",event=>{ event.preventDefault(); finish(null); },{signal:lifetime.signal});
-    signal.addEventListener("abort",()=>finish(null),{once:true,signal:lifetime.signal});
-    frame.addEventListener("load",()=>frame.contentWindow.postMessage("focus","*"),{once:true,signal:lifetime.signal});
-    window.addEventListener("message",event=>{
-      if (event.source!==frame.contentWindow || event.origin!=="null") return;
-      if (event.data==="cancel") {
-        finish(null);
-        return;
-      }
-      if (event.data==="reading") {
-        recovered = [];
-        status.hidden = false;
-        status.textContent = "Зчитуємо рисунки…";
-        return;
-      }
-      if (!Array.isArray(event.data?.images)) return;
-      const {html:represented,images} = event.data;
-      const sameContent = typeof represented==="string" && wordClipboardPictureBody(represented)===expected;
-      recovered = sameContent && images.length===slots.length ? images.flatMap((image,index)=>{
-        const {source,width,height,recover} = slots[index];
-        if (!recover || !(image?.bytes instanceof ArrayBuffer) || !["image/png","image/jpeg"].includes(image.type)) return [];
-        if (!(Math.abs(image.width*height/(image.height*width)-1)<0.02)) return [];
-        return [new File([image.bytes],wordClipboardImageName(source),{type:image.type})];
-      }) : [];
-      if (recovered.length===needed) {
-        finish(recovered);
-        return;
-      }
-      status.hidden = false;
-      status.textContent = represented && !sameContent
-        ? "Вміст буфера змінився. Скопіюйте фрагмент ще раз і почніть вставлення з документа."
-        : recovered.length ? `Браузер передав ${recovered.length} із ${needed} потрібних рисунків. Можна вставити доступне.`
-        : "Браузер не передав усі рисунки з цього фрагмента.";
-    },{signal:lifetime.signal});
-    document.body.append(dialog);
-    dialog.showModal();
-  });
-}
-
 function wordClipboardImages(root, attachments, images) {
   const elements = Array.from(root.querySelectorAll("img"));
   const sources = new Map();
@@ -6159,7 +5996,7 @@ function ou(model, options) {
     updateButtons();
   },{signal});
   paper.addEventListener("copy",event=>wordCopyWithDecorations(event,paper),{signal});
-  paper.addEventListener("paste",async event=>{
+  paper.addEventListener("paste",event=>{
     if (!event.clipboardData || (!event.target.isContentEditable && !event.target.closest("[data-word-inline-index]"))) return;
     event.preventDefault();
     if (pendingChange) {
@@ -6176,14 +6013,6 @@ function ou(model, options) {
     if (!text && !html && !attachments.length) return;
     const location = wordClipboardRange(paper,!!model.imported);
     if (!location) return;
-    if (event.clipboardData.types.includes("text/rtf")) {
-      const slots = wordClipboardPictureSlots(html,attachments);
-      if (slots.some(slot=>slot.recover)) {
-        const files = await wordReadClipboardPictures(html,slots,signal);
-        if (!files || signal.aborted) return;
-        attachments.push(...files);
-      }
-    }
     selection = location;
     selectedBlock = location.index;
     const caret = {};
