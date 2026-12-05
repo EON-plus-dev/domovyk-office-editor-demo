@@ -4432,11 +4432,18 @@ async function wordWatermark(context,values) {
 
 function wordHtmlBlocks(html) {
   const source = html.replaceAll("\0","");
-  if (!/<tr(?=[\s>])/i.test(source)) return WordLib.htmlToContent(source);
-  // Parse clipboard table layout in the inert document that owns template contents.
+  if (!/<tr(?=[\s>])|\salign\s*=/i.test(source)) return WordLib.htmlToContent(source);
+  // Normalize clipboard markup without loading external resources.
   const root = document.createElement("template").content.ownerDocument.createElement("html");
   root.innerHTML = source;
-  let cleaned = false;
+  let normalized = false;
+  for (const paragraph of root.querySelectorAll("p[align], div[align], h1[align], h2[align], h3[align], h4[align], h5[align], h6[align]")) {
+    const alignment = paragraph.getAttribute("align").trim().toLowerCase();
+    if (paragraph.style.textAlign || !["left","center","right","justify"].includes(alignment)) continue;
+    // Writer exports direct paragraph alignment as an attribute and defaults in a style sheet.
+    paragraph.style.textAlign = alignment;
+    normalized = true;
+  }
   for (const table of root.querySelectorAll("table")) {
     const coverage = new Map();
     for (const row of Array.from(table.rows)) {
@@ -4444,14 +4451,14 @@ function wordHtmlBlocks(html) {
       const covered = coverage.get(group) ?? 0;
       if (!row.cells.length && !covered) {
         row.remove();
-        cleaned = true;
+        normalized = true;
         continue;
       }
       const spans = Array.from(row.cells,cell=>cell.rowSpan===0?Infinity:cell.rowSpan-1);
       coverage.set(group,Math.max(covered-1,0,...spans));
     }
   }
-  if (!cleaned) return WordLib.htmlToContent(source);
+  if (!normalized) return WordLib.htmlToContent(source);
   const shell = source.match(/^\s*(?:<!doctype[^>]*>\s*)?(<html(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)/i);
   return WordLib.htmlToContent(shell?shell[1]+root.innerHTML+"</html>":root.outerHTML);
 }
