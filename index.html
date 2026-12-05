@@ -2669,7 +2669,7 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 <h2>\u041A\u043B\u044E\u0447\u043E\u0432\u0456 \u043A\u0440\u043E\u043A\u0438</h2>
 <ol><li><strong>\u041F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0438\u043C\u043E\u0433\u0438 \u0442\u0430 \u043F\u043E\u0433\u043E\u0434\u0438\u0442\u0438 \u043F\u0440\u0456\u043E\u0440\u0438\u0442\u0435\u0442\u0438.</li><li><strong>\u0412\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F.</strong> \u0420\u043E\u0437\u043F\u043E\u0434\u0456\u043B\u0438\u0442\u0438 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E.</li><li><strong>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0442\u0430 \u0437\u0430\u0444\u0456\u043A\u0441\u0443\u0432\u0430\u0442\u0438 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.</li></ol>
 <h2>\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u0437\u0443\u0441\u0442\u0440\u0456\u0447</h2>
-<p>\u041F\u043E\u043A\u0430\u0436\u0435\u043C\u043E \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E \u0442\u0430 \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u043C\u043E, \u0449\u043E \u0432\u0445\u043E\u0434\u0438\u0442\u044C \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0435\u0442\u0430\u043F\u0443.</p>`,jg={H1:xi.HEADING_1,H2:xi.HEADING_2,H3:xi.HEADING_3};function hr(t,o){return t?.getElementsByTagNameNS(yr,o)[0]}function an(t,o="val"){return t?.getAttributeNS(yr,o)}function Bg(t,o){let u=hr(t,o);return!!(u&&!["0","false","off","none"].includes(an(u)))}function Hr(t,o){return t.createElementNS(yr,`w:${o}`)}function ru(t,o){t.setAttributeNS(yr,"w:val",o)}function wo(t,o={},u=[]){if(t.nodeType===Node.TEXT_NODE)return t.nodeValue&&u.push({...o,text:t.nodeValue}),u;if(!(t instanceof HTMLElement)||["UL","OL"].includes(t.tagName))return u;if(t.tagName==="BR")return u.push({...o,lineBreak:!0}),u;let s={...o};t.dataset.run!==void 0&&(s.source=Number(t.dataset.run)),["B","STRONG"].includes(t.tagName)&&(s.bold=!0),["I","EM"].includes(t.tagName)&&(s.italics=!0),t.tagName==="U"&&(s.underline=!0),t.style.fontWeight&&(s.bold=/^(bold|[6-9]00)$/.test(t.style.fontWeight)),t.style.fontStyle&&(s.italics=t.style.fontStyle==="italic"),t.style.textDecorationLine&&(s.underline=t.style.textDecorationLine.includes("underline"));for(let r of t.childNodes)wo(r,s,u);return u}
+<p>\u041F\u043E\u043A\u0430\u0436\u0435\u043C\u043E \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E \u0442\u0430 \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u043C\u043E, \u0449\u043E \u0432\u0445\u043E\u0434\u0438\u0442\u044C \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0435\u0442\u0430\u043F\u0443.</p>`,jg={H1:xi.HEADING_1,H2:xi.HEADING_2,H3:xi.HEADING_3};function hr(t,o){return t?.getElementsByTagNameNS(yr,o)[0]}function an(t,o="val"){return t?.getAttributeNS(yr,o)}function Hr(t,o){return t.createElementNS(yr,`w:${o}`)}function ru(t,o){t.setAttributeNS(yr,"w:val",o)}function wo(t,o={},u=[]){if(t.nodeType===Node.TEXT_NODE)return t.nodeValue&&u.push({...o,text:t.nodeValue}),u;if(!(t instanceof HTMLElement)||["UL","OL"].includes(t.tagName))return u;if(t.tagName==="BR")return u.push({...o,lineBreak:!0}),u;let s={...o};t.dataset.run!==void 0&&(s.source=Number(t.dataset.run)),["B","STRONG"].includes(t.tagName)&&(s.bold=!0),["I","EM"].includes(t.tagName)&&(s.italics=!0),t.tagName==="U"&&(s.underline=!0),t.style.fontWeight&&(s.bold=/^(bold|[6-9]00)$/.test(t.style.fontWeight)),t.style.fontStyle&&(s.italics=t.style.fontStyle==="italic"),t.style.textDecorationLine&&(s.underline=t.style.textDecorationLine.includes("underline"));for(let r of t.childNodes)wo(r,s,u);return u}
 async function wordPreviewStyles(zip, relationships) {
   const links = Array.from(relationships?.documentElement.children ?? []);
   async function read(type, path) {
@@ -2889,8 +2889,11 @@ function $g(t, o) {
     if (underlined) lines.push("underline");
     if (toggle("strike") || toggle("dstrike")) lines.push("line-through");
     if (lines.length) span.style.textDecorationLine = lines.join(" ");
-    const underlineStyle = an(underline);
-    if (underlined && ["double","dotted","dashed","wavy"].includes(underlineStyle)) span.style.textDecorationStyle = underlineStyle;
+    const underlineStyle = {double:"double",dotted:"dotted",dash:"dashed",wave:"wavy"}[an(underline)];
+    if (underlined && underlineStyle) {
+      span.style.textDecorationStyle = underlineStyle;
+      span.dataset.wordDecoration = "";
+    }
     const vertical = value("vertAlign");
     if (vertical==="superscript" || vertical==="subscript") span.style.verticalAlign = vertical==="subscript"?"sub":"super";
     return {bold,italics:italic,underline:underlined};
@@ -2966,22 +2969,12 @@ function $g(t, o) {
   }
   const runFormats = [];
   return (
-    i.forEach((h, c) => {
-      let a = document.createElement("span");
-      a.dataset.run = c;
-      let f = hr(h, "rPr"),
-        p = a;
-      runFormats.push(styleRun(a,f));
-      for (let [d, g] of [
-        ["b", "b"],
-        ["i", "i"],
-        ["u", "u"],
-      ])
-        if (Bg(f, d)) {
-          let m = document.createElement(g);
-          (p.append(m), (p = m));
-        }
-      (l(h, p), r.append(a));
+    i.forEach((run,index)=>{
+      const span = document.createElement("span");
+      span.dataset.run = index;
+      runFormats.push(styleRun(span,hr(run,"rPr")));
+      l(run,span);
+      r.append(span);
     }),
     !r.textContent &&
       !r.querySelector("br") &&
@@ -4910,6 +4903,30 @@ function wordClipboardRange(paper, loaded) {
   return start && end ? {...start,lastIndex:end.index,lastOffset:end.start,lastRunIndex:end.runIndex??null} : null;
 }
 
+function wordCopyWithDecorations(event,paper) {
+  const selection = document.getSelection();
+  if (!event.clipboardData || selection?.rangeCount!==1 || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const container = range.commonAncestorContainer;
+  const start = container.nodeType===Node.ELEMENT_NODE ? container : container.parentElement;
+  if (!paper.contains(start)) return;
+  const decorated = "[data-word-decoration]";
+  if (!start.closest(decorated) && !Array.from(start.querySelectorAll(decorated)).some(node=>range.intersectsNode(node))) return;
+
+  // Browsers can drop the decoration style when copying only the text of a run.
+  let contents = range.cloneContents();
+  for (let ancestor=start;ancestor!==paper;ancestor=ancestor.parentElement) {
+    const context = ancestor.cloneNode(false);
+    context.append(contents);
+    contents = context;
+  }
+  const html = document.createElement("div");
+  html.append(contents);
+  event.clipboardData.setData("text/html",html.innerHTML);
+  event.clipboardData.setData("text/plain",selection.toString());
+  event.preventDefault();
+}
+
 function wordClipboardMarker(paragraph,offset,anchor,marker) {
   if (anchor?.localName!=="hyperlink") return wordInsertRuns(paragraph,{end:offset,run:anchor},marker);
   const runs = wordTextRuns(paragraph).filter(item=>anchor.contains(item.run));
@@ -5794,6 +5811,7 @@ function ou(model, options) {
     remember();
     updateButtons();
   },{signal});
+  paper.addEventListener("copy",event=>wordCopyWithDecorations(event,paper),{signal});
   paper.addEventListener("paste",event=>{
     if (!event.clipboardData || (!event.target.isContentEditable && !event.target.closest("[data-word-inline-index]"))) return;
     event.preventDefault();
