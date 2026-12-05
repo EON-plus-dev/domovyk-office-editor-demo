@@ -296,6 +296,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-command-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #dfe4ed;}
 .word-command-panel [data-result]{flex:1;min-width:120px;color:#8f2f43;}
 .paper [data-word-marker]::before{content:attr(data-word-marker) " "; user-select:none;}
+.paper.imported-docx :is(h1,h2,h3,h4,h5,h6){letter-spacing:normal;}
 .paper .word-numbered{margin:0;padding:0;}
 .paper .word-numbered>li{margin:0;padding:0;}
 .paper .word-numbered>li::marker{content:"";}
@@ -2718,8 +2719,10 @@ function $g(t, o) {
     const mark = an(hr(prop,"highlight"));
     const font = an(hr(prop,"rFonts"),"ascii");
     const size = Number(an(hr(prop,"sz")));
+    const spacing = an(hr(prop,"spacing"));
     if (font) span.style.fontFamily = font;
     if (size>0) span.style.fontSize = size/2+"pt";
+    if (spacing!==null && Number.isFinite(Number(spacing))) span.style.letterSpacing = Number(spacing)/15+"px";
     if (/^[0-9a-f]{6}$/i.test(color||"")) span.style.color = "#"+color;
     if (/^[0-9a-f]{6}$/i.test(shade||"")) span.style.backgroundColor = "#"+shade;
     if (mark && mark!=="none") span.style.backgroundColor = mark;
@@ -2765,7 +2768,7 @@ function $g(t, o) {
         const texts = Array.from(node.children).filter(child=>child.localName==="t");
         if (node.parentElement===t && texts.length===1 && Array.from(node.children).every(child=>["t","rPr"].includes(child.localName))) {
           a.dataset.control = o.controls.length;
-          a.dataset.wordTextRun = "";
+          a.dataset.wordTextRun = Array.from(t.children).indexOf(node);
           a.contentEditable = "plaintext-only";
           a.setAttribute("role","textbox");
           a.setAttribute("aria-label","Текст абзацу");
@@ -3339,11 +3342,17 @@ function wordFormatSelection(paragraph, selection, operation) {
 
 function wordInsertRuns(paragraph, selection, ...nodes) {
   const offset = selection.end;
-  const item = wordTextRuns(paragraph).find(candidate=>candidate.run.parentElement===paragraph && offset<=candidate.end);
+  const item = wordTextRuns(paragraph).find(candidate=>selection.run ? candidate.run===selection.run :
+    candidate.run.parentElement===paragraph && offset<=candidate.end);
   if (!item) paragraph.append(...nodes);
   else if (offset<=item.start) item.run.before(...nodes);
   else if (offset>=item.end || !item.splittable) item.run.after(...nodes);
-  else wordSplitRun(item,[offset])[0].run.after(...nodes);
+  else {
+    const [left] = wordSplitRun(item,[offset]);
+    left.run.after(...nodes);
+    return left.run;
+  }
+  return item?.run;
 }
 
 function wordMarker(context, level) {
@@ -4421,9 +4430,35 @@ async function wordWatermark(context,values) {
   return wordPatchArchive(context,{[marker]:{type:"paragraph",children:[background]}});
 }
 
+function wordHtmlBlocks(html) {
+  const source = html.replaceAll("\0","");
+  if (!/<tr(?=[\s>])/i.test(source)) return WordLib.htmlToContent(source);
+  // Parse clipboard table layout in the inert document that owns template contents.
+  const root = document.createElement("template").content.ownerDocument.createElement("html");
+  root.innerHTML = source;
+  let cleaned = false;
+  for (const table of root.querySelectorAll("table")) {
+    const coverage = new Map();
+    for (const row of Array.from(table.rows)) {
+      const group = row.parentElement;
+      const covered = coverage.get(group) ?? 0;
+      if (!row.cells.length && !covered) {
+        row.remove();
+        cleaned = true;
+        continue;
+      }
+      const spans = Array.from(row.cells,cell=>cell.rowSpan===0?Infinity:cell.rowSpan-1);
+      coverage.set(group,Math.max(covered-1,0,...spans));
+    }
+  }
+  if (!cleaned) return WordLib.htmlToContent(source);
+  const shell = source.match(/^\s*(?:<!doctype[^>]*>\s*)?(<html(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)/i);
+  return WordLib.htmlToContent(shell?shell[1]+root.innerHTML+"</html>":root.outerHTML);
+}
+
 function wordHtml(context,{html}) {
   if (!html.trim()) throw Error("Вставте HTML.");
-  const content = WordLib.htmlToContent(html);
+  const content = wordHtmlBlocks(html);
   if (!content.length) throw Error("HTML не містить підтримуваних елементів.");
   return wordPatch(context,content,{level:"file"});
 }
@@ -4438,7 +4473,12 @@ function wordClipboardRange(paper, loaded) {
     const point = range.cloneRange();
     point.collapse(start);
     const position = wordToolbarSelection(paper,loaded,point);
-    if (position) return position;
+    if (position) {
+      const container = point.startContainer;
+      const element = container.nodeType===Node.ELEMENT_NODE?container:container.parentElement;
+      const runIndex = element.closest("[data-word-text-run]")?.dataset.wordTextRun;
+      return {...position,runIndex:runIndex===undefined?null:Number(runIndex)};
+    }
     const block = (start?blocks:blocks.slice().reverse()).find(node=>range.intersectsNode(node));
     if (!block) return null;
     point.selectNodeContents(block);
@@ -4447,7 +4487,7 @@ function wordClipboardRange(paper, loaded) {
   }
   const start = endpoint(true);
   const end = endpoint(false);
-  return start && end ? {...start,lastIndex:end.index,lastOffset:end.start} : null;
+  return start && end ? {...start,lastIndex:end.index,lastOffset:end.start,lastRunIndex:end.runIndex??null} : null;
 }
 
 async function wordClipboardPaste(context,{html,text},caret) {
@@ -4463,7 +4503,7 @@ async function wordClipboardPaste(context,{html,text},caret) {
       (index<removed.length-1 && wordFind(wordFind(node,"pPr"),"sectPr")))) {
     throw Error("Вставляйте фрагмент у межах одного текстового блоку або клітинки.");
   }
-  let content = html ? WordLib.htmlToContent(html.replaceAll("\0","")) : [];
+  let content = html ? wordHtmlBlocks(html) : [];
   const plain = !content.length;
   if (plain) {
     if (!text) throw Error("У буфері немає підтримуваного вмісту.");
@@ -4471,13 +4511,19 @@ async function wordClipboardPaste(context,{html,text},caret) {
       children:[new WordLib.TextRun({children:line.split(/(\t)/).map(piece=>piece==="\t"?new WordLib.Tab():piece)})]
     }));
   }
-  const destinationRun = plain ? wordTextRuns(paragraph).find(item=>item.start<=selection.start && selection.start<=item.end)?.run : null;
+  let startRun = selection.runIndex==null ? null : paragraph.children[selection.runIndex];
+  const destinationRun = plain ? startRun ?? wordTextRuns(paragraph).find(item=>item.start<=selection.start && selection.start<=item.end)?.run : null;
   const destinationStyle = wordFind(destinationRun,"rPr");
 
   const startMarker = wordElement(paragraph,"r");
-  const endMarker = paragraph===last && selection.start===selection.lastOffset ? startMarker : wordElement(last,"r");
-  if (endMarker!==startMarker) wordInsertRuns(last,{end:selection.lastOffset},endMarker);
-  wordInsertRuns(paragraph,{end:selection.start},startMarker);
+  const endRun = selection.lastRunIndex==null ? null : last.children[selection.lastRunIndex];
+  const collapsed = paragraph===last && selection.start===selection.lastOffset && startRun===endRun;
+  const endMarker = collapsed ? startMarker : wordElement(last,"r");
+  if (!collapsed) {
+    const retainedRun = wordInsertRuns(last,{end:selection.lastOffset,run:endRun},endMarker);
+    if (startRun && startRun===endRun) startRun = retainedRun;
+  }
+  wordInsertRuns(paragraph,{end:selection.start,run:startRun},startMarker);
   const leftChildren = Array.from(paragraph.children).slice(0,Array.from(paragraph.children).indexOf(startMarker)).filter(node=>node.localName!=="pPr");
   const rightChildren = Array.from(last.children).slice(Array.from(last.children).indexOf(endMarker)+1);
   const left = paragraph.cloneNode(false);
@@ -4997,7 +5043,8 @@ function ou(model, options) {
       body.insertBefore(paragraph,wordFind(body,"sectPr")??null);
     }
     const cursor = {start:selection?.start??0,end:selection?.end??0,text:selection?.text??"",
-      lastIndex:selection?.lastIndex??chosen,lastOffset:selection?.lastOffset??selection?.end??0};
+      lastIndex:selection?.lastIndex??chosen,lastOffset:selection?.lastOffset??selection?.end??0,
+      runIndex:selection?.runIndex??null,lastRunIndex:selection?.lastRunIndex??null};
     return {zip,xml,body,paragraph,selection:cursor,section:wordSection(paragraph,body)};
   }
 
