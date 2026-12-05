@@ -2745,16 +2745,32 @@ function $g(t, o) {
   if (!e) {
     function draw(node, parent) {
       if (node.namespaceURI !== yr) return;
+      if (node.localName==="bookmarkStart") {
+        const name = an(node,"name");
+        if (name) {
+          const bookmark = document.createElement("span");
+          bookmark.id = wordBookmarkPrefix+name.toLowerCase();
+          bookmark.dataset.wordBookmark = name;
+          parent.append(bookmark);
+        }
+        return;
+      }
       if (node.localName==="hyperlink") {
         const id = node.getAttributeNS(wordRelationshipNS,"id");
         const target = o.relations.get(id);
+        const anchor = an(node,"anchor");
         const protocol = target?.match(/^[a-z]+:/i)?.[0].toLowerCase();
-        if (wordLinkProtocols.has(protocol)) {
-          const anchor = an(node,"anchor");
+        const internal = !id && anchor;
+        if (internal || wordLinkProtocols.has(protocol)) {
           const link = document.createElement("a");
-          link.href = anchor && !target.includes("#") ? target+"#"+anchor : target;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
+          if (internal) {
+            link.href = "#"+encodeURIComponent(wordBookmarkPrefix+anchor.toLowerCase());
+            link.dataset.wordAnchor = anchor;
+          } else {
+            link.href = anchor && !target.includes("#") ? target+"#"+anchor : target;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+          }
           if (node.parentElement===t) link.dataset.wordInlineIndex = Array.from(t.children).indexOf(node);
           for (const child of node.children) draw(child,link);
           parent.append(link);
@@ -4096,6 +4112,7 @@ function wordRequired(value,label) {
 }
 
 const wordLinkProtocols = new Set(["http:","https:","mailto:","tel:"]);
+const wordBookmarkPrefix = "word-bookmark-";
 
 function wordLinkTarget(url) {
   if (/^#\w+$/u.test(url)) return url;
@@ -4521,11 +4538,22 @@ async function wordWatermark(context,values) {
 
 function wordHtmlBlocks(html) {
   const source = html.replaceAll("\0","");
-  if (!/<tr(?=[\s>])|\salign\s*=/i.test(source)) return WordLib.htmlToContent(source);
+  if (!/<tr(?=[\s>])|\s(?:align|data-word-anchor|data-word-bookmark)\s*=/i.test(source)) return WordLib.htmlToContent(source);
   // Normalize clipboard markup without loading external resources.
   const root = document.createElement("template").content.ownerDocument.createElement("html");
   root.innerHTML = source;
   let normalized = false;
+  const bookmarks = new Map();
+  for (const bookmark of root.querySelectorAll("[data-word-bookmark]")) {
+    bookmark.id = bookmark.dataset.wordBookmark;
+    bookmarks.set(bookmark.id.toLowerCase(),bookmark.id);
+    normalized = true;
+  }
+  for (const link of root.querySelectorAll("a[data-word-anchor]")) {
+    const name = link.dataset.wordAnchor;
+    link.setAttribute("href","#"+encodeURIComponent(bookmarks.get(name.toLowerCase()) ?? name));
+    normalized = true;
+  }
   for (const paragraph of root.querySelectorAll("p[align], div[align], h1[align], h2[align], h3[align], h4[align], h5[align], h6[align]")) {
     const alignment = paragraph.getAttribute("align").trim().toLowerCase();
     if (paragraph.style.textAlign || !["left","center","right","justify"].includes(alignment)) continue;
@@ -4623,6 +4651,35 @@ function wordParagraphFormatMatches(source,destination) {
   });
 }
 
+function wordRenamePastedBookmarks(blocks,destination) {
+  const marks = blocks.flatMap(block=>Array.from(block.getElementsByTagNameNS(yr,"bookmarkStart")));
+  if (!marks.length) return;
+  const taken = new Set(Array.from(destination.getElementsByTagNameNS(yr,"bookmarkStart"),mark=>(an(mark,"name")??"").toLowerCase()));
+  const reserved = new Set(marks.map(mark=>(an(mark,"name")??"").toLowerCase()));
+  const renamed = new Map();
+  for (const mark of marks) {
+    const name = an(mark,"name");
+    const key = name?.toLowerCase();
+    if (!key || !taken.has(key)) continue;
+    let index = 2;
+    let candidate;
+    do {
+      const suffix = "_"+index++;
+      candidate = name.slice(0,40-suffix.length)+suffix;
+    } while (taken.has(candidate.toLowerCase()) || reserved.has(candidate.toLowerCase()));
+    taken.add(candidate.toLowerCase());
+    mark.setAttributeNS(yr,"w:name",candidate);
+    renamed.set(key,candidate);
+  }
+  if (!renamed.size) return;
+  for (const block of blocks) {
+    for (const link of block.getElementsByTagNameNS(yr,"hyperlink")) {
+      const name = renamed.get(an(link,"anchor")?.toLowerCase());
+      if (name && !link.hasAttributeNS(wordRelationshipNS,"id")) link.setAttributeNS(yr,"w:anchor",name);
+    }
+  }
+}
+
 async function wordClipboardPaste(context,{html,text},caret) {
   const {zip,xml,paragraph,selection} = context;
   const paragraphs = wordBodyParagraphs(xml);
@@ -4692,6 +4749,7 @@ async function wordClipboardPaste(context,{html,text},caret) {
       ))
     ));
     if (hasContent) {
+      wordRenamePastedBookmarks(blocks,xml);
       output = patchedZip;
       documentXml = patchedXml;
       inserted = blocks;
