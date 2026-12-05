@@ -954,10 +954,13 @@ const excelCommands = {
     "Перевірка даних": {
       example: {range:"@", validation:{type:"list",allowBlank:true,formulae:['"Так,Ні"'],showErrorMessage:true,errorTitle:"Перевірка",error:"Оберіть значення зі списку."}},
       read: ({sheet,address}) => ({range:address,validation:sheet.getCell(address).dataValidation ?? null}),
-      apply: ({sheet}, {range,validation}) => excelCells(sheet,range,cell => {
-        if (validation == null) sheet.dataValidations.remove(cell.address);
-        else cell.dataValidation = validation;
-      })
+      apply: ({sheet}, {range,validation,remove}) => {
+        const rule = remove || validation == null ? null : excelValidationRule(validation);
+        excelCells(sheet,range,cell => {
+          if (rule) cell.dataValidation = rule;
+          else sheet.dataValidations.remove(cell.address);
+        });
+      }
     },
     "Примітка до клітинки": {
       example: {range:"@", note:{texts:[{font:{bold:true},text:"Примітка"}],margins:{insetmode:"custom",inset:[0.13,0.13,0.25,0.25]},protection:{locked:true,lockText:true},editAs:"absolute"}},
@@ -1059,6 +1062,13 @@ const excelCommands = {
         if (data.remove === "all") { sheet.removeConditionalFormatting(); return; }
         if (Number.isInteger(data.remove)) { sheet.removeConditionalFormatting(data.remove); return; }
         if (!data.rules?.length) throw Error("Додайте щонайменше одне правило.");
+        for (const rule of data.rules) {
+          if (!["cellIs","expression"].includes(rule.type)) continue;
+          const required = rule.type === "cellIs" && excelRuleNeedsTwoBounds(rule.operator) ? 2 : 1;
+          if (!Array.isArray(rule.formulae) || rule.formulae.length !== required || rule.formulae.some(value=>value == null || value === "")) {
+            throw Error(required === 2 ? "Укажіть два значення або формули для цієї умови." : "Укажіть значення або формулу для цієї умови.");
+          }
+        }
         const ref = data.ref.trim().split(/\s+/).map(item => excelRange(item,Infinity).ref).join(" ");
         sheet.addConditionalFormatting({ref,rules:data.rules});
       }
@@ -1172,8 +1182,48 @@ async function excelCheckRoundTrip(original, regenerated) {
 const excelCellAlignment = {left:"Ліворуч",center:"По центру",right:"Праворуч",justify:"За шириною"};
 const excelAxisChoices = {row:"Рядки",column:"Стовпці"};
 const excelRuleOperators = {greaterThan:"Більше",lessThan:"Менше",equal:"Дорівнює",notEqual:"Не дорівнює",greaterThanOrEqual:"Більше або дорівнює",lessThanOrEqual:"Менше або дорівнює",between:"Між",notBetween:"Поза межами"};
+const excelValidationTypes = {list:"Розкривний список",whole:"Ціле число",decimal:"Десяткове число",date:"Дата",textLength:"Довжина тексту",custom:"Власна формула",any:"Будь-яке значення"};
+const excelRuleNeedsTwoBounds = operator => operator == null || operator === "between" || operator === "notBetween";
+
 const excelLines = value => String(value ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-const excelInputValue = value => value === "" ? null : /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(value) ? Number(value) : value;
+function excelInputValue(value) {
+  if (value === "") return null;
+  const decimal = excelCsvDecimal(value);
+  return decimal != null && decimal === excelCsvDecimal(String(Number(value))) ? Number(value) : value;
+}
+
+function excelValidationRule(validation) {
+  const rule = {...validation};
+  if (!Object.hasOwn(excelValidationTypes,rule.type)) throw Error("Оберіть тип перевірки даних.");
+  if (rule.type === "any") {
+    delete rule.formulae;
+    delete rule.operator;
+    return rule;
+  }
+  if (rule.type === "list" || rule.type === "custom") delete rule.operator;
+  if (rule.operator != null && !Object.hasOwn(excelRuleOperators,rule.operator)) throw Error("Оберіть умову перевірки даних.");
+  if (typeof rule.formulae === "string") {
+    const values = excelLines(rule.formulae);
+    if (rule.type === "list" && values.length && !values[0].startsWith("=")) {
+      if (values.some(value=>/[",]/.test(value)) || values.join(",").length > 253) {
+        throw Error("Для довгого списку або варіантів із комами чи лапками вкажіть діапазон, наприклад =A1:A10.");
+      }
+      rule.formulae = ['"'+values.join(",")+'"'];
+    } else {
+      rule.formulae = values.map(value=>value.replace(/^=/,"")).map(excelInputValue);
+    }
+  }
+  const required = rule.type === "list" || rule.type === "custom" ? 1 : excelRuleNeedsTwoBounds(rule.operator) ? 2 : 1;
+  if (rule.formulae?.length !== required || !Array.isArray(rule.formulae) ||
+      rule.formulae.some(value=>value == null || (typeof value === "string" && (!value.trim() || value === '""')))) {
+    if (rule.type === "list") throw Error("Додайте щонайменше один варіант списку або вкажіть діапазон.");
+    throw Error(required === 2 ? "Укажіть два значення або формули для цієї умови." : "Укажіть значення або формулу для цієї умови.");
+  }
+  if (rule.type === "date" && rule.formulae.some(value=>Number.isNaN(new Date(value).valueOf()))) {
+    throw Error("Укажіть дату у форматі РРРР-ММ-ДД.");
+  }
+  return rule;
+}
 function excelTabularRows(value, columns) {
   if (value === "") return [];
   return value.split(/\r\n|\r|\n/).map(line => {
@@ -1206,7 +1256,7 @@ const excelWorkspaceFields = {
   "Колонтитули":[["oddHeader","Верхній колонтитул"],["oddFooter","Нижній колонтитул"],["differentFirst","Окрема перша сторінка","checkbox"],["firstHeader","Верхній, перша сторінка"],["firstFooter","Нижній, перша сторінка"],["differentOddEven","Різні парні та непарні","checkbox"],["evenHeader","Верхній, парні сторінки"],["evenFooter","Нижній, парні сторінки"]],
   "Розриви сторінок":[["rows","Номери рядків, кожен з нового рядка","textarea",value=>excelLines(value).map(Number),value=>value?.join("\n")]],
   "Іменовані діапазони":[["name","Назва"],["ranges","Діапазони, кожен з нового рядка","textarea",excelLines,value=>value?.join("\n")],["remove","Видалити назву","checkbox"]],
-  "Перевірка даних":[["range","Діапазон"],["validation.type","Критерій",{list:"Розкривний список",whole:"Ціле число",decimal:"Десяткове число",date:"Дата",textLength:"Довжина тексту",custom:"Власна формула",any:"Будь-яке значення"}],["validation.operator","Умова для чисел, дат або довжини",excelRuleOperators],["validation.formulae","Значення списку або формули, кожне з нового рядка","textarea",null,excelValidationText],["validation.allowBlank","Дозволити порожнє значення","checkbox"],["validation.showErrorMessage","Показувати помилку","checkbox"],["validation.error","Повідомлення про помилку"],["remove","Видалити правило","checkbox"]],
+  "Перевірка даних":[["range","Діапазон"],["validation.type","Критерій",excelValidationTypes],["validation.operator","Умова для чисел, дат або довжини",excelRuleOperators],["validation.formulae","Значення списку або формули, кожне з нового рядка","textarea",null,excelValidationText],["validation.allowBlank","Дозволити порожнє значення","checkbox"],["validation.showErrorMessage","Показувати помилку","checkbox"],["validation.error","Повідомлення про помилку"],["remove","Видалити правило","checkbox"]],
   "Примітка до клітинки":[["range","Діапазон"],["note","Текст примітки","textarea",value=>value || null,value=>typeof value==="string"?value:value?.texts?.map(part=>part.text).join("")]],
   "Структурована таблиця":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["columns","Заголовки, кожен з нового рядка","textarea",excelColumnsFromText,columns=>columns?.map(col=>col.name).join("\n")],["rows","Рядки, розділяйте клітинки табуляцією","textarea",(value,data)=>excelTabularRows(value,data.columns?.length),rows=>rows?.map(row=>row.join("\t")).join("\n")],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["overwrite","Замінити наявні значення в області","checkbox"]],
   "Редагувати структуровану таблицю":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["style.showRowStripes","Чергування кольору рядків","checkbox"],["remove","Видалити структуру таблиці","checkbox"]],
@@ -1228,6 +1278,7 @@ function excelFormField([key,title,type,parse,format],config) {
   const label = document.createElement("label");
   const options = type && typeof type === "object";
   const input = document.createElement(options ? "select" : type === "textarea" ? "textarea" : "input");
+  input.setAttribute("aria-label",title);
   if (options) {
     input.add(new Option("—",""));
     for (const [value,name] of Object.entries(type)) input.add(new Option(name,value));
@@ -1335,24 +1386,6 @@ function excelWorkspacePanel(host, name, context, defaults, apply, close) {
     try {
       const data = excelPanelData(params.value);
       fields.forEach(item=>item.write(data));
-      if (name === "Перевірка даних") {
-        if (data.remove) data.validation = null;
-        else if (data.validation?.type === "any") {
-          delete data.validation.formulae;
-          delete data.validation.operator;
-        } else if (typeof data.validation?.formulae === "string") {
-          const values = excelLines(data.validation.formulae);
-          if (data.validation.type === "list" && !/^=/.test(values[0] ?? "")) {
-            if (!values.length) throw Error("Додайте щонайменше один варіант списку.");
-            if (values.some(value=>/[",]/.test(value)) || values.join(",").length > 253) {
-              throw Error("Для довгого списку або варіантів із комами чи лапками вкажіть діапазон, наприклад =A1:A10.");
-            }
-            data.validation.formulae = ['"'+values.join(",")+'"'];
-          } else {
-            data.validation.formulae = values.map(value=>value.replace(/^=/,"")).map(excelInputValue);
-          }
-        }
-      }
       buttons.disabled = true;
       await apply(action,data,field("image").files[0],field("password").value);
       close();
@@ -2177,7 +2210,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
     const destination = P().address;
     try {
       const text = await navigator.clipboard.readText();
-      if (je === t && sheet === c && destination === P().address) pasteSelection(text);
+      if (text && je === t && sheet === c && destination === P().address) pasteSelection(text);
     } catch (error) { e("Дозвольте доступ до буфера або використайте Ctrl+V.",true); }
   }
 
