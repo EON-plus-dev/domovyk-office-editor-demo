@@ -172,7 +172,6 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .sheet-tabs { display: flex; align-items: center; gap: 3px; padding: 3px 12px; min-height: 40px; overflow-x: auto; background: #f8f9fc; border-top: 1px solid var(--line); }
 .sheet-tab { border: 0; background: transparent; padding: 5px 11px; color: #54617c; border-radius: 5px; white-space: nowrap; font-size: 12px; font-weight: 700; }
 .sheet-tab[aria-current="true"] { background: #e5f4ed; color: #196c51; }
-.sheet-tools-label { color: var(--muted); font-size: 11px; font-weight: 700; padding-left: 8px; white-space: nowrap; }
 @media (max-width: 950px) {
   .app { grid-template-columns: 215px minmax(0, 1fr); }
   .paper { padding-inline: 45px; }
@@ -216,26 +215,66 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .excel-command::backdrop { background: rgb(26 39 61 / 45%); }
 .excel-command h2 { margin: 0; font-size: 19px; }
 .excel-command-heading, .excel-command-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.excel-command-select { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
 .excel-command label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
 .excel-command label[hidden] { display: none; }
 .excel-command select, .excel-command textarea, .excel-command input { min-width: 0; width: 100%; padding: 7px; color: inherit; background: white; border: 1px solid var(--line); border-radius: 5px; font: inherit; }
-.excel-command-params { margin: 12px 0; }
-.excel-command-params > button { margin-top: 6px; }
-.excel-command textarea { font: 13px/1.5 ui-monospace, monospace; resize: vertical; }
 .excel-command p { min-height: 1.4em; font-size: 13px; margin: 8px 0; }
 .excel-command p.error { color: #a32132; }
-.excel-command-button { min-height: 32px; white-space: nowrap; }
-.excel-quick-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); gap: 8px; margin-top: 10px; }
-.excel-quick-fields:empty { display: none; }
-.excel-quick-fields label:has(input[type="checkbox"]) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; }
-.excel-command input[type="checkbox"] { width: auto; }
-.excel-command-params summary { cursor: pointer; color: #355572; font-size: 13px; font-weight: 700; }
-.excel-command-params > label { margin-top: 6px; }
+.app:has(.excel-menu-bar) .format-notice { display: none; }
+.toolbar:has(.excel-menu-bar) { display: block; min-height: 0; padding: 0 12px; overflow: visible; }
+.excel-menu-bar, .excel-ribbon { display: flex; align-items: center; overflow-x: auto; scrollbar-width: thin; }
+.excel-menu-bar { gap: 1px; min-height: 34px; padding: 2px 0; }
+.excel-menu-trigger { flex: 0 0 auto; border: 0; border-radius: 5px; background: transparent; padding: 6px 9px; color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.excel-menu-trigger:hover, .excel-menu-trigger[aria-expanded="true"], .excel-ribbon-button:hover, .excel-ribbon-button[aria-expanded="true"], .excel-ribbon-button[aria-pressed="true"], .sheet-tab-menu:hover, .sheet-tab-menu[aria-expanded="true"] { background: #e8e4fb; color: #382188; }
+.excel-ribbon { min-height: 42px; margin-bottom: 5px; padding: 3px 5px; border-radius: 7px; background: #f4f3fa; }
+.excel-ribbon .tool-group { padding: 0 6px; }
+.excel-ribbon .icon-button { min-width: 29px; width: 29px; height: 29px; }
+.excel-ribbon-button, .excel-ribbon select, .excel-color { min-height: 29px; min-width: 29px; padding: 3px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; white-space: nowrap; }
+.excel-ribbon-button, .excel-color { font-weight: 700; }
+.excel-ribbon-dropdown::after { content: "▾"; margin-left: 4px; font-size: 10px; }
+.excel-underline { text-decoration: underline; }
+.excel-strike { text-decoration: line-through; }
+.excel-color { display: grid; justify-items: center; align-content: center; padding-bottom: 1px; cursor: pointer; }
+.excel-color input { width: 20px; height: 7px; padding: 0; border: 0; background: none; cursor: pointer; }
+.excel-color input::-webkit-color-swatch-wrapper { padding: 0; }
+.excel-color input::-webkit-color-swatch { border: 0; border-radius: 2px; }
+.excel-popup { position: fixed; inset: auto; margin: 0; width: max-content; min-width: min(216px,calc(100vw - 16px)); max-width: min(330px,calc(100vw - 16px)); max-height: min(70vh,530px); overflow: auto; padding: 5px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink); box-shadow: 0 10px 24px #242b4326; }
+.excel-popup button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 4px; background: transparent; text-align: left; color: var(--ink); font: inherit; font-size: 13px; }
+.excel-popup button:hover:not(:disabled), .excel-popup button:focus-visible { background: #f0edff; }
+.excel-popup button:disabled { opacity: .48; }
+.excel-popup hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+.excel-sheet-body { position: relative; display: flex; flex: 1; min-height: 0; }
+.excel-sheet-body .grid-scroll { min-width: 0; }
+.excel-panel { display: flex; flex-direction: column; flex: 0 0 min(330px,45%); min-width: 0; padding: 14px; gap: 8px; overflow: auto; border-left: 1px solid var(--line); background: white; }
+.excel-panel fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.excel-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 5px; }
+.excel-panel-heading h2 { margin: 0; font-size: 16px; }
+.excel-panel-close { border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 21px; line-height: 1; padding: 1px 5px; }
+.excel-panel-close:hover { background: #e8e4fb; }
+.excel-panel-context { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
+.excel-panel-fields { display: grid; gap: 9px; }
+.excel-panel label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.excel-panel label:has(input[type="checkbox"]) { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 7px; align-items: center; }
+.excel-panel label[hidden], .excel-panel [data-result][hidden] { display: none; }
+.excel-panel input:not([type="checkbox"]), .excel-panel select, .excel-panel textarea { min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 4px; color: inherit; font: inherit; font-weight: 400; background: white; }
+.excel-panel textarea { resize: vertical; }
+.excel-panel details textarea { font: 12px/1.45 ui-monospace, monospace; }
+.excel-panel details label, .excel-panel details button { margin-top: 7px; }
+.excel-panel details summary { cursor: pointer; color: #584a81; font-size: 13px; }
+.excel-panel [data-result] { margin: 0; color: #a32132; overflow-wrap: anywhere; font-size: 13px; }
+.sheet-tab-group { display: flex; flex: 0 0 auto; border-radius: 5px; align-items: stretch; }
+.sheet-tab-group:has([aria-current="true"]) { background: #ede8fe; }
+.sheet-tab-group .sheet-tab[aria-current="true"] { color: #432a94; background: transparent; }
+.sheet-tab-menu { border: 0; border-radius: 5px; padding: 0 6px; color: #635879; background: transparent; font-size: 12px; }
+.grid.no-gridlines td { border-color: transparent; }
+@media (max-width: 650px) {
+  .toolbar:has(.excel-menu-bar) { padding-inline: 5px; }
+  .excel-panel { position: absolute; z-index: 20; inset: 0 0 0 auto; width: min(320px,100%); box-shadow: -8px 0 15px #242b431a; }
+}
 </style>
 <style>.format-notice{padding:10px 18px;background:#fff8e6;border-bottom:1px solid #e8d39b;color:#5a4520;font:13px/1.45 Arial,sans-serif}.format-notice a{color:#684ab2;text-decoration:underline}</style>
 <style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}</style>
-<style>.sheet-context-menu{position:fixed;z-index:30;width:min(300px,calc(100vw - 16px));max-height:70vh;overflow:auto;background:white;border:1px solid #dfe4ed;border-radius:9px;box-shadow:0 12px 30px #15204633;padding:5px}.sheet-context-menu[hidden]{display:none}.sheet-context-target{font:700 13px Arial,sans-serif;color:#1b604e;padding:8px 10px;border-bottom:1px solid #dfe4ed;margin-bottom:4px}.sheet-context-menu button[hidden]{display:none}.grid td.axis-selected{background-image:linear-gradient(#55b49633,#55b49633);box-shadow:inset 0 0 0 1px #60aa92}.grid th.axis-selected{color:#17684f;background:#ccebdc}.sheet-context-menu button{display:block;width:100%;padding:8px 10px;border:0;border-radius:5px;background:white;text-align:left;color:#273148;font:13px Arial,sans-serif}.sheet-context-menu button:hover,.sheet-context-menu button:focus{background:#f1eeff}</style>
+<style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}</style>
 </head>
 <body>
   <div class="app">
@@ -517,6 +556,17 @@ function excelCheckShift(book, sheet, move) {
   }
 }
 
+function excelRangeContains({first,last},row,col) {
+  return row >= first.row && row <= last.row && col >= first.col && col <= last.col;
+}
+
+function excelCheckColumnNames(columns) {
+  const names = columns.map(column=>typeof column?.name === "string" ? excelSheetReferenceKey(column.name) : "");
+  if (names.some(name=>!name.trim()) || new Set(names).size !== names.length) {
+    throw Error("Кожен стовпець таблиці має мати непорожню унікальну назву.");
+  }
+}
+
 function excelValue(value) {
   if (value && typeof value === "object" && Object.hasOwn(value, "date")) {
     const date = new Date(value.date);
@@ -662,8 +712,7 @@ function excelHasTableDependencies(book, sheet, table) {
   });
 }
 
-const excelCommands = [
-  ["Книга й аркуш", {
+const excelCommands = {
     "Властивості книги": {
       example: {creator:"Автор", title:"Звіт", subject:"Продажі", description:"", category:"", company:"", manager:"", keywords:"", lastModifiedBy:"", revision:1, created:"2026-12-01T00:00:00Z", modified:"2026-12-01T00:00:00Z", lastPrinted:null, date1904:false, fullCalcOnLoad:true},
       read: ({book}) => ({
@@ -734,9 +783,7 @@ const excelCommands = [
       apply: ({sheet}, data) => {
         sheet.autoFilter = typeof data.range === "string" ? excelRange(data.range, Infinity).ref : data.range ?? undefined;
       }
-    }
-  }],
-  ["Комірки й формули", {
+    },
     "Значення діапазону": {
       example: {range:"@", value:{date:"2026-12-01T00:00:00Z"}},
       apply: ({sheet}, data) => {
@@ -823,9 +870,7 @@ const excelCommands = [
           sheet.mergeCells(ref);
         } else sheet.unMergeCells(ref);
       }
-    }
-  }],
-  ["Рядки, стовпці й друк", {
+    },
     "Розмір, видимість і групування": {
       example: {axis:"row", from:2, to:4, height:22, hidden:false, outlineLevel:1},
       apply: ({sheet}, data) => {
@@ -883,9 +928,7 @@ const excelCommands = [
         sheet.rowBreaks = [];
         for (const row of new Set(rows)) sheet.getRow(excelIndex(row,1048576)).addPageBreak();
       }
-    }
-  }],
-  ["Дані, об’єкти й захист", {
+    },
     "Іменовані діапазони": {
       example: {name:"Виторг", ranges:["B2:B12"], remove:false},
       apply: ({book,sheet}, {name,ranges,remove}) => {
@@ -933,6 +976,7 @@ const excelCommands = [
         if (!data.columns.length || data.rows.some(row => row.length !== data.columns.length)) {
           throw Error("Кількість клітинок у кожному рядку має відповідати кількості стовпців таблиці.");
         }
+        excelCheckColumnNames(data.columns);
         const lastRow = first.row + data.rows.length + Number(data.headerRow !== false) + Number(!!data.totalsRow) - 1;
         const lastCol = first.col + data.columns.length - 1;
         excelIndex(lastRow,1048576);
@@ -980,6 +1024,7 @@ const excelCommands = [
         if (!table.model.columns.length || table.model.rows.some(row => row.length !== table.model.columns.length)) {
           throw Error("Кількість клітинок у кожному рядку має відповідати кількості стовпців таблиці.");
         }
+        excelCheckColumnNames(table.model.columns);
         const nextColumns = new Set(table.model.columns.map(column => excelSheetReferenceKey(column.name)));
         if (removesSpecialRow || originalColumns.some(name => !nextColumns.has(name))) checkReferences();
         const {first,firstAddress} = excelRange(table.ref,1);
@@ -1038,8 +1083,7 @@ const excelCommands = [
         await sheet.protect(password || undefined,data.options);
       }
     }
-  }]
-];
+};
 
 function excelXmlSignature(element) {
   return JSON.stringify([
@@ -1119,41 +1163,74 @@ async function excelCheckRoundTrip(original, regenerated) {
   }
 }
 
-const excelQuickFields = {
-  "Властивості книги":[["title","Назва книги"],["creator","Автор"],["subject","Тема"],["date1904","Система дат 1904","checkbox"],["fullCalcOnLoad","Перерахунок при відкритті","checkbox"]],
+const excelCellAlignment = {left:"Ліворуч",center:"По центру",right:"Праворуч",justify:"За шириною"};
+const excelAxisChoices = {row:"Рядки",column:"Стовпці"};
+const excelRuleOperators = {greaterThan:"Більше",lessThan:"Менше",equal:"Дорівнює",notEqual:"Не дорівнює",greaterThanOrEqual:"Більше або дорівнює",lessThanOrEqual:"Менше або дорівнює",between:"Між",notBetween:"Поза межами"};
+const excelLines = value => String(value ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+const excelInputValue = value => value === "" ? null : /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(value) ? Number(value) : value;
+const excelTabularRows = value => excelLines(value).map(line => line.split("\t").map(excelInputValue));
+const excelColumnsFromText = value => excelLines(value).map(name => ({name,filterButton:true}));
+const excelSolidFill = color => ({type:"pattern",pattern:"solid",fgColor:{argb:"FF"+color.slice(1).toUpperCase()}});
+
+const excelWorkspaceFields = {
+  "Властивості книги":[["title","Назва книги"],["creator","Автор"],["subject","Тема"],["description","Опис","textarea"],["date1904","Система дат 1904","checkbox"],["fullCalcOnLoad","Перерахунок при відкритті","checkbox"]],
+  "Вигляд книги":[["views.0.activeTab","Індекс активного аркуша (від 0)","number"],["views.0.firstSheet","Індекс першого аркуша (від 0)","number"],["views.0.width","Ширина вікна Excel","number"],["views.0.height","Висота вікна Excel","number"]],
   "Додати аркуш":[["name","Назва аркуша"],["state","Видимість",{visible:"Видимий",hidden:"Прихований",veryHidden:"Дуже прихований"}]],
-  "Керувати аркушем":[["name","Поточна назва"],["newName","Нова назва"],["position","Позиція","number"],["state","Видимість",{visible:"Видимий",hidden:"Прихований",veryHidden:"Дуже прихований"}],["remove","Видалити аркуш","checkbox"]],
-  "Властивості аркуша":[["defaultRowHeight","Висота рядка","number"],["defaultColWidth","Ширина стовпця","number"],["outlineProperties.summaryBelow","Підсумки під групою","checkbox"],["outlineProperties.summaryRight","Підсумки праворуч","checkbox"]],
+  "Керувати аркушем":[["name","Поточна назва"],["newName","Нова назва"],["position","Позиція","number"],["state","Видимість",{visible:"Видимий",hidden:"Прихований",veryHidden:"Дуже прихований"}]],
+  "Властивості аркуша":[["defaultRowHeight","Типова висота рядка","number"],["defaultColWidth","Типова ширина стовпця","number"],["outlineProperties.summaryBelow","Підсумки під групою","checkbox"],["outlineProperties.summaryRight","Підсумки праворуч","checkbox"]],
   "Вигляд аркуша й закріплення":[["views.0.state","Режим",{normal:"Звичайний",frozen:"Закріпити",split:"Розділити"}],["views.0.xSplit","Стовпці або позиція поділу","number"],["views.0.ySplit","Рядки або позиція поділу","number"],["views.0.showGridLines","Лінії сітки","checkbox"]],
-  "Автофільтр":[["range","Діапазон. Порожнє поле прибирає фільтр."]],
-  "Посилання":[["range","Клітинка або діапазон"],["text","Текст"],["hyperlink","Адреса"],["tooltip","Підказка"]],
-  "Формула з кешованим результатом":[["range","Клітинка або діапазон"],["formula","Формула"],["result","Числовий результат","number"]],
-  "Стиль клітинок":[["range","Клітинка або діапазон"],["style.font.name","Шрифт"],["style.font.size","Розмір","number"],["style.font.bold","Жирний","checkbox"],["style.font.italic","Курсив","checkbox"],["style.font.underline","Підкреслення","checkbox"],["style.alignment.horizontal","Вирівнювання",{left:"Ліворуч",center:"По центру",right:"Праворуч",justify:"За шириною"}],["style.alignment.wrapText","Перенос тексту","checkbox"],["style.numFmt","Формат числа"]],
-  "Об’єднати або роз’єднати":[["range","Діапазон"],["merge","Об’єднати","checkbox"]],
-  "Розмір, видимість і групування":[["axis","Об’єкт",{row:"Рядки",column:"Стовпці"}],["from","Початок","number"],["to","Кінець","number"],["height","Висота рядка","number"],["width","Ширина стовпця","number"],["hidden","Приховати","checkbox"],["outlineLevel","Рівень групування","number"]],
+  "Автофільтр":[["range","Діапазон фільтра"]],
+  "Значення діапазону":[["range","Діапазон"],["value","Значення (текст, число або логічне значення)","value"]],
+  "Матриця значень":[["start","Верхня ліва клітинка"],["rows","Рядки, розділяйте клітинки табуляцією","textarea",excelTabularRows,rows=>rows?.map(row=>row.join("\t")).join("\n")]],
+  "Посилання":[["range","Діапазон"],["text","Текст"],["hyperlink","Адреса"],["tooltip","Підказка"]],
+  "Форматований текст":[["range","Діапазон"],["richText.0.text","Перша частина"],["richText.0.font.bold","Жирний","checkbox"],["richText.1.text","Друга частина"],["richText.1.font.italic","Курсив","checkbox"]],
+  "Формула з кешованим результатом":[["range","Діапазон"],["formula","Формула"],["result","Збережений результат","value"]],
+  "Спільна або масивна формула":[["range","Діапазон"],["formula","Формула"],["type","Тип",{shared:"Спільна",array:"Масивна"}],["results","Збережені результати, кожен з нового рядка","textarea",value=>excelLines(value).map(excelInputValue),value=>value?.join("\n")]],
+  "Стиль клітинок":[["range","Діапазон"],["style.font.name","Шрифт"],["style.font.size","Розмір","number"],["style.font.bold","Жирний","checkbox"],["style.font.italic","Курсив","checkbox"],["style.font.underline","Підкреслення","checkbox"],["style.alignment.horizontal","Вирівнювання",excelCellAlignment],["style.alignment.wrapText","Перенос тексту","checkbox"],["style.numFmt","Код формату числа"],["style.protection.locked","Заблоковано на захищеному аркуші","checkbox"],["style.protection.hidden","Приховати формулу на захищеному аркуші","checkbox"]],
+  "Об’єднати або роз’єднати":[["range","Діапазон"],["merge","Об’єднати клітинки","checkbox"]],
+  "Розмір, видимість і групування":[["axis","Об’єкт",excelAxisChoices],["from","Початок","number"],["to","Кінець","number"],["height","Висота рядка","number"],["width","Ширина стовпця","number"],["hidden","Приховати","checkbox"],["outlineLevel","Рівень групування","number"]],
+  "Додати або дублювати рядки":[["action","Дія",{append:"Додати в кінець",insert:"Вставити перед рядком",duplicate:"Дублювати"}],["row","Номер рядка","number"],["count","Кількість копій","number"],["insert","Вставити копії зі зсувом","checkbox"],["rows","Рядки, розділяйте клітинки табуляцією","textarea",excelTabularRows,rows=>rows?.map(row=>row.join("\t")).join("\n")]],
   "Параметри друку":[["orientation","Орієнтація",{portrait:"Книжкова",landscape:"Альбомна"}],["printArea","Область друку"],["printTitlesRow","Повторювані рядки"],["printTitlesColumn","Повторювані стовпці"],["fitToPage","Масштабувати під сторінку","checkbox"]],
-  "Колонтитули":[["oddHeader","Верхній колонтитул"],["oddFooter","Нижній колонтитул"],["differentFirst","Окрема перша сторінка","checkbox"],["differentOddEven","Різні парні та непарні","checkbox"]],
-  "Перевірка даних":[["range","Клітинка або діапазон"],["validation.type","Тип",{any:"Будь-яке",list:"Список",whole:"Ціле число",decimal:"Десяткове число",date:"Дата",textLength:"Довжина тексту",custom:"За формулою"}],["validation.allowBlank","Дозволити порожнє значення","checkbox"],["validation.showErrorMessage","Показувати помилку","checkbox"],["validation.error","Повідомлення про помилку"]],
+  "Колонтитули":[["oddHeader","Верхній колонтитул"],["oddFooter","Нижній колонтитул"],["differentFirst","Окрема перша сторінка","checkbox"],["firstHeader","Верхній, перша сторінка"],["firstFooter","Нижній, перша сторінка"],["differentOddEven","Різні парні та непарні","checkbox"],["evenHeader","Верхній, парні сторінки"],["evenFooter","Нижній, парні сторінки"]],
+  "Розриви сторінок":[["rows","Номери рядків, кожен з нового рядка","textarea",value=>excelLines(value).map(Number),value=>value?.join("\n")]],
+  "Іменовані діапазони":[["name","Назва"],["ranges","Діапазони, кожен з нового рядка","textarea",excelLines,value=>value?.join("\n")],["remove","Видалити назву","checkbox"]],
+  "Перевірка даних":[["range","Діапазон"],["validation.type","Критерій",{list:"Розкривний список",whole:"Ціле число",decimal:"Десяткове число",date:"Дата",textLength:"Довжина тексту",custom:"Власна формула",any:"Будь-яке значення"}],["validation.operator","Умова для чисел, дат або довжини",excelRuleOperators],["validation.formulae","Значення списку або формули, кожне з нового рядка","textarea",null,excelValidationText],["validation.allowBlank","Дозволити порожнє значення","checkbox"],["validation.showErrorMessage","Показувати помилку","checkbox"],["validation.error","Повідомлення про помилку"],["remove","Видалити правило","checkbox"]],
+  "Примітка до клітинки":[["range","Діапазон"],["note","Текст примітки","textarea",value=>value || null,value=>typeof value==="string"?value:value?.texts?.map(part=>part.text).join("")]],
+  "Структурована таблиця":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["columns","Заголовки, кожен з нового рядка","textarea",excelColumnsFromText,columns=>columns?.map(col=>col.name).join("\n")],["rows","Рядки, розділяйте клітинки табуляцією","textarea",excelTabularRows,rows=>rows?.map(row=>row.join("\t")).join("\n")],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["overwrite","Замінити наявні значення в області","checkbox"]],
+  "Редагувати структуровану таблицю":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["style.showRowStripes","Чергування кольору рядків","checkbox"],["remove","Видалити структуру таблиці","checkbox"]],
+  "Умовне форматування":[["ref","Діапазон"],["rules.0.operator","Умова",excelRuleOperators],["rules.0.formulae","Значення або формули, кожне з нового рядка","textarea",value=>excelLines(value).map(excelInputValue),value=>value?.join("\n")],["rules.0.style.fill","Колір заливки","color",excelSolidFill,value=>value?.fgColor?.argb ? "#"+value.fgColor.argb.slice(-6) : "#dff3e9"],["remove","Номер правила для видалення (від 1)","number",value=>Number(value)-1]],
   "Зображення на аркуші":[["range","Діапазон"],["background","Використати як фон","checkbox"]],
   "Захист аркуша в Excel":[["protected","Захищено","checkbox"],["options.selectLockedCells","Виділяти заблоковані клітинки","checkbox"],["options.selectUnlockedCells","Виділяти розблоковані клітинки","checkbox"],["options.autoFilter","Дозволити фільтр","checkbox"]]
 };
 
-function excelQuickField([key,title,type],config,params) {
+function excelValidationText(values, config) {
+  if (config.validation?.type === "list" && /^".*"$/.test(values?.[0] ?? "")) {
+    return values[0].slice(1,-1).split(",").join("\n");
+  }
+  return values?.join("\n");
+}
+
+function excelFormField([key,title,type,parse,format],config) {
   const keys = key.split(".");
   const previous = keys.reduce((value,part) => value?.[part],config);
   const label = document.createElement("label");
-  const isSelect = type && typeof type === "object";
-  const input = document.createElement(isSelect ? "select" : "input");
-  if (isSelect) {
+  const options = type && typeof type === "object";
+  const input = document.createElement(options ? "select" : type === "textarea" ? "textarea" : "input");
+  if (options) {
     input.add(new Option("—",""));
     for (const [value,name] of Object.entries(type)) input.add(new Option(name,value));
-  } else input.type = type ?? "text";
-  if (type === "checkbox") input.checked = !!previous;
-  else if (typeof previous !== "object") input.value = previous ?? "";
-  input.addEventListener("change", () => {
-    let data;
-    try { data = JSON.parse(params.value); } catch { return; }
-    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  } else if (type !== "textarea") {
+    input.type = ["value",undefined].includes(type) ? "text" : type;
+    if (type === "number") input.step = "any";
+  } else input.rows = 3;
+  const displayed = format ? format(previous,config) : previous;
+  if (type === "checkbox") input.checked = !!displayed;
+  else if (typeof displayed !== "object") input.value = displayed ?? "";
+  const initial = type === "checkbox" ? input.checked : input.value;
+  label.append(title,input);
+  return {label,write(data) {
+    const next = type === "checkbox" ? input.checked : input.value;
+    if (next === initial) return;
     let target = data;
     for (const [index,part] of keys.slice(0,-1).entries()) {
       if (!target[part] || typeof target[part] !== "object") {
@@ -1162,123 +1239,381 @@ function excelQuickField([key,title,type],config,params) {
       target = target[part];
     }
     const last = keys.at(-1);
-    if (type === "checkbox") target[last] = input.checked;
-    else if (!input.value) target[last] = null;
+    if (type === "checkbox") target[last] = next;
+    else if (!next && type === "number") delete target[last];
+    else if (parse) target[last] = parse(next);
+    else if (type === "value") target[last] = /^(TRUE|FALSE)$/i.test(next) ? /^TRUE$/i.test(next) : excelInputValue(next);
     else if (type === "number") target[last] = input.valueAsNumber;
-    else target[last] = input.value;
-    params.value = JSON.stringify(data,null,2);
-  });
-  label.append(title,input);
-  return label;
+    else target[last] = next;
+  }};
 }
 
-function excelCommandDialog(read, apply, exportCsv) {
-  const dialog = document.createElement("dialog");
-  dialog.className = "excel-command";
-  dialog.innerHTML = `
-    <div class="excel-command-heading"><h2>Інструменти Excel</h2><button class="button secondary" type="button" data-close>Закрити</button></div>
-    <p data-current></p>
-    <div class="excel-command-select">
-      <label>Категорія<select data-category></select></label>
-      <label>Команда<select data-command></select></label>
+function excelPanelData(params) {
+  const data = JSON.parse(params, (key,value) => {
+    if (["__proto__","prototype","constructor"].includes(key)) throw Error("Неприпустима назва параметра.");
+    return value;
+  });
+  if (!data || Array.isArray(data) || typeof data !== "object") throw Error("Параметри мають бути об’єктом.");
+  return data;
+}
+
+function excelWorkspacePanel(host, name, context, defaults, apply, close) {
+  const action = excelCommands[name];
+  const panel = document.createElement("aside");
+  panel.className = "excel-panel";
+  panel.setAttribute("aria-label",name);
+  panel.innerHTML = `
+    <div class="excel-panel-heading">
+      <h2></h2>
+      <button class="excel-panel-close" type="button" aria-label="Закрити панель">×</button>
     </div>
-    <div class="excel-quick-fields" data-quick></div>
-    <details class="excel-command-params" data-details>
-      <summary>Параметри JSON</summary>
-      <label>Параметри JSON<textarea data-params rows="10" spellcheck="false"></textarea></label>
-      <button class="button secondary" type="button" data-example>Підставити приклад</button>
-    </details>
-    <label data-file-label hidden>Зображення<input type="file" accept="image/png,image/jpeg,image/gif" data-image></label>
-    <label data-password-label hidden>Пароль для Excel<input type="password" autocomplete="new-password" data-password></label>
-    <p class="excel-command-message" data-result role="status" aria-live="polite"></p>
-    <div class="excel-command-actions">
-      <label>Роздільник CSV<select data-delimiter><option value=",">Кома</option><option value=";">Крапка з комою</option><option value="&#9;">Табуляція</option></select></label>
-      <button class="button secondary" type="button" data-csv>Експорт аркуша в CSV</button>
-      <button class="button primary" type="button" data-apply>Застосувати</button>
-    </div>`;
-  const field = name => dialog.querySelector(`[data-${name}]`);
-  const category = field("category");
-  const command = field("command");
+    <p class="excel-panel-context"></p>
+    <form>
+      <fieldset>
+        <div class="excel-panel-fields"></div>
+        <label data-file-label hidden>Зображення<input type="file" accept="image/png,image/jpeg,image/gif" data-image></label>
+        <label data-password-label hidden>Пароль для Excel<input type="password" autocomplete="new-password" data-password></label>
+        <details class="excel-command-params">
+          <summary>Розширені параметри</summary>
+          <label>Параметри ExcelJS<textarea data-params rows="8" spellcheck="false"></textarea></label>
+          <button class="button secondary" type="button" data-example>Завантажити приклад</button>
+        </details>
+        <p data-result role="status" hidden></p>
+        <button class="button primary" type="submit">Застосувати</button>
+      </fieldset>
+    </form>`;
+  panel.querySelector("h2").textContent = name;
+  panel.querySelector(".excel-panel-context").textContent = `${context.sheet.name} · ${context.range}`;
+  panel.querySelector(".excel-panel-close").onclick = close;
+  const field = key => panel.querySelector(`[data-${key}]`);
   const params = field("params");
   const result = field("result");
-  let running = false;
+  let fields;
   function showFields(config) {
-    const fields = excelQuickFields[command.value] ?? [];
-    field("quick").replaceChildren(...fields.map(item => excelQuickField(item,config,params)));
-    return fields.length;
+    fields = excelWorkspaceFields[name].map(item => excelFormField(item,config));
+    panel.querySelector(".excel-panel-fields").replaceChildren(...fields.map(item=>item.label));
   }
-  params.addEventListener("change", () => {
-    try { showFields(JSON.parse(params.value)); } catch {}
-  });
-  const selected = () => excelCommands[Number(category.value)][1][command.value];
-  const setOptions = (select, values) => select.replaceChildren(...values.map(([value, name]) => new Option(name,value)));
-  const context = () => {
-    const current = read();
-    field("current").textContent = `${current.sheet.name} · ${current.address}`;
-    return current;
-  };
-  const display = (example = false) => {
-    const action = selected();
-    const current = context();
-    const config = example || !action.read ? action.example : action.read(current);
-    params.value = JSON.stringify(config,(_, value) => value === "@" ? current.address : value,2);
-    field("details").open = !showFields(JSON.parse(params.value));
-    field("file-label").hidden = !action.image;
-    field("password-label").hidden = !action.password;
-    field("image").value = "";
-    field("password").value = "";
-    result.textContent = "";
-  };
-  const selectCategory = () => {
-    setOptions(command,Object.keys(excelCommands[Number(category.value)][1]).map(name => [name,name]));
-    display();
-  };
-  function close() {
-    if (!running) dialog.close();
+  function showData(data) {
+    params.value = JSON.stringify(data,(_,value) => value === "@" ? context.range : value,2);
+    showFields(excelPanelData(params.value));
   }
-  async function run(action) {
-    if (running) return;
-    running = true;
-    const controls = Array.from(dialog.querySelectorAll("button,input,textarea,select"));
-    controls.forEach(control => { control.disabled = true; });
-    result.classList.remove("error");
-    result.textContent = "Обробка…";
+  params.addEventListener("focus",()=> {
     try {
-      result.textContent = await action();
-      context();
+      const data = excelPanelData(params.value);
+      fields.forEach(item=>item.write(data));
+      params.value = JSON.stringify(data,null,2);
+    } catch {}
+  });
+  params.addEventListener("change",()=> {
+    try { showFields(excelPanelData(params.value)); } catch {}
+  });
+  field("example").onclick = () => showData(action.example);
+  field("file-label").hidden = !action.image;
+  field("password-label").hidden = !action.password;
+  showData(defaults);
+  const form = panel.querySelector("form");
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const buttons = panel.querySelector("fieldset");
+    if (buttons.disabled) return;
+    try {
+      const data = excelPanelData(params.value);
+      fields.forEach(item=>item.write(data));
+      if (name === "Перевірка даних") {
+        if (data.remove) data.validation = null;
+        else if (data.validation?.type === "any") {
+          delete data.validation.formulae;
+          delete data.validation.operator;
+        } else if (typeof data.validation?.formulae === "string") {
+          const values = excelLines(data.validation.formulae);
+          if (data.validation.type === "list" && !/^=/.test(values[0] ?? "")) {
+            if (!values.length) throw Error("Додайте щонайменше один варіант списку.");
+            if (values.some(value=>/[",]/.test(value)) || values.join(",").length > 253) {
+              throw Error("Для довгого списку або варіантів із комами чи лапками вкажіть діапазон, наприклад =A1:A10.");
+            }
+            data.validation.formulae = ['"'+values.join(",")+'"'];
+          } else {
+            data.validation.formulae = values.map(value=>value.replace(/^=/,"")).map(excelInputValue);
+          }
+        }
+      }
+      buttons.disabled = true;
+      await apply(action,data,field("image").files[0],field("password").value);
+      close();
     } catch (error) {
-      result.classList.add("error");
+      result.hidden = false;
       result.textContent = error.message || "Не вдалося виконати команду.";
-    } finally {
-      running = false;
       field("password").value = "";
-      controls.forEach(control => { control.disabled = false; });
+    } finally { buttons.disabled = false; }
+  };
+  panel.addEventListener("keydown",event=> {
+    if (event.key === "Escape" && !form.querySelector("fieldset").disabled) {
+      event.preventDefault();
+      close();
     }
+  });
+  host.append(panel);
+  panel.querySelector(".excel-panel-fields input, .excel-panel-fields select, .excel-panel-fields textarea")?.focus();
+  return panel;
+}
+
+const excelStructureItems = {
+  "row-above":"Вставити рядок над",
+  "row-below":"Вставити рядок під",
+  "col-left":"Вставити стовпець ліворуч",
+  "col-right":"Вставити стовпець праворуч",
+  "cell-down":"Вставити клітинку зі зсувом вниз",
+  "cell-right":"Вставити клітинку зі зсувом вправо",
+  "row-delete":"Видалити рядок",
+  "col-delete":"Видалити стовпець",
+  "cell-up":"Видалити клітинку зі зсувом вгору",
+  "cell-left":"Видалити клітинку зі зсувом вліво"
+};
+
+function excelPopup(workspace) {
+  const menu = document.createElement("div");
+  menu.className = "excel-popup";
+  menu.popover = "manual";
+  menu.setAttribute("role","menu");
+  workspace.append(menu);
+  let trigger;
+  let focusTarget;
+  let outside;
+  function hide(focus = false) {
+    if (!menu.matches(":popover-open")) return;
+    menu.hidePopover();
+    outside?.abort();
+    trigger?.setAttribute("aria-expanded","false");
+    if (focus) focusTarget?.focus({preventScroll:true});
   }
-  field("close").onclick = close;
-  dialog.addEventListener("cancel", event => { if (running) event.preventDefault(); });
-  category.onchange = selectCategory;
-  command.onchange = () => display();
-  field("example").onclick = () => display(true);
-  field("apply").onclick = () => run(async () => {
-    const current = selected();
-    const config = JSON.parse(params.value, (key,value) => {
-      if (["__proto__","prototype","constructor"].includes(key)) throw Error("Неприпустима назва параметра.");
-      return value;
+  menu.addEventListener("keydown",event=> {
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (event.key === "Escape") event.preventDefault();
+      hide(true);
+      return;
+    }
+    const items = [...menu.querySelectorAll("button:not(:disabled)")];
+    const current = items.indexOf(document.activeElement);
+    const next = {
+      ArrowDown:(current+1)%items.length,
+      ArrowUp:(current+items.length-1)%items.length,
+      Home:0,
+      End:items.length-1
+    }[event.key];
+    if (next != null) {
+      event.preventDefault();
+      items[next]?.focus();
+    }
+  });
+  function show(sections, {origin, point, focus = origin, label}) {
+    if (trigger === origin && menu.matches(":popover-open")) {
+      hide(true);
+      return;
+    }
+    hide();
+    trigger = origin?.hasAttribute("aria-haspopup") ? origin : null;
+    focusTarget = focus;
+    menu.setAttribute("aria-label",label ?? origin?.textContent.trim() ?? "Дії для виділення");
+    menu.replaceChildren();
+    for (const section of sections.filter(section=>section.length)) {
+      if (menu.childElementCount) {
+        const separator = document.createElement("hr");
+        separator.setAttribute("role","separator");
+        menu.append(separator);
+      }
+      for (const [title,action] of section) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.textContent = title;
+        item.setAttribute("role","menuitem");
+        item.tabIndex = -1;
+        item.disabled = !action;
+        item.onclick = () => {
+          hide(true);
+          action();
+        };
+        menu.append(item);
+      }
+    }
+    const rect = origin?.getBoundingClientRect();
+    const x = point?.x ?? rect?.left ?? 8;
+    const y = point?.y ?? rect?.bottom ?? 8;
+    menu.showPopover();
+    outside = new AbortController();
+    document.addEventListener("pointerdown",event=> {
+      if (!menu.contains(event.target) && !trigger?.contains(event.target)) hide();
+    },{signal:outside.signal});
+    trigger?.setAttribute("aria-expanded","true");
+    menu.style.left = `${Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))}px`;
+    const availableTop = rect?.top ?? y;
+    const top = y+menu.offsetHeight <= innerHeight-8 ? y : Math.max(8,availableTop-menu.offsetHeight);
+    menu.style.top = `${top}px`;
+    menu.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+  }
+  return {show,hide};
+}
+
+function excelMenuButton(label, open, {className = "excel-menu-trigger", display = label} = {}) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = display;
+  button.title = label;
+  button.setAttribute("aria-label",label);
+  button.setAttribute("aria-haspopup","menu");
+  button.setAttribute("aria-expanded","false");
+  button.onclick = () => open(button);
+  button.onkeydown = event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      open(button);
+    }
+  };
+  return button;
+}
+
+function excelWorkspaceMenus(ribbon, popup, actions) {
+  const {command,structure,direct,restore} = actions;
+  const entry = name => [name,()=>command(name)];
+  const define = (label, name, data) => [label,()=>command(name,data)];
+  const structural = (...keys) => keys.map(key=>[excelStructureItems[key],()=>structure(key)]);
+  const menu = [
+    ["Файл",[
+      [["Нова таблиця",()=>bb("sheet")],["Відкрити XLSX або CSV…",()=>Fu.click()],["Завантажити XLSX",()=>ju.click()],["Завантажити CSV…",actions.csv]],
+      ["Властивості книги","Вигляд книги"].map(entry),
+      ["Параметри друку","Колонтитули","Розриви сторінок"].map(entry)
+    ]],
+    ["Редагування",[
+      [["Копіювати",actions.copy],["Вирізати",actions.cut],["Вставити",actions.paste],["Очистити вміст",actions.clear]],
+      ["Значення діапазону","Матриця значень"].map(entry),
+      structural("row-delete","col-delete","cell-up","cell-left")
+    ]],
+    ["Вигляд",[
+      [["Закріпити 1 рядок",()=>direct("Вигляд аркуша й закріплення",current=>excelPinnedView(current,1,undefined))],
+       ["Закріпити 1 стовпець",()=>direct("Вигляд аркуша й закріплення",current=>excelPinnedView(current,undefined,1))],
+       ["Зняти закріплення",()=>direct("Вигляд аркуша й закріплення",current=>excelPinnedView(current,0,0))],
+       ["Лінії сітки",()=>direct("Вигляд аркуша й закріплення",current=>({views:[{...current.sheet.views?.[0],showGridLines:current.sheet.views?.[0]?.showGridLines === false}]}))],
+       entry("Вигляд аркуша й закріплення")],
+      [define("Групування рядків і стовпців…","Розмір, видимість і групування")]
+    ]],
+    ["Вставлення",[
+      structural("row-above","row-below","col-left","col-right","cell-down","cell-right"),
+      ["Додати або дублювати рядки","Посилання","Примітка до клітинки","Зображення на аркуші","Структурована таблиця"].map(entry),
+      ["Формула з кешованим результатом","Спільна або масивна формула"].map(entry)
+    ]],
+    ["Формат",[
+      [entry("Стиль клітинок"),entry("Форматований текст"),entry("Об’єднати або роз’єднати")],
+      [entry("Умовне форматування"),entry("Розмір, видимість і групування")]
+    ]],
+    ["Дані",[
+      ["Автофільтр","Іменовані діапазони","Перевірка даних","Редагувати структуровану таблицю","Захист аркуша в Excel"].map(entry)
+    ]],
+    ["Аркуш",[
+      [["Додати аркуш",actions.addSheet],define("Додати аркуш із назвою…","Додати аркуш"),entry("Керувати аркушем"),entry("Властивості аркуша")]
+    ]]
+  ];
+  const bar = document.createElement("nav");
+  bar.className = "excel-menu-bar";
+  bar.setAttribute("aria-label","Меню таблиці");
+  for (const [title, sections] of menu) {
+    const button = excelMenuButton(title,origin=> {
+      const current = title === "Редагування" ? [
+        [["Скасувати структурну зміну",actions.canUndo() ? ()=>restore(false) : null],["Повторити структурну зміну",actions.canRedo() ? ()=>restore(true) : null]],...sections
+      ] : title === "Аркуш" ? [...sections,actions.hiddenSheets()] : sections;
+      popup.show(current,{origin,label:title});
     });
-    if (!config || Array.isArray(config) || typeof config !== "object") throw Error("Параметри мають бути об’єктом JSON.");
-    await apply(current,config,field("image").files[0],field("password").value);
-    return "Зміну застосовано до книги. Завантажте XLSX, щоб зберегти її.";
-  });
-  field("csv").onclick = () => run(async () => {
-    await exportCsv(field("delimiter").value);
-    return "CSV активного аркуша підготовлено до завантаження.";
-  });
-  setOptions(category,excelCommands.map(([name],index) => [String(index),name]));
-  selectCategory();
-  dialog.addEventListener("close", () => dialog.remove(), {once:true});
-  document.body.append(dialog);
-  dialog.showModal();
+    bar.append(button);
+  }
+  bar.onkeydown = event => {
+    const items = [...bar.children];
+    const index = items.indexOf(event.target);
+    if (index < 0 || !["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length-1 :
+      (index+items.length+(event.key === "ArrowRight" ? 1 : -1))%items.length;
+    items[next].focus();
+  };
+  ribbon.prepend(bar);
+}
+
+function excelPinnedView({sheet}, rows, columns) {
+  const view = sheet.views?.[0] ?? {};
+  const pinnedRows = rows ?? (view.state === "frozen" ? view.ySplit ?? 0 : 0);
+  const pinnedColumns = columns ?? (view.state === "frozen" ? view.xSplit ?? 0 : 0);
+  const {topLeftCell,...options} = view;
+  return {views:[{...options,state:pinnedRows || pinnedColumns ? "frozen" : "normal",ySplit:pinnedRows,xSplit:pinnedColumns}]};
+}
+
+function excelWorkspaceFormats(ribbon, popup, format, command) {
+  const numberFormats = {General:"Автоматичний","0":"Ціле число","#,##0.00":"Число","0.00%":"Відсотки",'#,##0.00" ₴"':"Гривня","dd.mm.yyyy":"Дата","hh:mm":"Час","@":"Текст"};
+  const border = {style:"thin",color:{argb:"FF657392"}};
+  const borders = ["top","bottom","left","right"];
+  const group = (...tools) => {
+    const element = document.createElement("div");
+    element.className = "tool-group";
+    element.append(...tools);
+    ribbon.append(element);
+  };
+  const button = (label, display, action) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.title = label;
+    element.setAttribute("aria-label",label);
+    element.className = "excel-ribbon-button";
+    element.textContent = display;
+    element.onclick = action;
+    return element;
+  };
+  const dropdown = (label, display, entries) => excelMenuButton(label,origin=>popup.show([entries],{origin,label}),{className:"excel-ribbon-button excel-ribbon-dropdown",display});
+  const select = (label, options, apply) => {
+    const element = document.createElement("select");
+    element.title = label;
+    element.setAttribute("aria-label",label);
+    element.add(new Option(label,""));
+    for (const [value,name] of Object.entries(options)) element.add(new Option(name,value));
+    element.onchange = () => { if (element.value) apply(element.value); };
+    return element;
+  };
+  const fonts = {"Aptos":"Aptos","Arial":"Arial","Calibri":"Calibri","Georgia":"Georgia","Times New Roman":"Times New Roman","Verdana":"Verdana"};
+  const font = select("Шрифт",fonts,value=>format({font:{name:value}}));
+  const size = select("Розмір",Object.fromEntries([8,9,10,11,12,14,16,18,20,24,28,32,36,48].map(size=>[size,size])),value=>format({font:{size:Number(value)}}));
+  const color = (title, display, change) => {
+    const label = document.createElement("label");
+    label.className = "excel-color";
+    label.title = title;
+    const input = document.createElement("input");
+    input.type = "color";
+    input.setAttribute("aria-label",title);
+    input.value = "#242b43";
+    input.onchange = () => change(input.value);
+    label.append(display,input);
+    return label;
+  };
+  const underline = button("Підкреслення","U",()=>format(cell=>({font:{underline:!cell.font?.underline}})));
+  underline.classList.add("excel-underline");
+  const strike = button("Закреслення","S",()=>format(cell=>({font:{strike:!cell.font?.strike}})));
+  strike.classList.add("excel-strike");
+  const wrap = button("Перенесення тексту","↵",()=>format(cell=>({alignment:{wrapText:!cell.alignment?.wrapText}})));
+  group(dropdown("Формат числа","123",Object.entries(numberFormats).map(([value,label])=>[label,()=>format({numFmt:value})])),font,size);
+  group(underline,strike,color("Колір тексту","А",value=>format({font:{color:{argb:"FF"+value.slice(1).toUpperCase()}}})),color("Колір заливки","▧",value=>format({fill:excelSolidFill(value)})));
+  group(
+    dropdown("Межі клітинок","▦",[
+      ["Усі межі",()=>format({border:Object.fromEntries(borders.map(side=>[side,border]))})],
+      ["Нижня межа",()=>format({border:{bottom:border}})],
+      ["Прибрати межі",()=>format({border:Object.fromEntries(borders.map(side=>[side,{}]))})]
+    ]),
+    dropdown("Вирівнювання","≡",Object.entries(excelCellAlignment).map(([value,label])=>[label,()=>format({alignment:{horizontal:value}})])),
+    wrap,
+    button("Об’єднати або роз’єднати","⊞",()=>command("Об’єднати або роз’єднати"))
+  );
+  group(button("Додати посилання","↗",()=>command("Посилання")),button("Автофільтр","▽",()=>command("Автофільтр")));
+  return cell => {
+    font.value = cell.font?.name ?? "";
+    size.value = cell.font?.size ?? "";
+    underline.setAttribute("aria-pressed",String(!!cell.font?.underline));
+    strike.setAttribute("aria-pressed",String(!!cell.font?.strike));
+    wrap.setAttribute("aria-pressed",String(!!cell.alignment?.wrapText));
+  };
 }
 
 function excelCsvDecimal(value) {
@@ -1424,16 +1759,6 @@ async function excelCsvExport(sheet,delimiter,title) {
   setTimeout(() => URL.revokeObjectURL(url),30000);
 }
 
-function mountExcelCommandButton(toolbar, show) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "button secondary excel-command-button";
-  button.textContent = "Інструменти Excel";
-  button.addEventListener("click",show);
-  toolbar.append(button);
-  toolbar.parentElement.prepend(toolbar);
-}
-
 async function excelLoadWorkbook(book,buffer) {
   const zip = await Ri.default.loadAsync(buffer);
   const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo),book.xlsx.load(buffer)]);
@@ -1496,14 +1821,34 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 `:["STYLE","SCRIPT","IFRAME","TEMPLATE","SVG","OBJECT","TABLE"].includes(u.tagName)||(o+=Tu(u)));return o}function ub(t,o){let u=/^(\S+)\s+(solid|dashed|dotted|double)\s+(.+)$/.exec(t);if(!u)return;let s=Vr(u[1])??1;return s?{style:u[2]==="solid"?s>=3?"thick":s>=2?"medium":"thin":u[2],color:o(u[3])}:void 0}function hb(t,o,u){let s=o(t),r=s.mask,n={},i=t;for(;i;){let g=o(i),m=g["font-family"]||i.getAttribute("face");m&&(n.name=m.split(",")[0].trim().replace(/^["']|["']$/g,""));let w=i.tagName==="FONT"?Number(i.getAttribute("size")):0,_=Vr(g["font-size"])??[0,10,13,16,18,24,32,48][w];_&&(n.size=Math.min(409,Math.round(_*75)/100));let C=g["font-weight"];C&&(n.bold=C==="bold"||parseInt(C,10)>=600),g["font-style"]&&(n.italic=/italic|oblique/.test(g["font-style"])),["B","STRONG"].includes(i.tagName)&&(n.bold=!0),["I","EM"].includes(i.tagName)&&(n.italic=!0);let N=g["text-decoration-line"]||g["text-decoration"];(N.includes("underline")||i.tagName==="U")&&(n.underline=!0),(N.includes("line-through")||["S","STRIKE","DEL"].includes(i.tagName))&&(n.strike=!0),n.color=u(g.color||i.getAttribute("color"))??n.color,i=i.children.length===1&&!Array.from(i.childNodes).some(R=>R.nodeType===Node.TEXT_NODE&&R.data.trim())?i.firstElementChild:null}let e=u(s["background-color"]||t.getAttribute("bgcolor")),l={},h=s["text-align"]||t.getAttribute("align");["left","center","right","justify"].includes(h)&&(l.horizontal=h);let c=s["vertical-align"]||t.getAttribute("valign");["top","middle","bottom"].includes(c)&&(l.vertical=c),["normal","pre-wrap","pre-line","break-spaces"].includes(s["white-space"])&&(l.wrapText=!0),(["nowrap","pre"].includes(s["white-space"])||t.hasAttribute("nowrap"))&&(l.wrapText=!1);let a={};for(let g of["top","right","bottom","left"]){let m=ub(s["border-"+g],u);m&&(a[g]=m)}let f=t.getAttribute("sdnum")?.match(/^[^;]*;[^;]*;([\s\S]*)$/i)?.[1],p;try{p=JSON.parse(Cu(t,"data-sheets-numberformat"))?.["2"]}catch{}let d=r??f??p;return{...Object.values(n).some(g=>g!==void 0)?{font:n}:{},...e?{fill:{type:"pattern",pattern:"solid",fgColor:e}}:{},...Object.keys(a).length?{border:a}:{},...Object.keys(l).length?{alignment:l}:{},...typeof d=="string"&&d?{numFmt:d}:{}}}function db(t){let o=t?.trim();return o&&/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(o)&&Number.isFinite(Number(o))?Number(o):void 0}function Cu(t,o){return t.getAttribute(o)??t.querySelector(`[${o}]`)?.getAttribute(o)??null}function fb(t,o,u,s){if(u==="@")return o||null;if(["#N/A","#REF!","#VALUE!","#DIV/0!","#NUM!","#NAME?","#NULL!"].includes(o))return{error:o};if(/^(?:Err:|Помилка:)\s*\d+$/i.test(o))return o;try{let n=JSON.parse(Cu(t,"data-sheets-value"));if(n?.["1"]===2)return String(n[2]??"");if(n?.["1"]===3&&Number.isFinite(n[3]))return n[3]-(s&&ln(u)?1462:0);if(n?.["1"]===4)return!!n[4]}catch{}let r=db(t.getAttribute("sdval")??t.getAttribute("x:num"));return r!==void 0?r-(s&&ln(u)?1462:0):t.hasAttribute("x:bool")?t.getAttribute("x:bool")==="1":o===""||/^[\u00a0\s]+$/.test(o)?null:o}function pb(t){let o=[],u=t.replace(/\r\n?/g,`
 `).replace(/\n$/,""),s="",r=0,n=0,i=!1;for(let e=0;e<=u.length;e++){let l=u[e];l==='"'&&(i||s==="")?i&&u[e+1]==='"'?(s+='"',e++):i&&(u[e+1]===void 0||/[\t\n]/.test(u[e+1]))?i=!1:!i&&/[\t\n]/.test(u)&&/"(?:[\t\n]|$)/.test(u.slice(e+1))?i=!0:s+=l:l===void 0||!i&&(l==="	"||l===`
 `)?(o.push({row:r,col:n,text:s}),s="",l===`
-`?(r++,n=0):n++):s+=l}return{cells:o,rows:[],cols:[],formatted:!1}}function Au(t,o){let u=t.getData("text/html");if(u){let r=document.createElement("template");r.innerHTML=u;let n=r.content.querySelector("table");if(n){let i=lb(r.content),e=cb(),l=[],h=[],c=[],a=[],f=0;for(let p of n.querySelectorAll(":scope > col, :scope > colgroup")){let d=Vr(i(p).width||p.getAttribute("width"));for(let g of p.children.length?p.children:[p]){let m=Vr(i(g).width||g.getAttribute("width"))??d;for(let w=0;w<g.span;w++)c.push(m)}}if(Array.from(n.rows).forEach((p,d,g)=>{h[d]=Vr(i(p).height||p.getAttribute("height"));let m=0;for(let w of p.cells){for(;(a[m]??0)>d;)m++;let _=Math.min(w.rowSpan||g.length-d,g.length-d),C=w.colSpan;for(let O=0;O<C;O++)a[m+O]=d+_;let N=hb(w,i,e),B=Tu(w).replace(/\u00a0/g," "),R=fb(w,B,N.numFmt,o);!h[d]&&_===1&&(h[d]=Vr(i(w).height||w.getAttribute("height"))),!c[m]&&C===1&&(c[m]=Vr(i(w).width||w.getAttribute("width"))),l.push({row:d,col:m,down:_,across:C,value:R,style:N}),m+=C,f=Math.max(f,m)}}),l.length&&f)return{cells:l,rows:h,cols:c,formatted:!0}}}let s=t.getData("text/plain");return s||t.types.includes("text/plain")?pb(s):null}var Mu=48,mb=42,Ru="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";function Ro(t=!1){let o=new Mo.default.Workbook,u=o.addWorksheet(t?"\u0412\u0438\u0442\u0440\u0430\u0442\u0438":"\u0410\u0440\u043A\u0443\u0448 1");if(t){u.addRows([["\u0421\u0442\u0430\u0442\u0442\u044F \u0432\u0438\u0442\u0440\u0430\u0442","\u041F\u043B\u0430\u043D, \u0433\u0440\u043D","\u0424\u0430\u043A\u0442, \u0433\u0440\u043D","\u0421\u0442\u0430\u0442\u0443\u0441"],["\u041C\u0430\u0442\u0435\u0440\u0456\u0430\u043B\u0438",8e3,7400,"\u0413\u043E\u0442\u043E\u0432\u043E"],["\u0414\u0438\u0437\u0430\u0439\u043D",12e3,12e3,"\u0413\u043E\u0442\u043E\u0432\u043E"],["\u0422\u0435\u0441\u0442\u0443\u0432\u0430\u043D\u043D\u044F",5500,2600,"\u0423 \u0440\u043E\u0431\u043E\u0442\u0456"],["\u0420\u0435\u0437\u0435\u0440\u0432",4500,0,"\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u043E"],["\u0420\u0430\u0437\u043E\u043C",{formula:"SUM(B2:B5)",result:3e4},{formula:"SUM(C2:C5)",result:22e3}]]),[25,16,16,19].forEach((r,n)=>{u.getColumn(n+1).width=r}),u.getRow(1).eachCell(r=>{r.font={bold:!0,color:{argb:"FF155340"}},r.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFE1F4EC"}}}),u.getRow(6).font={bold:!0};let s=o.addWorksheet("\u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0438");s.getColumn(1).width=45,s.addRow(["\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u0434\u043E \u0431\u044E\u0434\u0436\u0435\u0442\u0443"]),s.addRow(["\u0421\u0443\u043C\u0438 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u0443 \u0433\u0440\u0438\u0432\u043D\u044F\u0445."])}return o}async function Nu(t){let o=new Mo.default.Workbook,[,u]=await Promise.all([excelLoadWorkbook(o,t),xu(t)]);if(!o.worksheets.some(s=>s.state==="visible"))throw new Error("Missing worksheet");return{book:o,package:u}}async function Pu(t){return t.package?new Blob([await Eu(t)],{type:Ru}):(t.book.calcProperties.fullCalcOnLoad??=!0,new Blob([await excelWriteWorkbook(t.book)],{type:Ru}))}function Co(t){let o=t.model,u=[];for(let s of o.rows)for(let r of s.cells)if(r.shareType==="array"){let n=Or(r.ref??r.address);n&&u.push(n)}return{merges:o.merges.map(Or).filter(Boolean),arrayRanges:u,rules:pu(t)}}function Ou(t,o,u){return o>=t.top&&o<=t.bottom&&u>=t.left&&u<=t.right}function Iu(t,o,u,s){let r=[];for(let n=t;n<=u&&r.length<o;n++)s(n)||r.push(n);return r}function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-n])for(let e=r;e>=1&&e<=u;e+=i)if(!s(e))return e;return r}function Du(t,o){let{workspace:u,toolbar:s,stats:r,hint:n,changed:i,notify:e}=o,l=t.book,h=()=>l.worksheets.filter(z=>z.state==="visible"),c=l.getWorksheet(t.sheetId)??h()[0],a=t.position??{row:1,col:1},f=1,p=1,d=Co(c),g=[],m=[],w=new Map,_,C,N,structuralUndo=[],structuralRedo=[],structureBusy=false,undoButton,redoButton,axisSelection=null;u.className="workspace sheet-workspace",u.innerHTML=`
+`?(r++,n=0):n++):s+=l}return{cells:o,rows:[],cols:[],formatted:!1}}function Au(t,o){let u=t.getData("text/html");if(u){let r=document.createElement("template");r.innerHTML=u;let n=r.content.querySelector("table");if(n){let i=lb(r.content),e=cb(),l=[],h=[],c=[],a=[],f=0;for(let p of n.querySelectorAll(":scope > col, :scope > colgroup")){let d=Vr(i(p).width||p.getAttribute("width"));for(let g of p.children.length?p.children:[p]){let m=Vr(i(g).width||g.getAttribute("width"))??d;for(let w=0;w<g.span;w++)c.push(m)}}if(Array.from(n.rows).forEach((p,d,g)=>{h[d]=Vr(i(p).height||p.getAttribute("height"));let m=0;for(let w of p.cells){for(;(a[m]??0)>d;)m++;let _=Math.min(w.rowSpan||g.length-d,g.length-d),C=w.colSpan;for(let O=0;O<C;O++)a[m+O]=d+_;let N=hb(w,i,e),B=Tu(w).replace(/\u00a0/g," "),R=fb(w,B,N.numFmt,o);!h[d]&&_===1&&(h[d]=Vr(i(w).height||w.getAttribute("height"))),!c[m]&&C===1&&(c[m]=Vr(i(w).width||w.getAttribute("width"))),l.push({row:d,col:m,down:_,across:C,value:R,style:N}),m+=C,f=Math.max(f,m)}}),l.length&&f)return{cells:l,rows:h,cols:c,formatted:!0}}}let s=t.getData("text/plain");return s||t.types.includes("text/plain")?pb(s):null}var Mu=48,mb=42,Ru="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";function Ro(t=!1){let o=new Mo.default.Workbook,u=o.addWorksheet(t?"\u0412\u0438\u0442\u0440\u0430\u0442\u0438":"\u0410\u0440\u043A\u0443\u0448 1");if(t){u.addRows([["\u0421\u0442\u0430\u0442\u0442\u044F \u0432\u0438\u0442\u0440\u0430\u0442","\u041F\u043B\u0430\u043D, \u0433\u0440\u043D","\u0424\u0430\u043A\u0442, \u0433\u0440\u043D","\u0421\u0442\u0430\u0442\u0443\u0441"],["\u041C\u0430\u0442\u0435\u0440\u0456\u0430\u043B\u0438",8e3,7400,"\u0413\u043E\u0442\u043E\u0432\u043E"],["\u0414\u0438\u0437\u0430\u0439\u043D",12e3,12e3,"\u0413\u043E\u0442\u043E\u0432\u043E"],["\u0422\u0435\u0441\u0442\u0443\u0432\u0430\u043D\u043D\u044F",5500,2600,"\u0423 \u0440\u043E\u0431\u043E\u0442\u0456"],["\u0420\u0435\u0437\u0435\u0440\u0432",4500,0,"\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u043E"],["\u0420\u0430\u0437\u043E\u043C",{formula:"SUM(B2:B5)",result:3e4},{formula:"SUM(C2:C5)",result:22e3}]]),[25,16,16,19].forEach((r,n)=>{u.getColumn(n+1).width=r}),u.getRow(1).eachCell(r=>{r.font={bold:!0,color:{argb:"FF155340"}},r.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFE1F4EC"}}}),u.getRow(6).font={bold:!0};let s=o.addWorksheet("\u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0438");s.getColumn(1).width=45,s.addRow(["\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u0434\u043E \u0431\u044E\u0434\u0436\u0435\u0442\u0443"]),s.addRow(["\u0421\u0443\u043C\u0438 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u0443 \u0433\u0440\u0438\u0432\u043D\u044F\u0445."])}return o}async function Nu(t){let o=new Mo.default.Workbook,[,u]=await Promise.all([excelLoadWorkbook(o,t),xu(t)]);if(!o.worksheets.some(s=>s.state==="visible"))throw new Error("Missing worksheet");return{book:o,package:u}}async function Pu(t){return t.package?new Blob([await Eu(t)],{type:Ru}):(t.book.calcProperties.fullCalcOnLoad??=!0,new Blob([await excelWriteWorkbook(t.book)],{type:Ru}))}function Co(t){let o=t.model,u=[];for(let s of o.rows)for(let r of s.cells)if(r.shareType==="array"){let n=Or(r.ref??r.address);n&&u.push(n)}return{merges:o.merges.map(Or).filter(Boolean),arrayRanges:u,rules:pu(t)}}function Ou(t,o,u){return o>=t.top&&o<=t.bottom&&u>=t.left&&u<=t.right}function Iu(t,o,u,s){let r=[];for(let n=t;n<=u&&r.length<o;n++)s(n)||r.push(n);return r}function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-n])for(let e=r;e>=1&&e<=u;e+=i)if(!s(e))return e;return r}function Du(t,o){let{workspace:u,toolbar:s,stats:r,hint:n,changed:i,notify:e}=o,l=t.book,h=()=>l.worksheets.filter(z=>z.state==="visible"),c=l.getWorksheet(t.sheetId)??h()[0],a=t.position??{row:1,col:1},f=1,p=1,d=Co(c),g=[],m=[],w=new Map,_,C,N,structuralUndo=[],structuralRedo=[],structureBusy=false,undoButton,redoButton,axisSelection=null,rangeAnchor=null,panel=null;u.className="workspace sheet-workspace",u.innerHTML=`
     <div class="formula-bar">
       <input class="cell-address" aria-label="\u0410\u0434\u0440\u0435\u0441\u0430 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438" spellcheck="false">
       <span class="formula-symbol" aria-hidden="true">\u0192x</span>
       <input class="formula-input" aria-label="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" placeholder="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" spellcheck="false">
     </div>
-    <div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div>
-    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>mu(z,G,c,t,d.rules),b=(z,G)=>`${xr(G)}${z}`;function v(){_=null,w=new Map,g=Iu(f,Mu,1048576,T),m=Iu(p,mb,16384,k);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{},ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set;if(axisSelection.type==="row"){for(let col of m){let td=w.get(b(axisSelection.index,col));if(td)cells.add(td)}j.querySelector(`th[data-row="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Рядок ${axisSelection.index}`}else{for(let row of g){let td=w.get(b(row,axisSelection.index));if(td)cells.add(td)}j.querySelector(`th[data-col="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Стовпець ${xr(axisSelection.index)}`}for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);for(let[rt,et]of $)et.setAttribute("aria-pressed",String(!!tt.font?.[rt]));r.textContent=`${c.name} \xB7 ${tt.address}`,J.textContent=`${xr(m[0]??p)}${g[0]??f}\u2013${xr(m.at(-1)??p)}${g.at(-1)??f}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection()}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),clearStructureHistory(),i(),!0}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&G.select()}function E(){R.value!==N&&I(R.value),R.value=N=Wr(P())}function F(){U.replaceChildren();for(let z of h()){let G=document.createElement("button");G.type="button",G.className="sheet-tab",G.textContent=z.name,G.setAttribute("aria-current",String(z.id===c.id)),G.addEventListener("click",()=>V(z)),U.append(G)}U.append(Dr("plus","\u0414\u043E\u0434\u0430\u0442\u0438 \u0430\u0440\u043A\u0443\u0448",()=>{let z=l.worksheets.length+1;for(;l.getWorksheet(`\u0410\u0440\u043A\u0443\u0448 ${z}`);)z++;V(l.addWorksheet(`\u0410\u0440\u043A\u0443\u0448 ${z}`)),i()}))}function V(z){q(!0),E(),t.sheetId=z.id,c=z,d=Co(z),f=p=1,v(),x(1,1),O.scrollTo(0,0),F()}function Q(){let z=document.createElement("div");return z.className="tool-group",s.append(z),z}function updateHistoryButtons(){if(undoButton)undoButton.disabled=structureBusy||!structuralUndo.length;if(redoButton)redoButton.disabled=structureBusy||!structuralRedo.length}function clearStructureHistory(){structuralUndo.length=0;structuralRedo.length=0;updateHistoryButtons()}async function snapshotStructure(){return{buffer:await excelWriteWorkbook(l),package:t.package,calcProperties:{...l.calcProperties},sheetId:c.id,sheetName:c.name,row:a.row,col:a.col,dirty:!!t.dirty}}async function restoreStructure(from,to){if(structureBusy||!from.length)return;structureBusy=true;updateHistoryButtons();Di(true);try{let current=await snapshotStructure(),state=from.at(-1),book=new Mo.default.Workbook();await excelLoadWorkbook(book,state.buffer);book.calcProperties=state.calcProperties;from.pop();to.push(current);l=t.book=book;t.package=state.package;c=book.getWorksheet(state.sheetId)??book.getWorksheet(state.sheetName)??book.worksheets[0];t.sheetId=c.id;a={row:state.row,col:state.col};t.dirty=state.dirty;d=Co(c);f=p=1;v();x(a.row,a.col,true);F();Bo()}catch(err){console.error(err);e("Не вдалося повернути зміну книги.",true)}finally{Di(false);structureBusy=false;updateHistoryButtons()}}function formulaBlocksStructure(){return excelHasSheetDependencies(l,c,true)}function moveCell(target,source){target.value=source.value==null?null:structuredClone(source.value);target.style=structuredClone(source.style)}function applyStructure(kind){
+    <div class="excel-sheet-body"><div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div></div>
+    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>mu(z,G,c,t,d.rules),b=(z,G)=>`${xr(G)}${z}`;function v(){_=null,w=new Map,g=Iu(f,Mu,1048576,T),m=Iu(p,mb,16384,k);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set;if(axisSelection.type==="row"){for(let col of m){let td=w.get(b(axisSelection.index,col));if(td)cells.add(td)}j.querySelector(`th[data-row="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Рядок ${axisSelection.index}`}else{for(let row of g){let td=w.get(b(row,axisSelection.index));if(td)cells.add(td)}j.querySelector(`th[data-col="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Стовпець ${xr(axisSelection.index)}`}for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);for(let[rt,et]of $)et.setAttribute("aria-pressed",String(!!tt.font?.[rt]));r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();refreshFormats(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),clearStructureHistory(),i(),!0}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&G.select()}function E(){R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
+    U.replaceChildren(Dr("plus","Додати аркуш",addSheet));
+    for (const sheet of h()) {
+      const group = document.createElement("div");
+      group.className = "sheet-tab-group";
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "sheet-tab";
+      tab.textContent = sheet.name;
+      tab.setAttribute("aria-current",String(sheet.id===c.id));
+      tab.onclick = ()=>V(sheet);
+      const menu = excelMenuButton("Дії аркуша "+sheet.name,origin=>showSheetMenu(sheet,origin),{className:"sheet-tab-menu",display:"▾"});
+      tab.oncontextmenu = event=> {
+        event.preventDefault();
+        showSheetMenu(sheet,menu);
+      };
+      group.append(tab,menu);
+      U.append(group);
+    }
+  }
+  function V(z){closePanel();popup.hide();rangeAnchor=axisSelection=null;q(!0),E(),t.sheetId=z.id,c=z,d=Co(z),f=p=1,v(),x(1,1),O.scrollTo(0,0),F()}function Q(){let z=document.createElement("div");return z.className="tool-group",ribbon.append(z),z}function updateHistoryButtons(){if(undoButton)undoButton.disabled=structureBusy||!structuralUndo.length;if(redoButton)redoButton.disabled=structureBusy||!structuralRedo.length}function clearStructureHistory(){structuralUndo.length=0;structuralRedo.length=0;updateHistoryButtons()}async function snapshotStructure(){return{buffer:await excelWriteWorkbook(l),package:t.package,calcProperties:{...l.calcProperties},sheetId:c.id,sheetName:c.name,row:a.row,col:a.col,dirty:!!t.dirty}}async function restoreStructure(from,to){if(structureBusy||!from.length)return;closePanel();rangeAnchor=axisSelection=null;structureBusy=true;updateHistoryButtons();Di(true);try{let current=await snapshotStructure(),state=from.at(-1),book=new Mo.default.Workbook();await excelLoadWorkbook(book,state.buffer);book.calcProperties=state.calcProperties;from.pop();to.push(current);l=t.book=book;t.package=state.package;c=book.getWorksheet(state.sheetId)??book.getWorksheet(state.sheetName)??book.worksheets[0];t.sheetId=c.id;a={row:state.row,col:state.col};t.dirty=state.dirty;d=Co(c);f=p=1;v();x(a.row,a.col,true);F();Bo()}catch(err){console.error(err);e("Не вдалося повернути зміну книги.",true)}finally{Di(false);structureBusy=false;updateHistoryButtons()}}function formulaBlocksStructure(){return excelHasSheetDependencies(l,c,true)}function moveCell(target,source){target.value=source.value==null?null:structuredClone(source.value);target.style=structuredClone(source.style)}function applyStructure(kind){
 let row=a.row,col=a.col,rowInsert=kind==="row-above"||kind==="row-below",rowDelete=kind==="row-delete",colInsert=kind==="col-left"||kind==="col-right",colDelete=kind==="col-delete",cellDown=kind==="cell-down"||kind==="cell-up",cellRight=kind==="cell-right"||kind==="cell-left";
 if(kind==="row-below")row++;
 if(kind==="col-right")col++;
@@ -1576,6 +1921,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
       a = keepPosition ? a : {row:1,col:1};
       d = Co(c);
       axisSelection = null;
+      if (!keepPosition) rangeAnchor = null;
       structuralUndo.push(before);
       if (structuralUndo.length > 10) structuralUndo.shift();
       structuralRedo.length = 0;
@@ -1590,17 +1936,379 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
     }
   }
 
-  function showExcelCommands() {
-    q(true);
-    E();
-    excelCommandDialog(
-      () => ({book:l,sheet:c,address:P().address}),
-      applyExcelCommand,
-      delimiter => excelCsvExport(c,delimiter,t.name)
-    );
+  function selectedRange() {
+    if (axisSelection?.type === "row") {
+      return `A${axisSelection.index}:${xr(Math.max(1,c.columnCount))}${axisSelection.index}`;
+    }
+    if (axisSelection?.type === "col") {
+      const col = xr(axisSelection.index);
+      return `${col}1:${col}${Math.max(1,c.rowCount)}`;
+    }
+    if (!rangeAnchor) return P().address;
+    const start = b(Math.min(rangeAnchor.row,a.row),Math.min(rangeAnchor.col,a.col));
+    const end = b(Math.max(rangeAnchor.row,a.row),Math.max(rangeAnchor.col,a.col));
+    return start === end ? start : start+":"+end;
   }
 
-async function performStructure(kind){if(structureBusy)return;q(true);E();if(formulaBlocksStructure()){e("Структурну зміну заблоковано: формули потребують перерахунку посилань. Змініть цю книгу в Excel або LibreOffice.",true);return}structureBusy=true;updateHistoryButtons();Di(true);let before;try{before=await snapshotStructure();if(before.package)await excelCheckRoundTrip(before.package.buffer,before.buffer);let result=applyStructure(kind);structuralUndo.push(before);if(structuralUndo.length>10)structuralUndo.shift();structuralRedo.length=0;e(result)}catch(err){console.error(err);if(before){try{let book=new Mo.default.Workbook();await excelLoadWorkbook(book,before.buffer);book.calcProperties=before.calcProperties;l=t.book=book;t.package=before.package;c=book.getWorksheet(before.sheetId)??book.getWorksheet(before.sheetName)??book.worksheets[0];d=Co(c);v();x(before.row,before.col);t.dirty=before.dirty;Bo()}catch(rollbackErr){console.error(rollbackErr)}}e(err.message||"Не вдалося змінити структуру аркуша.",true)}finally{Di(false);structureBusy=false;updateHistoryButtons()}}let structureMenu=document.createElement("div");structureMenu.className="sheet-context-menu";structureMenu.hidden=true;structureMenu.setAttribute("role","menu");let menuTarget=document.createElement("div");menuTarget.className="sheet-context-target";structureMenu.append(menuTarget);for(let[k,label]of [["cell-down","Вставити клітинку зі зсувом вниз"],["cell-right","Вставити клітинку зі зсувом вправо"],["row-above","Вставити рядок над"],["row-below","Вставити рядок під"],["col-left","Вставити стовпець ліворуч"],["col-right","Вставити стовпець праворуч"],["cell-up","Видалити клітинку зі зсувом вгору"],["cell-left","Видалити клітинку зі зсувом вліво"],["row-delete","Видалити рядок"],["col-delete","Видалити стовпець"]]){let button=document.createElement("button");button.type="button";button.textContent=label;button.dataset.structure=k;button.setAttribute("role","menuitem");structureMenu.append(button)}u.append(structureMenu);function showStructureMenu(event){let type=axisSelection?.type,addr=b(a.row,a.col);menuTarget.textContent=type==="row"?`Дії для рядка ${a.row}`:type==="col"?`Дії для стовпця ${xr(a.col)}`:`Клітинка ${addr} · рядок ${a.row} · стовпець ${xr(a.col)}`;for(let button of structureMenu.querySelectorAll("[data-structure]")){let kind=button.dataset.structure;button.hidden=type==="row"?!kind.startsWith("row-"):type==="col"?!kind.startsWith("col-"):false}structureMenu.style.left=Math.max(8,Math.min(event.clientX,window.innerWidth-310))+"px";structureMenu.style.top=Math.max(8,Math.min(event.clientY,window.innerHeight-340))+"px";structureMenu.hidden=false}structureMenu.addEventListener("click",event=>{let button=event.target.closest("[data-structure]");if(!button)return;structureMenu.hidden=true;performStructure(button.dataset.structure)});j.addEventListener("contextmenu",event=>{let td=event.target.closest("td[data-address]"),rowHead=event.target.closest("th[data-row]"),colHead=event.target.closest("th[data-col]");if(!td&&!rowHead&&!colHead)return;event.preventDefault();if(td){let loc=ze(td.dataset.visibleAddress);axisSelection=null;x(loc.row,loc.col)}else if(rowHead){axisSelection={type:"row",index:Number(rowHead.dataset.row)};x(axisSelection.index,a.col)}else{axisSelection={type:"col",index:Number(colHead.dataset.col)};x(a.row,axisSelection.index)}showStructureMenu(event)});j.addEventListener("click",event=>{let rowHead=event.target.closest("th[data-row]"),colHead=event.target.closest("th[data-col]");if(rowHead){axisSelection={type:"row",index:Number(rowHead.dataset.row)};x(axisSelection.index,a.col,true)}else if(colHead){axisSelection={type:"col",index:Number(colHead.dataset.col)};x(a.row,axisSelection.index,true)}});u.addEventListener("click",event=>{if(!structureMenu.contains(event.target))structureMenu.hidden=true});u.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&["z","y"].includes(event.key.toLowerCase())&&event.target.matches("td")){event.preventDefault();event.key.toLowerCase()==="z"?restoreStructure(structuralUndo,structuralRedo):restoreStructure(structuralRedo,structuralUndo)}if(event.key==="Escape")structureMenu.hidden=true});let X=Q(),$=[["bold","\u0416\u0438\u0440\u043D\u0438\u0439"],["italic","\u041A\u0443\u0440\u0441\u0438\u0432"]].map(([z,G])=>{let Z=Dr(z,G,()=>{let tt=P();tt.font={...tt.font,[z]:!tt.font?.[z]},Bn(t,c,tt,{font:{[z]:tt.font[z]}}),clearStructureHistory(),_&&L(_,tt),Z.setAttribute("aria-pressed",String(tt.font[z])),i()});return X.append(Z),[z,Z]}),Y=Q();undoButton=Dr("undo","Скасувати зміну структури",()=>restoreStructure(structuralUndo,structuralRedo)),redoButton=Dr("redo","Повторити зміну структури",()=>restoreStructure(structuralRedo,structuralUndo)),Y.append(undoButton,redoButton),updateHistoryButtons();let J=document.createElement("span");return J.className="sheet-tools-label",Y.append(J),j.addEventListener("click",z=>{let G=z.target.closest("td[data-address]");if(!G||C)return;let Z=ze(G.dataset.visibleAddress);axisSelection=null,x(Z.row,Z.col,!0)}),j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M()):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),I(""),R.value=N=Wr(P())):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let G=Au(z.clipboardData,!!l.properties.date1904);if(G){if(z.preventDefault(),G.formatted){if(!K(G))return}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0)}}),B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);G?x(G.row,G.col,!0):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v(),x(a.row,a.col),F(),mountExcelCommandButton(Q(),showExcelCommands),n.textContent="Клацніть номер рядка або літеру стовпця для виділення. ПКМ відкриє дії для рядка, стовпця чи клітинки. Експорт XLSX перевірте в Excel/LibreOffice.",{flush:()=>{q(!0),E()}}}function makeStructureSample(){let b=Ro(),s=b.worksheets[0];s.name="Рядки і клітинки";s.getColumn(2).width=23;s.getCell("A1").value="Група";s.mergeCells("A5:A6");s.getCell("A5").value="Разом";for(let r=1;r<=7;r++){let c=s.getCell(r,2);c.value="Значення "+r;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFCCEEFF"}};c.font={bold:true};s.getCell(r,3).value=r*10}return b}var ye=t=>document.getElementById(t),Do=ye("sidebar"),Li=ye("new"),dn=ye("new-menu"),Lo=ye("show-files"),Fu=ye("open"),ju=ye("download"),Pi=ye("file"),Oo=ye("file-list"),dr=ye("title"),Ni=ye("save-state"),$n=ye("toast"),Io=ye("toolbar"),No=ye("workspace"),Fo={word:"docx",sheet:"xlsx"},fn=[{type:"word",name:"\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,html:eu},{type:"sheet",name:"\u0411\u044E\u0434\u0436\u0435\u0442 \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,book:Ro(!0)},{type:"sheet",name:"Рядки і клітинки",sample:!0,book:makeStructureSample()}],je,Po,zn,Lu;function hn(t,o=!1){clearTimeout(Lu),$n.hidden=!1,$n.classList.toggle("error",o);let u=document.createElement("span");u.textContent=t,$n.innerHTML=Pr(o?"alert":"check"),$n.append(u),Lu=setTimeout(()=>{$n.hidden=!0},4700)}function jo(t){dn.hidden=!t,Li.setAttribute("aria-expanded",String(t))}function Un(t){Do.classList.toggle("is-visible",t),Lo.setAttribute("aria-expanded",String(t)),t||jo(!1)}function gb(t){return`${Fo[t.type].toUpperCase()} \xB7 ${t.sample?"\u041F\u0440\u0438\u043A\u043B\u0430\u0434":t.original?"\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u0439 \u0444\u0430\u0439\u043B":"\u041D\u043E\u0432\u0438\u0439 \u0444\u0430\u0439\u043B"}`}function Bu(){Oo.replaceChildren();for(let[t,o]of[["\u0420\u043E\u0431\u043E\u0447\u0456 \u0444\u0430\u0439\u043B\u0438",fn.filter(u=>!u.sample)],["\u041F\u0440\u0438\u043A\u043B\u0430\u0434\u0438",fn.filter(u=>u.sample)]]){if(!o.length)continue;let u=document.createElement("h3");u.className="list-heading",u.textContent=t,Oo.append(u);for(let s of o){let r=document.createElement("button");r.type="button",r.className="file-row",r.setAttribute("aria-current",String(s===je)),r.innerHTML=`<span class="file-icon ${s.type}">${Pr(s.type)}</span><span><strong></strong><small></small></span><span class="file-dot"></span>`,r.querySelector("strong").textContent=s.name,r.querySelector("small").textContent=gb(s),r.querySelector(".file-dot").hidden=s!==je,r.addEventListener("click",()=>{zn||($o(s),Un(!1))}),Oo.append(r)}}}function Bo(){let t=je.dirty?"\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438":je.downloaded?"\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E":"\u0417\u043C\u0456\u043D \u043D\u0435\u043C\u0430\u0454",o=document.createElement("span");o.textContent=t,Ni.innerHTML=Pr(je.dirty?"alert":"check"),Ni.append(o),Ni.classList.toggle("dirty",!!je.dirty),Ni.title=t}function $u(){je.dirty||(je.dirty=!0,Bo())}function $o(t){if(je===t)return;Po?.flush(),je=t,dr.value=t.name,ye("format").textContent=Fo[t.type].toUpperCase(),ye("document-meta").textContent=t.type==="word"?"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word":"\u0422\u0430\u0431\u043B\u0438\u0446\u044F Excel",ye("header-file").className=`file-icon header-file ${t.type}`,ye("header-file").innerHTML=Pr(t.type),Io.replaceChildren();let o={toolbar:Io,workspace:No,stats:ye("stats"),hint:ye("hint"),changed:$u,notify:hn};Po=(t.type==="word"?ou:Du)(t,o),No.scrollTop=0,Bo(),Bu()}function Di(t){zn=t,Fu.disabled=ju.disabled=Li.disabled=dr.disabled=t,Io.inert=No.inert=t}function zu(t,o=!1){fn.unshift(t),$o(t),Un(!1),o&&(dr.focus(),dr.select())}function bb(t){if(zn)return;let o=t==="word"?"\u041D\u043E\u0432\u0438\u0439 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442":"\u041D\u043E\u0432\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F",u=o,s=2;for(;fn.some(r=>r.name===u);)u=`${o} ${s++}`;zu(t==="word"?{type:t,name:u,html:"<p><br></p>",dirty:!0}:{type:t,name:u,book:Ro(),dirty:!0},!0)}async function vb(t){let o=t.name.match(/\.(docx|xlsx|csv)$/i);if(!o){hn("\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0444\u0430\u0439\u043B \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 DOCX \u0430\u0431\u043E XLSX.",!0);return}Di(!0);try{let u=t.name.slice(0,-o[0].length)||"\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",s=await t.arrayBuffer(),r=o[1].toLowerCase()==="docx"?{type:"word",name:u,...await iu(s)}:{type:"sheet",name:u,...await (o[1].toLowerCase()==="csv"?excelCsvImport(s):Nu(s))};if(r.cancelled)return;zu({...r,original:!0}),hn("\u0424\u0430\u0439\u043B \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E.")}catch(u){console.error(u),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u043A\u043E\u043F\u0456\u044E.",!0)}finally{Di(!1)}}async function Uu(){if(zn)return;Po.flush();let t=je;Di(!0);try{let o=await(t.type==="word"?su(t):Pu(t)),u=document.createElement("a"),s=URL.createObjectURL(o);u.href=s,u.download=`${t.name.replace(/[<>:"/\\|?*\p{Cc}]/gu,"_")||"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442"}.${Fo[t.type]}`,document.body.append(u),u.click(),u.remove(),setTimeout(()=>URL.revokeObjectURL(s),3e4),t.downloaded=!0,t.dirty=!1,Bo(),hn("\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E \u0434\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F.")}catch(o){console.error(o),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u0444\u0430\u0439\u043B. \u0417\u043C\u0456\u043D\u0438 \u0437\u0430\u043B\u0438\u0448\u0438\u043B\u0438\u0441\u044F \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456.",!0)}finally{Di(!1)}}Wo(document);Fu.addEventListener("click",()=>Pi.click());Pi.addEventListener("change",()=>{let t=Pi.files[0];Pi.value="",t&&!zn&&vb(t)});Li.addEventListener("click",()=>jo(dn.hidden));dn.addEventListener("click",t=>{let o=t.target.closest("[data-create]");o&&bb(o.dataset.create)});document.addEventListener("click",t=>{!dn.hidden&&!dn.contains(t.target)&&!Li.contains(t.target)&&jo(!1)});ju.addEventListener("click",Uu);dr.addEventListener("input",()=>{let t=dr.value.trim().replace(/\.(docx|xlsx)$/i,"");!t||t===je.name||(je.name=t,$u(),Bu())});dr.addEventListener("blur",()=>{dr.value=je.name});dr.addEventListener("keydown",t=>{t.key==="Enter"&&dr.blur()});Lo.addEventListener("click",()=>Un(!Do.classList.contains("is-visible")));ye("close-files").addEventListener("click",()=>{Un(!1),Lo.focus()});document.addEventListener("keydown",t=>{t.key==="Escape"&&(!dn.hidden||Do.classList.contains("is-visible"))&&Un(!1),(t.ctrlKey||t.metaKey)&&t.key.toLowerCase()==="s"&&(t.preventDefault(),Uu())});window.addEventListener("beforeunload",t=>{fn.some(o=>o.dirty)&&(t.preventDefault(),t.returnValue="")});$o(fn[0]);})();
+  function sheetContext(sheet = c) {
+    return {book:l,sheet,address:P().address,range:selectedRange(),row:a.row,col:a.col};
+  }
+
+  function closePanel(focus = false) {
+    if (!panel) return;
+    panel.remove();
+    panel = null;
+    if (focus) _?.focus({preventScroll:true});
+  }
+
+  function commandDefaults(name, context) {
+    const {sheet,range,address,row,col} = context;
+    switch (name) {
+      case "Додати аркуш": return {name:nextSheetName(),state:"visible"};
+      case "Вигляд книги": return {views:l.views?.length ? l.views : [{}]};
+      case "Вигляд аркуша й закріплення": return {views:sheet.views?.length ? sheet.views : [{state:"normal",showGridLines:true}]};
+      case "Автофільтр": return {range:sheet.autoFilter ?? range};
+      case "Значення діапазону": return {range,value:null};
+      case "Матриця значень": return {start:address,rows:[]};
+      case "Посилання": {
+        const value = sheet.getCell(address).value;
+        return {range,text:typeof value === "string" ? value : value?.text ?? "",hyperlink:value?.hyperlink ?? ""};
+      }
+      case "Форматований текст": return {range,richText:sheet.getCell(address).value?.richText ?? [{text:"",font:{bold:false}},{text:"",font:{italic:false}}]};
+      case "Формула з кешованим результатом": return {range,formula:sheet.getCell(address).formula ?? "",result:sheet.getCell(address).result};
+      case "Спільна або масивна формула": return {range,formula:"",type:"shared"};
+      case "Об’єднати або роз’єднати": {
+        const merge = d.merges.find(item=>item.master === address);
+        return {range:merge && range === address ? W(merge) : range,merge:!merge};
+      }
+      case "Розмір, видимість і групування": {
+        if (axisSelection?.type === "col") {
+          const item = sheet.getColumn(col);
+          return {axis:"column",from:col,to:col,width:item.width,hidden:!!item.hidden,outlineLevel:item.outlineLevel};
+        }
+        const item = sheet.findRow(row);
+        return {axis:"row",from:row,to:row,height:item?.height,hidden:!!item?.hidden,outlineLevel:item?.outlineLevel};
+      }
+      case "Додати або дублювати рядки": return {action:"duplicate",row,count:1,insert:true,rows:[]};
+      case "Іменовані діапазони": return {name:"",ranges:[range]};
+      case "Перевірка даних": return {range,validation:sheet.getCell(address).dataValidation ?? {
+        type:"list",allowBlank:true,showErrorMessage:true,formulae:[]
+      }};
+      case "Структурована таблиця": return {name:"",ref:address,columns:[],rows:[],headerRow:true,totalsRow:false,style:{theme:"TableStyleMedium2",showRowStripes:true}};
+      case "Редагувати структуровану таблицю": {
+        const table = sheet.getTables().find(item=>excelRangeContains(excelRange(item.model.tableRef,Infinity),row,col));
+        if (table) return {name:table.name,ref:table.ref,headerRow:table.headerRow,totalsRow:table.totalsRow,style:table.model.style};
+        break;
+      }
+      case "Умовне форматування": return {ref:range,rules:[{type:"cellIs",operator:"greaterThan",formulae:[0],style:{fill:excelSolidFill("#dff3e9")}}]};
+      case "Зображення на аркуші": return {range,background:false};
+    }
+    const action = excelCommands[name];
+    const data = action.read ? action.read(context) : action.example;
+    return Object.hasOwn(data,"range") ? {...data,range} : data;
+  }
+
+  function showCommand(name, defaults, sheet = c) {
+    q(true);
+    E();
+    closePanel();
+    const context = sheetContext(sheet);
+    const config = {...commandDefaults(name,context),...defaults};
+    panel = excelWorkspacePanel(sheetBody,name,context,config,async (action,data,file,password)=>{
+      await applyExcelCommand(action,data,file,password);
+      e("Зміну застосовано.");
+    },()=>closePanel(true));
+  }
+
+  async function runCommand(name, data) {
+    try {
+      closePanel();
+      q(true);
+      E();
+      await applyExcelCommand(excelCommands[name],typeof data === "function" ? data(sheetContext()) : data);
+    } catch (error) {
+      e(error.message || "Не вдалося виконати команду.",true);
+    }
+  }
+
+  function nextSheetName() {
+    let count = l.worksheets.length+1;
+    while (l.getWorksheet(`Аркуш ${count}`)) count++;
+    return `Аркуш ${count}`;
+  }
+
+  function showSheetMenu(sheet, origin) {
+    popup.show([
+      [["Перейменувати…",()=>showCommand("Керувати аркушем",{},sheet)],
+       ["Перемістити…",()=>showCommand("Керувати аркушем",{},sheet)],
+       ["Приховати аркуш",()=>runCommand("Керувати аркушем",{name:sheet.name,state:"hidden"})],
+       ["Видалити аркуш…",()=>showCommand("Керувати аркушем",{remove:true},sheet)]],
+      [["Додати аркуш",addSheet]]
+    ],{origin,label:sheet.name});
+  }
+
+  function showCsvExport() {
+    q(true);
+    E();
+    closePanel();
+    const sheet = c;
+    panel = document.createElement("aside");
+    panel.className = "excel-panel";
+    panel.setAttribute("aria-label","Завантажити CSV");
+    panel.innerHTML = `
+      <div class="excel-panel-heading">
+        <h2>Завантажити CSV</h2><button class="excel-panel-close" type="button" aria-label="Закрити панель">×</button>
+      </div>
+      <form><fieldset>
+        <label>Роздільник CSV
+          <select><option value=",">Кома</option><option value=";">Крапка з комою</option><option value="&#9;">Табуляція</option></select>
+        </label>
+        <p data-result role="status" hidden></p>
+        <button class="button primary" type="submit">Завантажити CSV</button>
+      </fieldset></form>`;
+    panel.querySelector(".excel-panel-close").onclick = ()=>closePanel(true);
+    const select = panel.querySelector("select");
+    const form = panel.querySelector("form");
+    form.onsubmit = async event=> {
+      event.preventDefault();
+      const exporting = panel;
+      const inputs = form.querySelector("fieldset");
+      inputs.disabled = true;
+      try {
+        await excelCsvExport(sheet,select.value,t.name);
+        if (panel === exporting) closePanel(true);
+      } catch (error) {
+        const result = form.querySelector("[data-result]");
+        result.hidden = false;
+        result.textContent = error.message || "Не вдалося завантажити CSV.";
+      } finally { inputs.disabled = false; }
+    };
+    panel.addEventListener("keydown",event=> {
+      if (event.key === "Escape") closePanel(true);
+    });
+    sheetBody.append(panel);
+    select.focus();
+  }
+
+  function formatSelection(style) {
+    try {
+      q(true);
+      E();
+      const range = selectedRange();
+      const activeStyle = typeof style === "function" ? style(P()) : style;
+      const fontOnly = Object.keys(activeStyle).length === 1 && activeStyle.font &&
+        Object.keys(activeStyle.font).every(key=>key === "bold" || key === "italic");
+      excelCells(c,range,cell=>{
+        for (const [part,value] of Object.entries(activeStyle)) {
+          cell.style = {...cell.style,[part]:part === "numFmt" || part === "fill" ? value : {...cell.style[part],...value}};
+        }
+        Bn(t,c,cell,fontOnly ? {font:activeStyle.font} : {style:true});
+      });
+      clearStructureHistory();
+      v();
+      x(a.row,a.col,true);
+      i();
+    } catch (error) { e(error.message,true); }
+  }
+
+  function clearSelection() {
+    try {
+      q(true);
+      E();
+      const cells = [];
+      const range = selectedRange();
+      excelCheckFormulaRange(c,excelRange(range),true);
+      excelCells(c,range,cell=>cells.push(cell));
+      if (cells.some(y)) throw Error("Діапазон перетинає масивну формулу.");
+      for (const cell of cells) S(cell,null);
+      v();
+      x(a.row,a.col,true);
+    } catch (error) { e(error.message,true); }
+  }
+
+  async function copySelection(cut = false) {
+    try {
+      q(true);
+      E();
+      const {first,last} = excelRange(selectedRange());
+      const rows = [];
+      for (let row=first.row; row<=last.row; row++) {
+        const fields = [];
+        for (let col=first.col; col<=last.col; col++) {
+          const text = Wr(c.getCell(row,col));
+          fields.push(/[\t\n\r"]/.test(text) ? '"'+text.replaceAll('"','""')+'"' : text);
+        }
+        rows.push(fields.join("\t"));
+      }
+      const sheet = c;
+      const range = selectedRange();
+      await navigator.clipboard.writeText(rows.join("\n"));
+      if (cut && je === t && sheet === c && range === selectedRange()) clearSelection();
+    } catch (error) {
+      e("Браузер не надав доступ до буфера обміну.",true);
+    }
+  }
+
+  function pasteSelection(text) {
+    const values = Au({getData:type=>type === "text/plain" ? text : ""},!!l.properties.date1904);
+    if (!values) return;
+    for (const {row,col,text} of values.cells) {
+      if (a.row+row>1048576 || a.col+col>16384) continue;
+      const cell = c.getCell(a.row+row,a.col+col);
+      if (cell.master === cell || (row === 0 && col === 0)) A(cell.master,text);
+    }
+    v();
+    x(a.row,a.col,true);
+  }
+  async function readClipboard() {
+    const sheet = c;
+    const destination = P().address;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (je === t && sheet === c && destination === P().address) pasteSelection(text);
+    } catch (error) { e("Дозвольте доступ до буфера або використайте Ctrl+V.",true); }
+  }
+
+  const addSheet = ()=>runCommand("Додати аркуш",{name:nextSheetName(),state:"visible"});
+  const popup = excelPopup(u);
+  const sheetBody = u.querySelector(".excel-sheet-body");
+  function paintRangeSelection() {
+    if (!rangeAnchor || rangeAnchor.row === a.row && rangeAnchor.col === a.col) return;
+    const {first,last} = excelRange(selectedRange(),Infinity);
+    for (const row of g) {
+      if (row < first.row || row > last.row) continue;
+      for (const col of m) {
+        if (col < first.col || col > last.col) continue;
+        const cell = w.get(b(row,col));
+        cell?.classList.add("axis-selected");
+        cell?.setAttribute("aria-selected","true");
+      }
+    }
+    B.value = selectedRange();
+    r.textContent = `${c.name} · ${selectedRange()}`;
+  }
+
+  function selectContext(event) {
+    const cell = event.target.closest("td[data-address]");
+    const row = event.target.closest("th[data-row]");
+    const col = event.target.closest("th[data-col]");
+    if (!cell && !row && !col) return;
+    event.preventDefault();
+    let type;
+    if (cell) {
+      type = "cell";
+      const location = ze(cell.dataset.visibleAddress);
+      const covered = rangeAnchor && excelRangeContains(excelRange(selectedRange(),Infinity),location.row,location.col);
+      if (!covered) {
+        rangeAnchor = axisSelection = null;
+        x(location.row,location.col);
+      }
+    } else {
+      type = row ? "row" : "col";
+      const index = Number(row ? row.dataset.row : col.dataset.col);
+      rangeAnchor = null;
+      axisSelection = {type,index};
+      x(row ? index : a.row,col ? index : a.col);
+    }
+    const structural = Object.entries(excelStructureItems).filter(([key])=>type==="cell" || key.startsWith(type+"-")).map(([key,title])=>[title,()=>performStructure(key)]);
+    const edit = [["Копіювати",copySelection],["Вирізати",()=>copySelection(true)],["Вставити",readClipboard],["Очистити вміст",clearSelection]];
+    const axisKey = type === "row" ? "row" : "column";
+    const format = type === "cell" ? [
+      ["Посилання…",()=>showCommand("Посилання")],
+      ["Примітка…",()=>showCommand("Примітка до клітинки")],
+      ["Формат клітинок…",()=>showCommand("Стиль клітинок")]
+    ] : [
+      [type === "row" ? "Змінити висоту рядка…" : "Змінити ширину стовпця…",()=>showCommand("Розмір, видимість і групування")],
+      [type === "row" ? "Приховати рядок" : "Приховати стовпець",()=>runCommand("Розмір, видимість і групування",{axis:axisKey,from:axisSelection.index,hidden:true})]
+    ];
+    popup.show([edit,structural,format],{
+      point:event.type === "contextmenu" ? {x:event.clientX,y:event.clientY} : undefined,
+      origin:event.target,focus:_,label:row ? `Рядок ${a.row}` : col ? `Стовпець ${xr(a.col)}` : selectedRange()
+    });
+  }
+
+async function performStructure(kind){if(structureBusy)return;closePanel();rangeAnchor=null;q(true);E();if(formulaBlocksStructure()){e("Структурну зміну заблоковано: формули потребують перерахунку посилань. Змініть цю книгу в Excel або LibreOffice.",true);return}structureBusy=true;updateHistoryButtons();Di(true);let before;try{before=await snapshotStructure();if(before.package)await excelCheckRoundTrip(before.package.buffer,before.buffer);let result=applyStructure(kind);structuralUndo.push(before);if(structuralUndo.length>10)structuralUndo.shift();structuralRedo.length=0;e(result)}catch(err){console.error(err);if(before){try{let book=new Mo.default.Workbook();await excelLoadWorkbook(book,before.buffer);book.calcProperties=before.calcProperties;l=t.book=book;t.package=before.package;c=book.getWorksheet(before.sheetId)??book.getWorksheet(before.sheetName)??book.worksheets[0];d=Co(c);v();x(before.row,before.col);t.dirty=before.dirty;Bo()}catch(rollbackErr){console.error(rollbackErr)}}e(err.message||"Не вдалося змінити структуру аркуша.",true)}finally{Di(false);structureBusy=false;updateHistoryButtons()}}j.addEventListener("contextmenu",selectContext);
+  j.addEventListener("click",event=> {
+    const row = event.target.closest("th[data-row]");
+    const col = event.target.closest("th[data-col]");
+    if (!row && !col) return;
+    rangeAnchor = null;
+    axisSelection = {type:row ? "row" : "col",index:Number(row ? row.dataset.row : col.dataset.col)};
+    x(row ? axisSelection.index : a.row,col ? axisSelection.index : a.col,true);
+  });
+  const restore = redo => redo ? restoreStructure(structuralRedo,structuralUndo) : restoreStructure(structuralUndo,structuralRedo);
+  const ribbon = document.createElement("div");
+  ribbon.className = "excel-ribbon";
+  ribbon.setAttribute("role","toolbar");
+  ribbon.setAttribute("aria-label","Панель форматування");
+  s.append(ribbon);
+  excelWorkspaceMenus(s,popup,{
+    command:showCommand,structure:performStructure,direct:runCommand,restore,
+    canUndo:()=>structuralUndo.length,canRedo:()=>structuralRedo.length,
+    addSheet,csv:showCsvExport,copy:copySelection,cut:()=>copySelection(true),
+    hiddenSheets:()=>l.worksheets.filter(sheet=>sheet.state !== "visible").map(sheet=>[
+      "Показати «"+sheet.name+"»",()=>runCommand("Керувати аркушем",{name:sheet.name,state:"visible",open:true})
+    ]),
+    paste:readClipboard,clear:clearSelection
+  });
+  const historyGroup = Q();
+  undoButton = Dr("undo","Скасувати структурну зміну",()=>restore(false));
+  redoButton = Dr("redo","Повторити структурну зміну",()=>restore(true));
+  historyGroup.append(undoButton,redoButton);
+  updateHistoryButtons();
+  const boldGroup = Q();
+  const $ = [["bold","Жирний"],["italic","Курсив"]].map(([key,title])=> {
+    const control = Dr(key,title,()=>formatSelection(cell=>({font:{[key]:!cell.font?.[key]}})));
+    boldGroup.append(control);
+    return [key,control];
+  });
+  const refreshFormats = excelWorkspaceFormats(ribbon,popup,formatSelection,showCommand);
+
+  j.addEventListener("click",event=> {
+    const cell = event.target.closest("td[data-address]");
+    if (!cell || C) return;
+    const position = ze(cell.dataset.visibleAddress);
+    axisSelection = null;
+    rangeAnchor = event.shiftKey ? rangeAnchor ?? {...a} : null;
+    x(position.row,position.col,true);
+  });
+  let dragStart;
+  j.addEventListener("pointerdown",event=> {
+    const cell = event.target.closest("td[data-address]");
+    dragStart = cell && event.button === 0 && !event.shiftKey && !C ? ze(cell.dataset.visibleAddress) : null;
+  });
+  j.addEventListener("pointerover",event=> {
+    const cell = event.target.closest("td[data-address]");
+    if (!dragStart || !cell || event.buttons !== 1 || C) return;
+    const end = ze(cell.dataset.visibleAddress);
+    if (!rangeAnchor && end.row === dragStart.row && end.col === dragStart.col) return;
+    axisSelection = null;
+    rangeAnchor = dragStart;
+    window.getSelection()?.removeAllRanges();
+    x(end.row,end.col);
+  });
+  j.addEventListener("contextmenu",()=>{dragStart=null;});
+  j.addEventListener("keydown",event=> {
+    if (C || !event.target.matches("td")) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && ["z","y","b","i","u","c","x"].includes(key)) {
+      event.preventDefault();
+      if (key === "z" || key === "y") restore(key === "y" || event.shiftKey);
+      else if (key === "c" || key === "x") copySelection(key === "x");
+      else {
+        const part = {b:"bold",i:"italic",u:"underline"}[key];
+        formatSelection(cell=>({font:{[part]:!cell.font?.[part]}}));
+      }
+    } else if (event.key === "ContextMenu" || event.shiftKey && event.key === "F10") {
+      selectContext(event);
+    }
+  });
+  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M()):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let G=Au(z.clipboardData,!!l.properties.date1904);if(G){if(z.preventDefault(),G.formatted){if(!K(G))return}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0)}}),B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
+  x(a.row,a.col);
+  F();
+  n.textContent = "";
+  return {flush:()=>{q(true);E();popup.hide();closePanel();}};
+}function makeStructureSample(){let b=Ro(),s=b.worksheets[0];s.name="Рядки і клітинки";s.getColumn(2).width=23;s.getCell("A1").value="Група";s.mergeCells("A5:A6");s.getCell("A5").value="Разом";for(let r=1;r<=7;r++){let c=s.getCell(r,2);c.value="Значення "+r;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFCCEEFF"}};c.font={bold:true};s.getCell(r,3).value=r*10}return b}var ye=t=>document.getElementById(t),Do=ye("sidebar"),Li=ye("new"),dn=ye("new-menu"),Lo=ye("show-files"),Fu=ye("open"),ju=ye("download"),Pi=ye("file"),Oo=ye("file-list"),dr=ye("title"),Ni=ye("save-state"),$n=ye("toast"),Io=ye("toolbar"),No=ye("workspace"),Fo={word:"docx",sheet:"xlsx"},fn=[{type:"word",name:"\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,html:eu},{type:"sheet",name:"\u0411\u044E\u0434\u0436\u0435\u0442 \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,book:Ro(!0)},{type:"sheet",name:"Рядки і клітинки",sample:!0,book:makeStructureSample()}],je,Po,zn,Lu;function hn(t,o=!1){clearTimeout(Lu),$n.hidden=!1,$n.classList.toggle("error",o);let u=document.createElement("span");u.textContent=t,$n.innerHTML=Pr(o?"alert":"check"),$n.append(u),Lu=setTimeout(()=>{$n.hidden=!0},4700)}function jo(t){dn.hidden=!t,Li.setAttribute("aria-expanded",String(t))}function Un(t){Do.classList.toggle("is-visible",t),Lo.setAttribute("aria-expanded",String(t)),t||jo(!1)}function gb(t){return`${Fo[t.type].toUpperCase()} \xB7 ${t.sample?"\u041F\u0440\u0438\u043A\u043B\u0430\u0434":t.original?"\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u0439 \u0444\u0430\u0439\u043B":"\u041D\u043E\u0432\u0438\u0439 \u0444\u0430\u0439\u043B"}`}function Bu(){Oo.replaceChildren();for(let[t,o]of[["\u0420\u043E\u0431\u043E\u0447\u0456 \u0444\u0430\u0439\u043B\u0438",fn.filter(u=>!u.sample)],["\u041F\u0440\u0438\u043A\u043B\u0430\u0434\u0438",fn.filter(u=>u.sample)]]){if(!o.length)continue;let u=document.createElement("h3");u.className="list-heading",u.textContent=t,Oo.append(u);for(let s of o){let r=document.createElement("button");r.type="button",r.className="file-row",r.setAttribute("aria-current",String(s===je)),r.innerHTML=`<span class="file-icon ${s.type}">${Pr(s.type)}</span><span><strong></strong><small></small></span><span class="file-dot"></span>`,r.querySelector("strong").textContent=s.name,r.querySelector("small").textContent=gb(s),r.querySelector(".file-dot").hidden=s!==je,r.addEventListener("click",()=>{zn||($o(s),Un(!1))}),Oo.append(r)}}}function Bo(){let t=je.dirty?"\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438":je.downloaded?"\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E":"\u0417\u043C\u0456\u043D \u043D\u0435\u043C\u0430\u0454",o=document.createElement("span");o.textContent=t,Ni.innerHTML=Pr(je.dirty?"alert":"check"),Ni.append(o),Ni.classList.toggle("dirty",!!je.dirty),Ni.title=t}function $u(){je.dirty||(je.dirty=!0,Bo())}function $o(t){if(je===t)return;Po?.flush(),je=t,dr.value=t.name,ye("format").textContent=Fo[t.type].toUpperCase(),ye("document-meta").textContent=t.type==="word"?"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word":"\u0422\u0430\u0431\u043B\u0438\u0446\u044F Excel",ye("header-file").className=`file-icon header-file ${t.type}`,ye("header-file").innerHTML=Pr(t.type),Io.replaceChildren();let o={toolbar:Io,workspace:No,stats:ye("stats"),hint:ye("hint"),changed:$u,notify:hn};Po=(t.type==="word"?ou:Du)(t,o),No.scrollTop=0,Bo(),Bu()}function Di(t){zn=t,Fu.disabled=ju.disabled=Li.disabled=dr.disabled=t,Io.inert=No.inert=t}function zu(t,o=!1){fn.unshift(t),$o(t),Un(!1),o&&(dr.focus(),dr.select())}function bb(t){if(zn)return;let o=t==="word"?"\u041D\u043E\u0432\u0438\u0439 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442":"\u041D\u043E\u0432\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F",u=o,s=2;for(;fn.some(r=>r.name===u);)u=`${o} ${s++}`;zu(t==="word"?{type:t,name:u,html:"<p><br></p>",dirty:!0}:{type:t,name:u,book:Ro(),dirty:!0},!0)}async function vb(t){let o=t.name.match(/\.(docx|xlsx|csv)$/i);if(!o){hn("\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0444\u0430\u0439\u043B \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 DOCX \u0430\u0431\u043E XLSX.",!0);return}Di(!0);try{let u=t.name.slice(0,-o[0].length)||"\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",s=await t.arrayBuffer(),r=o[1].toLowerCase()==="docx"?{type:"word",name:u,...await iu(s)}:{type:"sheet",name:u,...await (o[1].toLowerCase()==="csv"?excelCsvImport(s):Nu(s))};if(r.cancelled)return;zu({...r,original:!0}),hn("\u0424\u0430\u0439\u043B \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E.")}catch(u){console.error(u),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u043A\u043E\u043F\u0456\u044E.",!0)}finally{Di(!1)}}async function Uu(){if(zn)return;Po.flush();let t=je;Di(!0);try{let o=await(t.type==="word"?su(t):Pu(t)),u=document.createElement("a"),s=URL.createObjectURL(o);u.href=s,u.download=`${t.name.replace(/[<>:"/\\|?*\p{Cc}]/gu,"_")||"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442"}.${Fo[t.type]}`,document.body.append(u),u.click(),u.remove(),setTimeout(()=>URL.revokeObjectURL(s),3e4),t.downloaded=!0,t.dirty=!1,Bo(),hn("\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E \u0434\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F.")}catch(o){console.error(o),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u0444\u0430\u0439\u043B. \u0417\u043C\u0456\u043D\u0438 \u0437\u0430\u043B\u0438\u0448\u0438\u043B\u0438\u0441\u044F \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456.",!0)}finally{Di(!1)}}Wo(document);Fu.addEventListener("click",()=>Pi.click());Pi.addEventListener("change",()=>{let t=Pi.files[0];Pi.value="",t&&!zn&&vb(t)});Li.addEventListener("click",()=>jo(dn.hidden));dn.addEventListener("click",t=>{let o=t.target.closest("[data-create]");o&&bb(o.dataset.create)});document.addEventListener("click",t=>{!dn.hidden&&!dn.contains(t.target)&&!Li.contains(t.target)&&jo(!1)});ju.addEventListener("click",Uu);dr.addEventListener("input",()=>{let t=dr.value.trim().replace(/\.(docx|xlsx)$/i,"");!t||t===je.name||(je.name=t,$u(),Bu())});dr.addEventListener("blur",()=>{dr.value=je.name});dr.addEventListener("keydown",t=>{t.key==="Enter"&&dr.blur()});Lo.addEventListener("click",()=>Un(!Do.classList.contains("is-visible")));ye("close-files").addEventListener("click",()=>{Un(!1),Lo.focus()});document.addEventListener("keydown",t=>{t.key==="Escape"&&(!dn.hidden||Do.classList.contains("is-visible"))&&Un(!1),(t.ctrlKey||t.metaKey)&&t.key.toLowerCase()==="s"&&(t.preventDefault(),Uu())});window.addEventListener("beforeunload",t=>{fn.some(o=>o.dirty)&&(t.preventDefault(),t.returnValue="")});$o(fn[0]);})();
 </script>
 </body>
 </html>
