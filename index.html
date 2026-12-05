@@ -3111,7 +3111,6 @@ function* wordRenderContent(t,o,u){
       const bottom = rowIndex===rows.length-1 ? tableEdge("bottom") : insideH;
       const cells = Array.from(row.children).filter(element=>element.localName==="tc");
       let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore"))) || 0;
-      if (column>0) tr.dataset.wordGridBefore = column;
       for (const [cellIndex,cell] of cells.entries()) {
         const properties = wordFind(cell,"tcPr");
         const cellBorders = wordFind(properties,"tcBorders");
@@ -5078,7 +5077,7 @@ function wordTableGrid(table) {
   const cells = new Map();
   const occupied = [];
   for (const row of table.rows) {
-    let column = Number(row.dataset.wordGridBefore) || 0;
+    let column = 0;
     for (const cell of row.cells) {
       while (occupied[column]>row.rowIndex) column++;
       const bottom = row.rowIndex+cell.rowSpan-1;
@@ -5130,7 +5129,6 @@ function wordCopyTableCells(event,table,{cells,top,bottom,left,right}) {
   for (let row=top;row<=bottom;row++) {
     const line = [];
     const output = table.rows[row].cloneNode(false);
-    output.removeAttribute("data-word-grid-before");
     body.append(output);
     for (let column=left;column<=right;column++) {
       const box = byPosition.get(row+":"+column);
@@ -5200,7 +5198,7 @@ function wordTableSelection(paper,signal) {
     if (drag?.id===event.pointerId) clear();
   },{signal});
   paper.addEventListener("dragstart",event=>{
-    if (drag && event.target.closest("a[href]")) event.preventDefault();
+    if (drag) event.preventDefault();
   },{signal});
   paper.addEventListener("focusout",event=>{
     if (!drag && range && !paper.contains(event.relatedTarget)) clear();
