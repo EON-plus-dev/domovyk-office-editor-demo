@@ -429,6 +429,16 @@ function excelSettings(target, settings, keys) {
   }
 }
 
+function excelPatchCellStyle(cell, patch, replace) {
+  const style = replace ? {} : {...cell.style};
+  for (const key of ["font","alignment","border","protection"]) {
+    if (patch[key] === null) delete style[key];
+    else if (patch[key] != null) style[key] = {...style[key],...patch[key]};
+  }
+  excelSettings(style,patch,["fill","numFmt"]);
+  cell.style = style;
+}
+
 function excelRange(address, limit = 100000) {
   const match = /^(\$?[A-Z]{1,3}\$?[1-9]\d{0,6})(?::(\$?[A-Z]{1,3}\$?[1-9]\d{0,6}))?$/i.exec(
     typeof address === "string" ? address.trim() : ""
@@ -846,11 +856,7 @@ const excelCommands = {
     },
     "Стиль клітинок": {
       example: {range:"@", style:{font:{name:"Calibri",size:12,bold:true,color:{argb:"FF123456"}},alignment:{horizontal:"center",vertical:"middle",wrapText:true},border:{bottom:{style:"thin",color:{argb:"FF123456"}}},fill:{type:"pattern",pattern:"solid",fgColor:{argb:"FFDFF3E9"}},numFmt:"#,##0.00",protection:{locked:false,hidden:false}}},
-      read: ({sheet,address}) => ({range:address,style:sheet.getCell(address).style}),
-      apply: ({sheet}, {range,style,replace}) => excelCells(sheet,range,cell => {
-        cell.style = replace ? {} : {...cell.style};
-        excelSettings(cell.style, style, ["font","alignment","border","fill","numFmt","protection"]);
-      })
+      apply: ({sheet}, {range,style,replace}) => excelCells(sheet,range,cell=>excelPatchCellStyle(cell,style,replace))
     },
     "Об’єднати або роз’єднати": {
       example: {range:"A1:B1", merge:true},
@@ -1168,7 +1174,13 @@ const excelAxisChoices = {row:"Рядки",column:"Стовпці"};
 const excelRuleOperators = {greaterThan:"Більше",lessThan:"Менше",equal:"Дорівнює",notEqual:"Не дорівнює",greaterThanOrEqual:"Більше або дорівнює",lessThanOrEqual:"Менше або дорівнює",between:"Між",notBetween:"Поза межами"};
 const excelLines = value => String(value ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 const excelInputValue = value => value === "" ? null : /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(value) ? Number(value) : value;
-const excelTabularRows = value => excelLines(value).map(line => line.split("\t").map(excelInputValue));
+function excelTabularRows(value, columns) {
+  if (value === "") return [];
+  return value.split(/\r\n|\r|\n/).map(line => {
+    if (line === "" && columns) return Array(columns).fill(null);
+    return line.split("\t").map(excelInputValue);
+  });
+}
 const excelColumnsFromText = value => excelLines(value).map(name => ({name,filterButton:true}));
 const excelSolidFill = color => ({type:"pattern",pattern:"solid",fgColor:{argb:"FF"+color.slice(1).toUpperCase()}});
 
@@ -1181,7 +1193,7 @@ const excelWorkspaceFields = {
   "Вигляд аркуша й закріплення":[["views.0.state","Режим",{normal:"Звичайний",frozen:"Закріпити",split:"Розділити"}],["views.0.xSplit","Стовпці або позиція поділу","number"],["views.0.ySplit","Рядки або позиція поділу","number"],["views.0.showGridLines","Лінії сітки","checkbox"]],
   "Автофільтр":[["range","Діапазон фільтра"]],
   "Значення діапазону":[["range","Діапазон"],["value","Значення (текст, число або логічне значення)","value"]],
-  "Матриця значень":[["start","Верхня ліва клітинка"],["rows","Рядки, розділяйте клітинки табуляцією","textarea",excelTabularRows,rows=>rows?.map(row=>row.join("\t")).join("\n")]],
+  "Матриця значень":[["start","Верхня ліва клітинка"],["rows","Рядки, розділяйте клітинки табуляцією","textarea",value=>excelTabularRows(value),rows=>rows?.map(row=>row.join("\t")).join("\n")]],
   "Посилання":[["range","Діапазон"],["text","Текст"],["hyperlink","Адреса"],["tooltip","Підказка"]],
   "Форматований текст":[["range","Діапазон"],["richText.0.text","Перша частина"],["richText.0.font.bold","Жирний","checkbox"],["richText.1.text","Друга частина"],["richText.1.font.italic","Курсив","checkbox"]],
   "Формула з кешованим результатом":[["range","Діапазон"],["formula","Формула"],["result","Збережений результат","value"]],
@@ -1189,14 +1201,14 @@ const excelWorkspaceFields = {
   "Стиль клітинок":[["range","Діапазон"],["style.font.name","Шрифт"],["style.font.size","Розмір","number"],["style.font.bold","Жирний","checkbox"],["style.font.italic","Курсив","checkbox"],["style.font.underline","Підкреслення","checkbox"],["style.alignment.horizontal","Вирівнювання",excelCellAlignment],["style.alignment.wrapText","Перенос тексту","checkbox"],["style.numFmt","Код формату числа"],["style.protection.locked","Заблоковано на захищеному аркуші","checkbox"],["style.protection.hidden","Приховати формулу на захищеному аркуші","checkbox"]],
   "Об’єднати або роз’єднати":[["range","Діапазон"],["merge","Об’єднати клітинки","checkbox"]],
   "Розмір, видимість і групування":[["axis","Об’єкт",excelAxisChoices],["from","Початок","number"],["to","Кінець","number"],["height","Висота рядка","number"],["width","Ширина стовпця","number"],["hidden","Приховати","checkbox"],["outlineLevel","Рівень групування","number"]],
-  "Додати або дублювати рядки":[["action","Дія",{append:"Додати в кінець",insert:"Вставити перед рядком",duplicate:"Дублювати"}],["row","Номер рядка","number"],["count","Кількість копій","number"],["insert","Вставити копії зі зсувом","checkbox"],["rows","Рядки, розділяйте клітинки табуляцією","textarea",excelTabularRows,rows=>rows?.map(row=>row.join("\t")).join("\n")]],
+  "Додати або дублювати рядки":[["action","Дія",{append:"Додати в кінець",insert:"Вставити перед рядком",duplicate:"Дублювати"}],["row","Номер рядка","number"],["count","Кількість копій","number"],["insert","Вставити копії зі зсувом","checkbox"],["rows","Рядки, розділяйте клітинки табуляцією","textarea",value=>excelTabularRows(value),rows=>rows?.map(row=>row.join("\t")).join("\n")]],
   "Параметри друку":[["orientation","Орієнтація",{portrait:"Книжкова",landscape:"Альбомна"}],["printArea","Область друку"],["printTitlesRow","Повторювані рядки"],["printTitlesColumn","Повторювані стовпці"],["fitToPage","Масштабувати під сторінку","checkbox"]],
   "Колонтитули":[["oddHeader","Верхній колонтитул"],["oddFooter","Нижній колонтитул"],["differentFirst","Окрема перша сторінка","checkbox"],["firstHeader","Верхній, перша сторінка"],["firstFooter","Нижній, перша сторінка"],["differentOddEven","Різні парні та непарні","checkbox"],["evenHeader","Верхній, парні сторінки"],["evenFooter","Нижній, парні сторінки"]],
   "Розриви сторінок":[["rows","Номери рядків, кожен з нового рядка","textarea",value=>excelLines(value).map(Number),value=>value?.join("\n")]],
   "Іменовані діапазони":[["name","Назва"],["ranges","Діапазони, кожен з нового рядка","textarea",excelLines,value=>value?.join("\n")],["remove","Видалити назву","checkbox"]],
   "Перевірка даних":[["range","Діапазон"],["validation.type","Критерій",{list:"Розкривний список",whole:"Ціле число",decimal:"Десяткове число",date:"Дата",textLength:"Довжина тексту",custom:"Власна формула",any:"Будь-яке значення"}],["validation.operator","Умова для чисел, дат або довжини",excelRuleOperators],["validation.formulae","Значення списку або формули, кожне з нового рядка","textarea",null,excelValidationText],["validation.allowBlank","Дозволити порожнє значення","checkbox"],["validation.showErrorMessage","Показувати помилку","checkbox"],["validation.error","Повідомлення про помилку"],["remove","Видалити правило","checkbox"]],
   "Примітка до клітинки":[["range","Діапазон"],["note","Текст примітки","textarea",value=>value || null,value=>typeof value==="string"?value:value?.texts?.map(part=>part.text).join("")]],
-  "Структурована таблиця":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["columns","Заголовки, кожен з нового рядка","textarea",excelColumnsFromText,columns=>columns?.map(col=>col.name).join("\n")],["rows","Рядки, розділяйте клітинки табуляцією","textarea",excelTabularRows,rows=>rows?.map(row=>row.join("\t")).join("\n")],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["overwrite","Замінити наявні значення в області","checkbox"]],
+  "Структурована таблиця":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["columns","Заголовки, кожен з нового рядка","textarea",excelColumnsFromText,columns=>columns?.map(col=>col.name).join("\n")],["rows","Рядки, розділяйте клітинки табуляцією","textarea",(value,data)=>excelTabularRows(value,data.columns?.length),rows=>rows?.map(row=>row.join("\t")).join("\n")],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["overwrite","Замінити наявні значення в області","checkbox"]],
   "Редагувати структуровану таблицю":[["name","Назва таблиці"],["ref","Верхня ліва клітинка"],["headerRow","Рядок заголовків","checkbox"],["totalsRow","Рядок підсумків","checkbox"],["style.showRowStripes","Чергування кольору рядків","checkbox"],["remove","Видалити структуру таблиці","checkbox"]],
   "Умовне форматування":[["ref","Діапазон"],["rules.0.operator","Умова",excelRuleOperators],["rules.0.formulae","Значення або формули, кожне з нового рядка","textarea",value=>excelLines(value).map(excelInputValue),value=>value?.join("\n")],["rules.0.style.fill","Колір заливки","color",excelSolidFill,value=>value?.fgColor?.argb ? "#"+value.fgColor.argb.slice(-6) : "#dff3e9"],["remove","Номер правила для видалення (від 1)","number",value=>Number(value)-1]],
   "Зображення на аркуші":[["range","Діапазон"],["background","Використати як фон","checkbox"]],
@@ -1226,11 +1238,13 @@ function excelFormField([key,title,type,parse,format],config) {
   const displayed = format ? format(previous,config) : previous;
   if (type === "checkbox") input.checked = !!displayed;
   else if (typeof displayed !== "object") input.value = displayed ?? "";
-  const initial = type === "checkbox" ? input.checked : input.value;
+  let edited = false;
+  input.addEventListener("input",()=>{ edited = true; });
+  input.addEventListener("change",()=>{ edited = true; });
   label.append(title,input);
   return {label,write(data) {
     const next = type === "checkbox" ? input.checked : input.value;
-    if (next === initial) return;
+    if (!edited) return;
     let target = data;
     for (const [index,part] of keys.slice(0,-1).entries()) {
       if (!target[part] || typeof target[part] !== "object") {
@@ -1241,7 +1255,7 @@ function excelFormField([key,title,type,parse,format],config) {
     const last = keys.at(-1);
     if (type === "checkbox") target[last] = next;
     else if (!next && type === "number") delete target[last];
-    else if (parse) target[last] = parse(next);
+    else if (parse) target[last] = parse(next,data);
     else if (type === "value") target[last] = /^(TRUE|FALSE)$/i.test(next) ? /^TRUE$/i.test(next) : excelInputValue(next);
     else if (type === "number") target[last] = input.valueAsNumber;
     else target[last] = next;
@@ -1293,9 +1307,9 @@ function excelWorkspacePanel(host, name, context, defaults, apply, close) {
     fields = excelWorkspaceFields[name].map(item => excelFormField(item,config));
     panel.querySelector(".excel-panel-fields").replaceChildren(...fields.map(item=>item.label));
   }
-  function showData(data) {
+  function showData(data, display) {
     params.value = JSON.stringify(data,(_,value) => value === "@" ? context.range : value,2);
-    showFields(excelPanelData(params.value));
+    showFields(display ?? excelPanelData(params.value));
   }
   params.addEventListener("focus",()=> {
     try {
@@ -1310,7 +1324,9 @@ function excelWorkspacePanel(host, name, context, defaults, apply, close) {
   field("example").onclick = () => showData(action.example);
   field("file-label").hidden = !action.image;
   field("password-label").hidden = !action.password;
-  showData(defaults);
+  if (name === "Стиль клітинок" && context.range === context.address) {
+    showData(defaults,{...defaults,style:context.sheet.getCell(context.address).style});
+  } else showData(defaults);
   const form = panel.querySelector("form");
   form.onsubmit = async event => {
     event.preventDefault();
@@ -1484,7 +1500,7 @@ function excelWorkspaceMenus(ribbon, popup, actions) {
       ["Параметри друку","Колонтитули","Розриви сторінок"].map(entry)
     ]],
     ["Редагування",[
-      [["Копіювати",actions.copy],["Вирізати",actions.cut],["Вставити",actions.paste],["Очистити вміст",actions.clear]],
+      [["Копіювати значення",actions.copy],["Вставити значення",actions.paste],["Очистити вміст",actions.clear]],
       ["Значення діапазону","Матриця значень"].map(entry),
       structural("row-delete","col-delete","cell-up","cell-left")
     ]],
@@ -1977,6 +1993,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
       case "Форматований текст": return {range,richText:sheet.getCell(address).value?.richText ?? [{text:"",font:{bold:false}},{text:"",font:{italic:false}}]};
       case "Формула з кешованим результатом": return {range,formula:sheet.getCell(address).formula ?? "",result:sheet.getCell(address).result};
       case "Спільна або масивна формула": return {range,formula:"",type:"shared"};
+      case "Стиль клітинок": return {range,style:{}};
       case "Об’єднати або роз’єднати": {
         const merge = d.merges.find(item=>item.master === address);
         return {range:merge && range === address ? W(merge) : range,merge:!merge};
@@ -2099,9 +2116,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
       const fontOnly = Object.keys(activeStyle).length === 1 && activeStyle.font &&
         Object.keys(activeStyle.font).every(key=>key === "bold" || key === "italic");
       excelCells(c,range,cell=>{
-        for (const [part,value] of Object.entries(activeStyle)) {
-          cell.style = {...cell.style,[part]:part === "numFmt" || part === "fill" ? value : {...cell.style[part],...value}};
-        }
+        excelPatchCellStyle(cell,activeStyle);
         Bn(t,c,cell,fontOnly ? {font:activeStyle.font} : {style:true});
       });
       clearStructureHistory();
@@ -2126,7 +2141,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
     } catch (error) { e(error.message,true); }
   }
 
-  async function copySelection(cut = false) {
+  async function copySelection() {
     try {
       q(true);
       E();
@@ -2140,17 +2155,14 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
         }
         rows.push(fields.join("\t"));
       }
-      const sheet = c;
-      const range = selectedRange();
       await navigator.clipboard.writeText(rows.join("\n"));
-      if (cut && je === t && sheet === c && range === selectedRange()) clearSelection();
     } catch (error) {
       e("Браузер не надав доступ до буфера обміну.",true);
     }
   }
 
   function pasteSelection(text) {
-    const values = Au({getData:type=>type === "text/plain" ? text : ""},!!l.properties.date1904);
+    const values = Au({types:["text/plain"],getData:type=>type === "text/plain" ? text : ""},!!l.properties.date1904);
     if (!values) return;
     for (const {row,col,text} of values.cells) {
       if (a.row+row>1048576 || a.col+col>16384) continue;
@@ -2211,7 +2223,7 @@ return `${rowInsert||colInsert||kind.startsWith("cell-")&&(kind==="cell-down"||k
       x(row ? index : a.row,col ? index : a.col);
     }
     const structural = Object.entries(excelStructureItems).filter(([key])=>type==="cell" || key.startsWith(type+"-")).map(([key,title])=>[title,()=>performStructure(key)]);
-    const edit = [["Копіювати",copySelection],["Вирізати",()=>copySelection(true)],["Вставити",readClipboard],["Очистити вміст",clearSelection]];
+    const edit = [["Копіювати значення",copySelection],["Вставити значення",readClipboard],["Очистити вміст",clearSelection]];
     const axisKey = type === "row" ? "row" : "column";
     const format = type === "cell" ? [
       ["Посилання…",()=>showCommand("Посилання")],
@@ -2245,7 +2257,7 @@ async function performStructure(kind){if(structureBusy)return;closePanel();range
   excelWorkspaceMenus(s,popup,{
     command:showCommand,structure:performStructure,direct:runCommand,restore,
     canUndo:()=>structuralUndo.length,canRedo:()=>structuralRedo.length,
-    addSheet,csv:showCsvExport,copy:copySelection,cut:()=>copySelection(true),
+    addSheet,csv:showCsvExport,copy:copySelection,
     hiddenSheets:()=>l.worksheets.filter(sheet=>sheet.state !== "visible").map(sheet=>[
       "Показати «"+sheet.name+"»",()=>runCommand("Керувати аркушем",{name:sheet.name,state:"visible",open:true})
     ]),
@@ -2291,10 +2303,10 @@ async function performStructure(kind){if(structureBusy)return;closePanel();range
   j.addEventListener("keydown",event=> {
     if (C || !event.target.matches("td")) return;
     const key = event.key.toLowerCase();
-    if ((event.ctrlKey || event.metaKey) && ["z","y","b","i","u","c","x"].includes(key)) {
+    if ((event.ctrlKey || event.metaKey) && ["z","y","b","i","u","c"].includes(key)) {
       event.preventDefault();
       if (key === "z" || key === "y") restore(key === "y" || event.shiftKey);
-      else if (key === "c" || key === "x") copySelection(key === "x");
+      else if (key === "c") copySelection();
       else {
         const part = {b:"bold",i:"italic",u:"underline"}[key];
         formatSelection(cell=>({font:{[part]:!cell.font?.[part]}}));
