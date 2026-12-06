@@ -5033,6 +5033,51 @@ async function wordNote(context,values,kind) {
   return wordPatch(context,[new Ref(1)],{[kind+"s"]:{1:{children:text.split("\n").map(line=>new Ge(line))}}});
 }
 
+const wordAnnotationLabels = {footnote:"Виноска",endnote:"Кінцева примітка",comment:"Коментар"};
+
+async function wordOpenAnnotation(zip,kind,id) {
+  const rels = wordRelationshipPart(tu);
+  const relations = zip.file(rels) ? await wordPart(zip,rels) : null;
+  const relation = Array.from(relations?.documentElement.children??[]).find(node=>
+    node.getAttribute("Type")===wordRelationshipNS+"/"+kind+"s" && node.getAttribute("TargetMode")!=="External");
+  const path = relation && wordResolvePart(tu,relation.getAttribute("Target"));
+  if (!path || !zip.file(path)) throw Error("Текст цієї примітки відсутній у документі.");
+  const xml = await wordPart(zip,path);
+  const entry = Array.from(xml.documentElement.children).find(node=>node.namespaceURI===yr && node.localName===kind && an(node,"id")===id);
+  if (!entry) throw Error("Текст цієї примітки відсутній у документі.");
+  const paragraphs = Array.from(entry.getElementsByTagNameNS(yr,"p"));
+  if (!paragraphs.length) throw Error("У примітці немає текстових абзаців.");
+  return {path,xml,paragraphs};
+}
+
+function wordAnnotationTextNodes(paragraph) {
+  return wordTextRuns(paragraph).flatMap(run=>run.parts.map(part=>part.node).filter(node=>node.namespaceURI===yr && node.localName==="t" &&
+    !wordLockedControlAncestor(node)));
+}
+
+async function wordUpdateAnnotation(context,values,kind,id) {
+  const {path,xml,paragraphs} = await wordOpenAnnotation(context.zip,kind,id);
+  for (const [index,paragraph] of paragraphs.entries()) {
+    const text = values["paragraph"+index];
+    if (text==null || wordLockedControlAncestor(paragraph)) continue;
+    const nodes = wordAnnotationTextNodes(paragraph);
+    if (text===nodes.map(node=>node.textContent).join("")) continue;
+    if (!nodes.length) {
+      paragraph.append(wordText(paragraph,text));
+      continue;
+    }
+    const characters = Array.from(text);
+    let offset = 0;
+    for (const [position,node] of nodes.entries()) {
+      const end = position===nodes.length-1 ? characters.length : offset+Array.from(node.textContent).length;
+      node.textContent = characters.slice(offset,end).join("");
+      node.setAttributeNS(Lg,"xml:space","preserve");
+      offset = end;
+    }
+  }
+  wordStore(context.zip,path,xml);
+}
+
 function wordFieldInsert(context,values) {
   const content = values.type==="CURSOR" ? wordRequired(values.argument,"Інструкція поля") : [values.type,values.argument].filter(Boolean).join(" ");
   const {paragraph,selection} = context;
@@ -6978,6 +7023,20 @@ async function wordPreview(paper, model, active) {
       button.textContent = charts.length===1 ? "Дані діаграми" : "Дані діаграми "+(index+1);
       element.append(button);
     }
+    for (const [kind,label] of Object.entries(wordAnnotationLabels)) {
+      for (const reference of source.getElementsByTagNameNS(yr,kind+"Reference")) {
+        const id = an(reference,"id");
+        if (id==null || wordLockedControlAncestor(reference)) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.wordPreview = "";
+        button.dataset.wordAnnotation = kind;
+        button.dataset.annotationId = id;
+        button.contentEditable = "false";
+        button.textContent = label;
+        element.append(button);
+      }
+    }
     if (!charts.length && !images.length && element.textContent==="Вбудований елемент Word") {
       for (const [name,label] of embeddedFiles) {
         if (source.getElementsByTagNameNS("*",name).length) {
@@ -7321,6 +7380,21 @@ function ou(model, options) {
     selectedControl = control ? Number(control.dataset.wordSdt) : null;
   }
   paper.addEventListener("pointerdown",rememberControl,{signal});
+  paper.addEventListener("click",event=>{
+    const button = event.target.closest("button[data-word-annotation]");
+    if (!button || pendingChange) return;
+    const {wordAnnotation:kind,annotationId:id} = button.dataset;
+    const imported = model.imported;
+    void wordOpenAnnotation(imported.zip,kind,id).then(({paragraphs})=>{
+      if (signal.aborted || model.imported!==imported || !button.isConnected) return;
+      const fields = paragraphs.flatMap((paragraph,index)=>wordLockedControlAncestor(paragraph) ? [] : [
+        wordField.text("paragraph"+index,paragraphs.length===1 ? "Текст" : "Абзац "+(index+1),
+          wordAnnotationTextNodes(paragraph).map(node=>node.textContent).join(""))
+      ]);
+      if (!fields.length) throw Error("Текст цієї примітки захищено.");
+      trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordUpdateAnnotation(context,values,kind,id)});
+    }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
+  },{signal});
   paper.addEventListener("click",event=>{
     const button = event.target.closest("button[data-word-chart]");
     if (!button || pendingChange) return;
