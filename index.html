@@ -5396,6 +5396,27 @@ function wordCommentEntryMap(part,ns,name) {
     .map(node=>[node.getAttributeNS(ns,"paraId")?.toUpperCase(),node]));
 }
 
+async function wordCommentReferenceRoots(zip) {
+  const extended = await wordCommentPart(zip,wordCommentParts.extended);
+  if (!extended) return new Map();
+  const metadata = wordCommentEntryMap(extended,wordCommentExNS,"commentEx");
+  const comments = await wordCommentPart(zip,wordCommentParts.comments);
+  const keyed = new Map(Array.from(comments?.xml.documentElement.children??[]).map(comment=>[wordCommentKey(comment),an(comment,"id")]));
+  const roots = new Map();
+  for (const [key,id] of keyed) {
+    if (!key || id==null) continue;
+    const seen = new Set([key]);
+    let root = key;
+    for (let parent; (parent=metadata.get(root)?.getAttributeNS(wordCommentExNS,"paraIdParent")?.toUpperCase());) {
+      if (seen.has(parent) || !keyed.has(parent)) break;
+      seen.add(parent);
+      root = parent;
+    }
+    if (root!==key) roots.set(id,keyed.get(root));
+  }
+  return roots;
+}
+
 function wordThreadComments(root,entry,metadata) {
   const seen = new Set([wordCommentKey(entry)]);
   const descendants = new Map();
@@ -5427,7 +5448,7 @@ function wordNewCommentKey(used) {
   return key;
 }
 
-async function wordChangeThread(context,values,id) {
+async function wordChangeThread(context,values,id,anchorId) {
   await wordUpdateAnnotation(context,values,"comment",id);
   const replyText = values.reply.trim();
   const {zip} = context;
@@ -5461,7 +5482,14 @@ async function wordChangeThread(context,values,id) {
   const main = active ?? extend(parentKey);
   main.setAttributeNS(wordCommentExNS,"w15:done",values.done?"1":"0");
   if (replyText) {
+    const reference = Array.from(context.body.getElementsByTagNameNS(yr,"commentReference")).find(node=>an(node,"id")===anchorId);
+    if (!reference?.parentElement || reference.parentElement.namespaceURI!==yr || reference.parentElement.localName!=="r") {
+      throw Error("Прив’язку коментаря до тексту не знайдено.");
+    }
+    wordRequireEditableControlContent(reference);
     const reply = wordAddComment(xml.documentElement,{text:replyText,author:values.author.trim()||"Домовик",initials:values.initials.trim()});
+    const referenceRun = reference.parentElement;
+    referenceRun.after(wordElement(referenceRun,"r",{},[wordElement(referenceRun,"commentReference",{id:an(reply,"id")})]));
     const replyKey = wordNewCommentKey(keys);
     wordFind(reply,"p").setAttributeNS(wordParagraphIdNamespace,"w14:paraId",replyKey);
     extend(replyKey).setAttributeNS(wordCommentExNS,"w15:paraIdParent",parentKey);
@@ -7671,6 +7699,8 @@ async function wordPreview(paper, model, active) {
   if (!model.imported) return;
   const {zip,xml} = model.imported;
   const paragraphs = wordBodyParagraphs(xml);
+  const anchors = new Set(Array.from(xml.getElementsByTagNameNS(yr,"commentReference"),node=>an(node,"id")));
+  const roots = anchors.size ? await wordCommentReferenceRoots(zip).catch(()=>new Map()) : new Map();
   const embeddedFiles = [["drawing","Об’єкт"],["object","Вбудований файл"],["oMath","Формула"],["pict","Графічний об’єкт"]];
   for (const element of paper.querySelectorAll("[data-word-index]")) {
     if (!active()) return;
@@ -7710,12 +7740,14 @@ async function wordPreview(paper, model, active) {
     for (const [kind,label] of Object.entries(wordAnnotationLabels)) {
       for (const reference of source.getElementsByTagNameNS(yr,kind+"Reference")) {
         const id = an(reference,"id");
-        if (id==null || wordLockedControlAncestor(reference)) continue;
+        const root = kind==="comment" ? roots.get(id) : null;
+        if (id==null || (root!=null && anchors.has(root)) || wordLockedControlAncestor(reference)) continue;
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.wordPreview = "";
         button.dataset.wordAnnotation = kind;
-        button.dataset.annotationId = id;
+        button.dataset.annotationId = root??id;
+        button.dataset.annotationAnchor = id;
         button.contentEditable = "false";
         button.textContent = label;
         element.append(button);
@@ -8076,7 +8108,7 @@ function ou(model, options) {
   paper.addEventListener("click",event=>{
     const button = event.target.closest("button[data-word-annotation]");
     if (!button || pendingChange) return;
-    const {wordAnnotation:kind,annotationId:id} = button.dataset;
+    const {wordAnnotation:kind,annotationId:id,annotationAnchor:anchorId} = button.dataset;
     const imported = model.imported;
     void wordOpenAnnotation(imported.zip,kind,id).then(async ({xml,entry,paragraphs})=>{
       const extended = kind==="comment" && await wordCommentPart(imported.zip,wordCommentParts.extended);
@@ -8099,7 +8131,7 @@ function ou(model, options) {
       }
       fields.push(wordField.multiline("reply","Нова відповідь"),wordField.text("author","Автор відповіді"),
         wordField.text("initials","Ініціали автора"),wordField.check("done","Позначити обговорення вирішеним",["1","true","on"].includes(state)));
-      trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordChangeThread(context,values,id)});
+      trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordChangeThread(context,values,id,anchorId)});
     }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   },{signal});
   paper.addEventListener("click",event=>{
