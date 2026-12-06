@@ -3855,8 +3855,12 @@ function wordFormatSelection(paragraph, selection, operation) {
 
 async function wordFormattingRecorder({zip,xml}) {
   const file = zip.file("word/settings.xml");
-  const tracking = file && wordFind(wordXml(await file.async("string")).documentElement,"trackRevisions");
-  if (!tracking || ["0","false","off"].includes(an(tracking))) return (properties,apply)=>apply(properties);
+  const settings = file && wordXml(await file.async("string")).documentElement;
+  const enabled = name=>{
+    const option = wordFind(settings,name);
+    return option && !["0","false","off"].includes(an(option));
+  };
+  if (!enabled("trackRevisions") || enabled("doNotTrackFormatting")) return (properties,apply)=>apply(properties);
   let id = 0;
   for (const node of xml.getElementsByTagNameNS(yr,"*")) {
     if (node.localName.endsWith("Change") || ["ins","del","cellIns","cellDel","cellMerge"].includes(node.localName)) {
