@@ -5667,9 +5667,12 @@ function wordShapeSettings(shape) {
   if (metadata) fields.push(wordField.text("description","Альтернативний опис",metadata.getAttribute("descr")??""));
   if (bound) for (const [key,label] of [["cx","Ширина, пікселі"],["cy","Висота, пікселі"]]) {
     const pixels = Number(bound.getAttribute(key))/9525;
-    fields.push(wordField.number(key,label,Number(pixels.toFixed(3)),0,10000,0.001));
+    fields.push(wordField.number(key,label,pixels,Math.min(0,pixels),Math.max(10000,pixels),"any"));
   }
-  if (transform) fields.push(wordField.number("rotation","Поворот, градуси",Number(transform.getAttribute("rot")??0)/60000,-360,360,0.001));
+  if (transform) {
+    const degrees = Number(transform.getAttribute("rot")??0)/60000;
+    fields.push(wordField.number("rotation","Поворот, градуси",degrees,Math.min(-360,degrees),Math.max(360,degrees),"any"));
+  }
   for (const [key,label,node] of [["fill","Колір заливки",fill],["line","Колір контуру",line]]) {
     const color = wordShapeColor(node);
     if (color) fields.push(wordField.color(key,label,"#"+color.getAttribute("val")));
@@ -5686,7 +5689,7 @@ function wordUpdateShape(context,values,position) {
   if (metadata && values.description!=null && values.description!==(metadata.getAttribute("descr")??"")) metadata.setAttribute("descr",values.description);
   for (const dimension of ["cx","cy"]) {
     const baseline = Number((extent??frame)?.getAttribute(dimension))/9525;
-    if (values[dimension]==null || values[dimension]==="" || Number(values[dimension])===Number(baseline.toFixed(3))) continue;
+    if (values[dimension]==null || values[dimension]==="" || Number(values[dimension])===baseline) continue;
     const pixels = Number(values[dimension]);
     if (!Number.isFinite(pixels) || pixels<0 || pixels>10000) throw Error("Розмір має бути в діапазоні від 0 до 10 000 пікселів.");
     for (const bound of [extent,frame].filter(Boolean)) bound.setAttribute(dimension,String(Math.round(pixels*9525)));
@@ -7681,7 +7684,7 @@ function wordDrawEquation(node,host) {
   }
   if (node.localName!=="oMath") return false;
   const wrapper = document.createElement("span");
-  wrapper.dataset.wordPreview = "";
+  wrapper.dataset.wordPreview = "inline";
   wrapper.contentEditable = "false";
   const preview = wordMathTag("math",wordMathPreview(node));
   preview.setAttribute("aria-label","Формула");
@@ -7771,10 +7774,10 @@ function wordDrawRunImages(node,host,model) {
     host.append(image);
   }
   for (const shape of node.getElementsByTagNameNS(wordShapeNS,"wsp")) {
-    const {top,frame,fill,line,text,preset,metadata} = wordShapeDetails(shape);
+    const {top,frame,transform,fill,line,text,preset,metadata} = wordShapeDetails(shape);
     if (!top || !frame || !["rect","roundRect","ellipse","triangle","diamond"].includes(preset)) continue;
     const preview = document.createElement("span");
-    preview.dataset.wordPreview = "";
+    preview.dataset.wordPreview = "inline";
     preview.contentEditable = "false";
     preview.setAttribute("role","img");
     preview.setAttribute("aria-label",metadata?.getAttribute("descr") || "Фігура");
@@ -7784,7 +7787,8 @@ function wordDrawRunImages(node,host,model) {
     const clip = {triangle:"polygon(50% 0,100% 100%,0 100%)",diamond:"polygon(50% 0,100% 50%,50% 100%,0 50%)"}[preset];
     Object.assign(preview.style,{display:"inline-grid",placeItems:"center",verticalAlign:"middle",overflow:"hidden",
       width:Number(frame.getAttribute("cx"))/9525+"px",height:Number(frame.getAttribute("cy"))/9525+"px",maxWidth:"100%",
-      background:color?"#"+color:"transparent",border:outline?"1px solid #"+outline:"",borderRadius:radius??"",clipPath:clip??""});
+      background:color?"#"+color:"transparent",border:outline?"1px solid #"+outline:"",borderRadius:radius??"",clipPath:clip??"",
+      rotate:Number(transform?.getAttribute("rot")??0)/60000+"deg"});
     preview.textContent = text.map(part=>part.textContent).join("");
     host.append(preview);
   }
@@ -8095,7 +8099,7 @@ function ou(model, options) {
       for (const cell of clone.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
       for (const display of clone.querySelectorAll("[data-word-preview]")) {
         if (display.matches("img[data-word-media]")) display.removeAttribute("src");
-        else display.remove();
+        else if (display.dataset.wordPreview!=="inline") display.remove();
       }
     }
     if (clone.innerHTML!==model.html) {
