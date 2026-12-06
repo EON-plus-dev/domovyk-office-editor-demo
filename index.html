@@ -3386,6 +3386,7 @@ const wordMimeNS = "http://schemas.openxmlformats.org/package/2006/content-types
 const wordDrawingNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const wordDrawingLayoutNS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const wordDrawingSvgNS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+const wordChartNS = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const wordXmlSerializer = new XMLSerializer();
 const wordStyles = {
   Normal:"Звичайний",Title:"Назва",Subtitle:"Підзаголовок",
@@ -5004,6 +5005,132 @@ function wordChart(context,values) {
   return wordPatch(context,[new WordLib.ChartRun({type,title:values.title||undefined,transformation:wordPictureTransform(values),categories,series})]);
 }
 
+function wordChartCache(parent) {
+  const points = Array.from(parent?.getElementsByTagNameNS(wordChartNS,"pt")??[]);
+  const values = [];
+  for (const point of points) {
+    const index = Number(point.getAttribute("idx"));
+    const value = point.getElementsByTagNameNS(wordChartNS,"v")[0]?.textContent;
+    if (Number.isSafeInteger(index) && index>=0 && index<65536 && value!==undefined) values[index] = value;
+  }
+  return Array.from(values,value=>value??null);
+}
+
+function wordChartCategories(cat,numeric) {
+  const hierarchy = cat?.getElementsByTagNameNS(wordChartNS,"multiLvlStrCache")[0];
+  if (!hierarchy) return wordChartCache(cat).map(value=>numeric && value!==null ? Number(value) : value);
+  const maps = Array.from(hierarchy.getElementsByTagNameNS(wordChartNS,"lvl"),wordChartCache);
+  const labels = maps.shift() ?? [];
+  return maps.reduce((groups,names)=>{
+    const level = [];
+    for (const {index,value} of groups) {
+      const name = names[index];
+      if (name!=null || !level.length) level.push({index,value:{name:name??"",categories:[]}});
+      level.at(-1).value.categories.push(value);
+    }
+    return level;
+  },labels.map((value,index)=>({index,value:value??""}))).map(group=>group.value);
+}
+
+async function wordChartData(model,chart) {
+  const id = chart?.getAttributeNS(wordRelationshipNS,"id");
+  const target = model.relations.get(id);
+  if (!target) throw Error("Дані діаграми відсутні в документі.");
+  const path = wordResolvePart(tu,target);
+  if (!model.zip.file(path)) throw Error("Дані діаграми відсутні в документі.");
+  const xml = await wordPart(model.zip,path);
+  const find = (parent,name)=>Array.from(parent?.children??[]).find(node=>node.namespaceURI===wordChartNS && node.localName===name);
+  const order = line=>Number(find(line,"order")?.getAttribute("val")??Infinity);
+  const series = Array.from(xml.getElementsByTagNameNS(wordChartNS,"ser")).sort((a,b)=>order(a)-order(b));
+  if (!series.length) throw Error("Дані діаграми відсутні в документі.");
+  const cat = find(series[0],"cat");
+  const numericCategories = cat && ["numRef","numLit"].some(name=>find(cat,name));
+  const categories = wordChartCategories(cat,numericCategories);
+  const nameOf = (line,index)=>{
+    const tx = find(line,"tx");
+    return find(tx,"v")?.textContent || wordChartCache(tx)[0] || "Ряд "+(index+1);
+  };
+  const numeric = (parent,name)=>wordChartCache(find(parent,name)).map(value=>value===null?null:Number(value));
+  const prices = series.filter(line=>line.parentElement.localName==="stockChart");
+  if (prices.length===3 || prices.length===4) {
+    const keys = prices.length===4 ? ["open","high","low","close"] : ["high","low","close"];
+    const volume = series.find(line=>line.parentElement.localName==="barChart");
+    const labels = {};
+    const data = {categories,names:labels};
+    for (const [index,key] of keys.entries()) {
+      data[key] = numeric(prices[index],"val");
+      labels[key] = nameOf(prices[index],index);
+    }
+    if (volume) {
+      data.volume = numeric(volume,"val");
+      labels.volume = nameOf(volume,0);
+    }
+    return data;
+  }
+  if (series.some(line=>find(line,"xVal"))) {
+    return {series:series.map((line,index)=>{
+      const xs = numeric(line,"xVal"), ys = numeric(line,"yVal"), sizes = numeric(line,"bubbleSize");
+      const points = xs.flatMap((x,i)=>x===null || ys[i]==null ? [] :
+        [{x,y:ys[i],...sizes[i]!=null?{size:sizes[i]}:{}}]);
+      return {name:nameOf(line,index),points};
+    })};
+  }
+  return {categories,series:series.map((line,index)=>({name:nameOf(line,index),values:numeric(line,"val")}))};
+}
+
+function wordChartEditFields(data) {
+  const fits = value=>["string","number"].includes(typeof value) && !/[\t\r\n]/.test(String(value));
+  const simple = data.categories?.length && data.categories.every(fits) && data.series?.length &&
+    data.series.every(series=>Array.isArray(series.values) && fits(series.name));
+  if (!simple) {
+    return {
+      field:wordField.multiline("data","Розширені дані діаграми (JSON)",JSON.stringify(data,null,2)),
+      read:value=>wordJson(value,"object")
+    };
+  }
+  const header = ["Категорія",...data.series.map(series=>series.name)];
+  const grid = data.categories.map((name,index)=>[name,...data.series.map(series=>series.values[index]??"")]);
+  function read(value) {
+    const [names,...rows] = value.trimEnd().split(/\r?\n/).map(line=>line.split("\t"));
+    if (names.length<2 || names.slice(1).some(name=>!name.trim()) || !rows.length ||
+        rows.some(row=>!row[0].trim() || row.length>names.length)) {
+      throw Error("Додайте заголовки рядів і хоча б одну категорію.");
+    }
+    const numeric = data.categories.every(item=>typeof item==="number");
+    const categories = rows.map(row=>numeric ? Number(row[0]) : row[0]);
+    const series = names.slice(1).map((name,index)=>({
+      name,values:rows.map(row=>row[index+1]?.trim() ? Number(row[index+1]) : null)
+    }));
+    if ((numeric && categories.some(value=>!Number.isFinite(value))) || series.some(series=>series.values.some(value=>value!==null && !Number.isFinite(value)))) {
+      throw Error("У рядах мають бути числа. Порожні клітинки залишають пропуски.");
+    }
+    return {categories,series};
+  }
+  return {
+    field:wordField.multiline("data","Категорії та ряди (таблиця з табуляцією)",
+      [header,...grid].map(row=>row.join("\t")).join("\n")),
+    read
+  };
+}
+
+async function wordEditChartData(context,data,position) {
+  const paragraph = wordBodyParagraphs(context.xml)[position.paragraph];
+  if (!paragraph) throw Error("Діаграму не знайдено.");
+  wordRequireEditableControlContent(paragraph);
+  const chart = paragraph.getElementsByTagNameNS(wordChartNS,"chart")[position.chart];
+  let drawing = chart;
+  while (drawing && (drawing.namespaceURI!==wordDrawingLayoutNS || !["inline","anchor"].includes(drawing.localName))) {
+    drawing = drawing.parentElement;
+  }
+  const properties = Array.from(drawing?.children??[]).find(node=>node.namespaceURI===wordDrawingLayoutNS && node.localName==="docPr");
+  if (!properties) throw Error("Діаграму не знайдено.");
+  const patch = new WordLib.ChartDataPatch({...data,description:properties.getAttribute("descr")??""});
+  const marker = "domovyk_chart_"+crypto.randomUUID().replaceAll("-","");
+  properties.setAttribute("descr","{{"+marker+"}}");
+  wordStore(context.zip,tu,context.xml);
+  return wordPatchArchive(context,{[marker]:patch});
+}
+
 async function wordEmbedded(context,values) {
   if (!(values.file instanceof File) || !values.file.size) throw Error("Виберіть готовий файл для вбудовування.");
   const preview = await wordImageBytes(values.preview);
@@ -6367,7 +6494,17 @@ async function wordPreview(paper, model, active) {
       if (!active()) return;
       image.src = "data:image/"+format+";base64,"+data;
     }
-    if (!images.length && element.textContent==="Вбудований елемент Word") {
+    const charts = Array.from(source.getElementsByTagNameNS(wordChartNS,"chart"));
+    for (const [index] of charts.entries()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.wordPreview = "";
+      button.dataset.wordChart = index;
+      button.contentEditable = "false";
+      button.textContent = charts.length===1 ? "Дані діаграми" : "Дані діаграми "+(index+1);
+      element.append(button);
+    }
+    if (!charts.length && !images.length && element.textContent==="Вбудований елемент Word") {
       for (const [name,label] of embeddedFiles) {
         if (source.getElementsByTagNameNS("*",name).length) {
           const badge=document.createElement("span");badge.dataset.wordPreview="";badge.textContent=" · "+label;element.append(badge);break;
@@ -6700,6 +6837,26 @@ function ou(model, options) {
     selectedControl = control ? Number(control.dataset.wordSdt) : null;
   }
   paper.addEventListener("pointerdown",rememberControl,{signal});
+  paper.addEventListener("click",event=>{
+    const button = event.target.closest("button[data-word-chart]");
+    if (!button || pendingChange) return;
+    const position = {
+      paragraph:Number(button.closest("[data-word-index]").dataset.wordIndex),
+      chart:Number(button.dataset.wordChart)
+    };
+    const imported = model.imported;
+    const paragraph = wordBodyParagraphs(imported.xml)[position.paragraph];
+    const chart = paragraph.getElementsByTagNameNS(wordChartNS,"chart")[position.chart];
+    void wordChartData(imported,chart).then(data=>{
+      if (signal.aborted || model.imported!==imported || !button.isConnected) return;
+      const editor = wordChartEditFields(data);
+      trigger({
+        name:"Дані діаграми",
+        fields:[editor.field],
+        apply:(context,values)=>wordEditChartData(context,editor.read(values.data),position)
+      });
+    }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
+  },{signal});
   paper.addEventListener("focusin",event=>{
     if (event.target!==paper) rememberControl(event);
     const block = event.target.closest("[data-word-index]");
