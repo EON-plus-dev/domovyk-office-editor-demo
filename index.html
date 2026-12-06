@@ -4333,6 +4333,7 @@ async function wordTableChange(context, action) {
   const remove = targets=>{
     const slots = targets.map(wordTableSlot);
     for (const slot of slots) wordRequireRemovableControls(slot,"Таблиця містить захищене поле форми в області видалення.");
+    if (targets[0]===row) wordKeepVerticalMerges(table,new Set(targets));
     for (const slot of slots) slot.remove();
   };
   if (revision && ["removeTable","removeRow"].includes(action)) {
@@ -4347,7 +4348,22 @@ async function wordTableChange(context, action) {
   } else if (action==="removeTable" || (action==="removeRow" && rows.length===1)) remove([table]);
   else if (action==="removeRow") remove([row]);
   else if (["rowBefore","rowAfter"].includes(action)) {
-    const next = wordElement(row,"tr",{},cells(row).map(newCell));
+    const additions = cells(row).map(newCell);
+    const next = wordElement(row,"tr",{},additions);
+    const properties = wordFind(row,"trPr");
+    for (const key of ["gridBefore","gridAfter","wBefore","wAfter"]) {
+      const property = wordFind(properties,key);
+      if (property) wordChild(next,"trPr").append(property.cloneNode(true));
+    }
+    const geometry = wordTablePhysicalRows(table);
+    const rowIndex = rows.indexOf(row);
+    for (const [index,box] of geometry[rowIndex].entries()) {
+      if (an(box.vertical)!=="restart") continue;
+      const merge = wordFind(wordFind(additions[index],"tcPr"),"vMerge");
+      const below = action==="rowAfter" && geometry[rowIndex+1]?.find(cell=>cell.left===box.left && cell.right===box.right);
+      if (below?.vertical && an(below.vertical)!=="restart") wordAttributes(merge,{val:"continue"});
+      else merge.remove();
+    }
     if (revision) wordChild(wordChild(next,"trPr"),"ins",revision());
     wordTableSlot(row)[action==="rowBefore"?"before":"after"](next);
   } else {
@@ -4690,6 +4706,15 @@ function wordReleaseTableRevisions(xml,accept) {
   let changed = false;
   const affected = new Set();
   const protectedRevision = "Виправлення містить захищене поле форми в області видалення.";
+  const rowRemovals = new Map();
+  for (const row of xml.getElementsByTagNameNS(yr,"tr")) {
+    if (!wordFind(wordFind(row,"trPr"),accept?"del":"ins")) continue;
+    const table = wordTableAncestor(row,"tbl");
+    if (!table) continue;
+    if (!rowRemovals.has(table)) rowRemovals.set(table,new Set());
+    rowRemovals.get(table).add(row);
+  }
+  for (const [table,rows] of rowRemovals) wordKeepVerticalMerges(table,rows);
   for (const [name,properties,inserted,deleted] of [["tr","trPr","ins","del"],["tc","tcPr","cellIns","cellDel"]]) {
     for (const node of Array.from(xml.getElementsByTagNameNS(yr,name))) {
       if (!node.isConnected) continue;
@@ -5246,6 +5271,27 @@ function wordTablePhysicalRows(table) {
       return {cell,left,right:column-1,vertical:wordFind(props,"vMerge"),horizontal:wordFind(props,"hMerge")};
     });
   });
+}
+
+function wordKeepVerticalMerges(table,removedRows) {
+  const rows = wordTableChildren(table,"tr");
+  if (rows.every(row=>removedRows.has(row))) return;
+  let lostStarts = new Set();
+  for (const [index,cells] of wordTablePhysicalRows(table).entries()) {
+    const next = new Set();
+    const removed = removedRows.has(rows[index]);
+    for (const {cell,left,right,vertical} of cells) {
+      if (!vertical) continue;
+      const key = left+":"+right;
+      const starts = an(vertical)==="restart";
+      if (removed && (starts || lostStarts.has(key))) next.add(key);
+      if (!removed && !starts && lostStarts.has(key)) {
+        wordRequireEditableControlContent(cell);
+        wordAttributes(vertical,{val:"restart"});
+      }
+    }
+    lostStarts = next;
+  }
 }
 
 function wordMergeTableCells(rows,{top,bottom,left,right}) {
