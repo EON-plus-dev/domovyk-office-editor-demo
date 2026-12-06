@@ -4130,7 +4130,7 @@ function wordPageSettings({section},values) {
   }
 }
 
-async function wordStory(context, values, kind, addNew = false) {
+async function wordStory(context, values, kind, update) {
   const rootName = kind==="header"?"hdr":"ftr";
   const type = values.variant;
   const {zip,section} = context;
@@ -4172,7 +4172,8 @@ async function wordStory(context, values, kind, addNew = false) {
     p.append(field);
   }
   const first = wordFind(xml.documentElement,"p");
-  if (!addNew && first && !["drawing","object","sdt"].some(name=>first.getElementsByTagNameNS(yr,name).length) && !Array.from(first.children).some(x=>!["pPr","r","fldSimple"].includes(x.localName))) first.replaceWith(p);
+  if (update) update(xml,p);
+  else if (first && !["drawing","object","sdt"].some(name=>first.getElementsByTagNameNS(yr,name).length) && !Array.from(first.children).some(x=>!["pPr","r","fldSimple"].includes(x.localName))) first.replaceWith(p);
   else xml.documentElement.prepend(p);
   wordStore(zip,path,xml);
   await wordContentOverride(zip,path,"application/vnd.openxmlformats-officedocument.wordprocessingml."+kind+"+xml");
@@ -4754,7 +4755,7 @@ function wordNamedFields() {
     html:[multiline("html","Вихідний HTML"),choice("placement","Куди вставити",{blocks:"Окремі блоки",inline:"У поточний абзац"}),multiline("stylesheet","Додаткові стилі CSS"),multiline("styleMap","Відповідність селекторів стилям Word (JSON)"),text("baseUrl","Базова адреса для посилань"),number("maxImageWidth","Максимальна ширина рисунка, пікселі","",1),multiline("images","Зображення за адресами з HTML (JSON)"),choice("notes","Розташування приміток",{footnotes:"Внизу сторінки",endnotes:"Наприкінці документа"}),text("author","Автор виправлень HTML"),text("date","Дата виправлень (ISO 8601)")],
     shape:[choice("type","Фігура",{rectangle:"Прямокутник",roundedRectangle:"Заокруглений прямокутник",ellipse:"Еліпс",triangle:"Трикутник",diamond:"Ромб",line:"Лінія",rightArrow:"Стрілка",star5:"П’ятикутна зірка",hexagon:"Шестикутник",flowChartProcess:"Блок процесу"}),...dimensions,color("fill","Заливка","#C4B5FD"),color("line","Контур","#4338CA"),text("text","Напис"),text("alt","Альтернативний опис"),text("preset","Інший ідентифікатор фігури OOXML"),multiline("options","Додаткові параметри фігури (JSON)")],
     shapeGroup:[choice("kind","Тип",{group:"Група",canvas:"Полотно"}),multiline("children","Фігури та з’єднувачі (JSON)",JSON.stringify([{id:"a",type:"rectangle",transformation:{width:108,height:38},text:"Початок",fill:"C4B5FD"},{id:"b",type:"ellipse",transformation:{width:108,height:38,offset:{left:155}},text:"Кінець",fill:"C4B5FD"},{type:"connector",from:"a",to:"b",line:{endArrow:"triangle"}}],null,2)),multiline("options","Додаткові параметри групи (JSON)")],
-    watermark:[choice("kind","Тип",{text:"Текст",image:"Зображення"}),text("text","Напис","ЧЕРНЕТКА"),text("font","Шрифт водяного знака"),file("image","Файл зображення","image/png,image/jpeg,image/gif,image/bmp"),check("washout","Освітлити зображення",true),color("color","Колір","#71717A"),number("opacity","Непрозорість, %","30",0,100),choice("layout","Напрям",{diagonal:"Навскіс",horizontal:"Горизонтально"}),...dimensions],
+    watermark:[choice("action","Дія",{set:"Встановити або замінити",remove:"Видалити"}),choice("variant","Колонтитул",["default","first","even"]),choice("kind","Тип",{text:"Текст",image:"Зображення"}),text("text","Напис","ЧЕРНЕТКА"),text("font","Шрифт водяного знака"),number("fontSize","Розмір шрифту, пт","",1,500),check("bold","Жирний"),check("italics","Курсив"),file("image","Файл зображення","image/png,image/jpeg,image/gif,image/bmp"),text("title","Опис зображення"),check("washout","Освітлити зображення",true),color("color","Колір","#71717A"),number("opacity","Непрозорість, %","30",0,100),choice("layout","Напрям",{diagonal:"Навскіс",horizontal:"Горизонтально"}),number("rotation","Поворот, градуси","",0,359),number("textWidth","Ширина напису, пт","",1,2000),number("textHeight","Висота напису, пт","",1,2000),...dimensions],
     chart:[choice("type","Тип",{column:"Стовпчаста",bar:"Смугова",line:"Лінійна",area:"З областями",pie:"Кругова",doughnut:"Кільцева",radar:"Пелюсткова",scatter:"Точкова",bubble:"Бульбашкова",pieOfPie:"Вторинна кругова",barOfPie:"Кругова зі смугою",stock:"Біржова"}),text("title","Назва діаграми"),text("categories","Категорії через кому","Січень, Лютий, Березень"),check("dates","Категорії є датами у форматі РРРР-ММ-ДД"),multiline("series","Ряди у форматі назва=1,2,3","Сума=10,15,12"),...dimensions,multiline("options","Власні параметри та дані діаграми (JSON)")],
     embedded:[file("file","Файл для вбудовування",""),file("preview","Зображення для попереднього перегляду",imageTypes),...dimensions,text("alt","Альтернативний опис"),check("icon","Показувати як піктограму")],
     citation:[text("tag","Ключ джерела"),text("title","Назва джерела"),text("author","Автор джерела"),text("year","Рік"),text("url","Вебадреса"),text("pages","Цитовані сторінки"),check("addList","Додати список джерел",true)],
@@ -5766,17 +5767,53 @@ async function wordCitation(context,values) {
   await wordSettings(context,settings=>wordChild(settings,"updateFields",{val:"1"}));
 }
 
+const wordVmlNS = "urn:schemas-microsoft-com:vml";
+
+function wordRemoveWatermarkShapes(xml) {
+  const shapes = Array.from(xml.getElementsByTagNameNS(wordVmlNS,"shape"));
+  const watermarks = shapes.filter(shape=>/^(?:PowerPlusWaterMarkObject|WordPictureWatermark)/i.test(shape.getAttribute("id")??""));
+  const types = new Set(shapes.filter(shape=>!watermarks.includes(shape)).map(shape=>shape.getAttribute("type")));
+  for (const shape of watermarks) {
+    wordRequireEditableControlContent(shape);
+    const picture = shape.parentElement;
+    shape.remove();
+    if (picture.namespaceURI!==yr || picture.localName!=="pict") continue;
+    for (const child of Array.from(picture.children)) {
+      if (child.namespaceURI===wordVmlNS && child.localName==="shapetype" &&
+          !types.has("#"+child.getAttribute("id"))) child.remove();
+    }
+    if (picture.childElementCount) continue;
+    const run = picture.parentElement;
+    const p = run.parentElement;
+    picture.remove();
+    if (run.namespaceURI===yr && run.localName==="r" && Array.from(run.children).every(child=>child.localName==="rPr")) run.remove();
+    if (p?.parentElement===xml.documentElement && Array.from(p.children).every(child=>child.localName==="pPr")) p.remove();
+  }
+  return watermarks.length;
+}
+
 async function wordWatermark(context,values) {
+  const remove = values.action==="remove";
   const marker = "domovyk_"+crypto.randomUUID().replaceAll("-","");
-  await wordStory(context,{variant:"default",alignment:"center",text:"{{"+marker+"}}"},"header",true);
+  await wordStory(context,{variant:values.variant,alignment:"center",text:remove?"":"{{"+marker+"}}"},"header",(xml,p)=>{
+    const count = wordRemoveWatermarkShapes(xml);
+    if (remove && !count) throw Error("У цьому колонтитулі немає водяного знака.");
+    if (!remove || !xml.documentElement.childElementCount) xml.documentElement.prepend(p);
+  });
+  if (remove) return;
   wordStore(context.zip,tu,context.xml);
   let background;
   if (values.kind==="image") {
     const image = await wordImageBytes(values.image);
     if (image.type==="svg") throw Error("Для водяного знака виберіть PNG, JPEG, GIF або BMP.");
-    background = new WordLib.ImageWatermark({...image,transformation:wordPictureTransform(values),washout:values.washout});
+    background = new WordLib.ImageWatermark({...image,transformation:wordPictureTransform(values),washout:values.washout,title:values.title||undefined});
   } else {
-    background = new WordLib.TextWatermark({text:wordRequired(values.text,"Напис"),font:values.font||undefined,color:wordColor(values.color),layout:values.layout,opacity:Number(values.opacity)/100});
+    background = new WordLib.TextWatermark({
+      text:wordRequired(values.text,"Напис"),font:values.font||undefined,color:wordColor(values.color),
+      layout:values.layout,opacity:Number(values.opacity)/100,bold:values.bold,italics:values.italics,
+      fontSize:values.fontSize?Number(values.fontSize):undefined,rotation:values.rotation?Number(values.rotation):undefined,
+      width:values.textWidth?Number(values.textWidth):undefined,height:values.textHeight?Number(values.textHeight):undefined
+    });
   }
   return wordPatchArchive(context,{[marker]:{type:"paragraph",children:[background]}});
 }
