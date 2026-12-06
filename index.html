@@ -5260,7 +5260,7 @@ async function wordKeepChartWorkbooks(original,patched) {
 const wordSpreadsheetNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const wordChartSheetStamp = /<!--domovyk-chart-data:([a-f0-9]{64})-->$/;
 const wordChartDateAxes = chart=>Array.from(chart.getElementsByTagNameNS(wordChartNS,"dateAx"));
-const wordChartUses1904 = chart=>["1","true"].includes(chart.getElementsByTagNameNS(wordChartNS,"date1904")[0]?.getAttribute("val"));
+const wordChartUses1904 = chart=>[null,"1","true"].includes(chart.getElementsByTagNameNS(wordChartNS,"date1904")[0]?.getAttribute("val"));
 const wordChartDateText = value=>value.toISOString().replace(/T00:00:00\.000Z$/u,"");
 
 function wordParseChartDates(labels) {
