@@ -6822,7 +6822,20 @@ function wordClipboardRange(paper, loaded) {
   return start && end ? {...start,lastIndex:end.index,lastOffset:end.start,lastRunIndex:end.runIndex??null} : null;
 }
 
-function wordCopyWithDecorations(event,paper) {
+const wordClipboardControls = '[data-word-preview=""]:not(img[data-word-media])';
+
+function wordClipboardText(controls,read) {
+  // Keep the browser's line breaks and table spacing while excluding editor controls.
+  const visible = Array.from(controls).filter(control=>!control.hidden);
+  for (const control of visible) control.hidden = true;
+  try {
+    return read();
+  } finally {
+    for (const control of visible) control.hidden = false;
+  }
+}
+
+function wordCopySelection(event,paper) {
   const selection = document.getSelection();
   if (!event.clipboardData || selection?.rangeCount!==1 || selection.isCollapsed) return;
   const range = selection.getRangeAt(0);
@@ -6830,7 +6843,8 @@ function wordCopyWithDecorations(event,paper) {
   const start = container.nodeType===Node.ELEMENT_NODE ? container : container.parentElement;
   if (!paper.contains(start)) return;
   const decorated = "[data-word-decoration]";
-  if (!start.closest(decorated) && !Array.from(start.querySelectorAll(decorated)).some(node=>range.intersectsNode(node))) return;
+  const controls = Array.from(start.querySelectorAll(wordClipboardControls)).filter(node=>range.intersectsNode(node));
+  if (!controls.length && !start.closest(decorated) && !Array.from(start.querySelectorAll(decorated)).some(node=>range.intersectsNode(node))) return;
 
   // Browsers can drop the decoration style when copying only the text of a run.
   const enclosingItem = start.closest("td, th, li");
@@ -6843,8 +6857,9 @@ function wordCopyWithDecorations(event,paper) {
   }
   const html = document.createElement("div");
   html.append(contents);
+  for (const control of html.querySelectorAll(wordClipboardControls)) control.remove();
   event.clipboardData.setData("text/html",html.innerHTML);
-  event.clipboardData.setData("text/plain",selection.toString());
+  event.clipboardData.setData("text/plain",wordClipboardText(controls,()=>selection.toString()));
   event.preventDefault();
 }
 
@@ -6899,6 +6914,8 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
     copy.append(group);
   }
   const byPosition = new Map(Array.from(cells,box=>[box.top+":"+box.left,box]));
+  const controls = Array.from(cells).flatMap(({cell})=>Array.from(cell.querySelectorAll(wordClipboardControls)));
+  const cellText = wordClipboardText(controls,()=>new Map(Array.from(cells,({cell})=>[cell,cell.innerText])));
   const occupied = [];
   const lines = [];
   const body = copy.createTBody();
@@ -6912,7 +6929,7 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
     for (let column=left;column<=right;column++) {
       const box = byPosition.get(row+":"+column);
       if (box) {
-        const text = box.cell.innerText;
+        const text = cellText.get(box.cell);
         line.push(/["\t\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text);
         const clone = box.cell.cloneNode(true);
         const sourceTables = box.cell.querySelectorAll("table");
@@ -6968,6 +6985,7 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
     }
   }
   for (const cell of copy.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
+  for (const control of copy.querySelectorAll(wordClipboardControls)) control.remove();
   event.clipboardData.setData("text/html",copy.outerHTML);
   event.clipboardData.setData("text/plain",lines.join("\n"));
   event.preventDefault();
@@ -8546,7 +8564,7 @@ function ou(model, options) {
     remember();
     updateButtons();
   },{signal});
-  paper.addEventListener("copy",event=>wordCopyWithDecorations(event,paper),{signal});
+  paper.addEventListener("copy",event=>wordCopySelection(event,paper),{signal});
   paper.addEventListener("paste",event=>{
     if (!event.clipboardData || (!event.target.isContentEditable && !event.target.closest("[data-word-inline-index]"))) return;
     event.preventDefault();
