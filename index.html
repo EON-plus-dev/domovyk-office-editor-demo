@@ -4905,24 +4905,70 @@ function wordTableBorders(prop,parent,values) {
   }
 }
 
-function wordTableMerge(context,split) {
-  const {cell,row} = wordTableContext(context);
-  const props = wordChild(cell,"tcPr");
-  const span = wordFind(props,"gridSpan");
-  if (split) {
-    if (!span) throw Error("У клітинці немає горизонтального об’єднання.");
-    const count = wordInt(an(span),2,64);
-    span.remove();
-    for (let i=1;i<count;i++) cell.after(wordElement(row,"tc",{},[wordElement(row,"p")]));
-  } else {
-    const next = cell.nextElementSibling;
-    if (!next || next.localName!=="tc") throw Error("Праворуч немає клітинки для об’єднання.");
-    const nextProps = wordFind(next,"tcPr");
-    if (wordFind(props,"vMerge") || wordFind(nextProps,"vMerge")) throw Error("Ці клітинки входять до вертикального об’єднання.");
-    wordChild(props,"gridSpan",{val:Number(an(span)||1)+Number(an(wordFind(nextProps,"gridSpan"))||1)});
+function wordTablePhysicalRows(table) {
+  return Array.from(table.children).filter(row=>row.namespaceURI===yr && row.localName==="tr").map(row=>{
+    let column = Number(an(wordFind(wordFind(row,"trPr"),"gridBefore")))||0;
+    return Array.from(row.children).filter(cell=>cell.namespaceURI===yr && cell.localName==="tc").map(cell=>{
+      const props = wordFind(cell,"tcPr");
+      const left = column;
+      column += Number(an(wordFind(props,"gridSpan")))||1;
+      return {cell,left,right:column-1,vertical:wordFind(props,"vMerge"),horizontal:wordFind(props,"hMerge")};
+    });
+  });
+}
+
+function wordMergeTableCells(rows,{top,bottom,left,right}) {
+  const selected = rows.slice(top,bottom+1).map(row=>row.filter(box=>box.right>=left && box.left<=right));
+  if (selected.length!==bottom-top+1 || selected.some(row=>row[0]?.left!==left || row.at(-1)?.right!==right)) {
+    throw Error("Виберіть прямокутний діапазон повних клітинок.");
+  }
+  if (selected.some(row=>row.some(box=>box.vertical || box.horizontal))) throw Error("Спочатку роз’єднайте наявне об’єднання у виділеній області.");
+  const destination = selected[0][0].cell;
+  for (const [index,row] of selected.entries()) {
+    const first = row[0].cell;
+    const props = wordChild(first,"tcPr");
+    if (right>left) wordChild(props,"gridSpan",{val:right-left+1});
     wordFind(props,"tcW")?.remove();
-    cell.append(...Array.from(next.children).filter(x=>x.localName!=="tcPr"));
-    next.remove();
+    if (bottom>top) wordChild(props,"vMerge",{val:index===0?"restart":"continue"});
+    for (const {cell} of row) {
+      if (cell===destination) continue;
+      destination.append(...Array.from(cell.children).filter(node=>node.localName!=="tcPr"));
+      if (cell===first) cell.append(wordElement(cell,"p"));
+      else cell.remove();
+    }
+  }
+}
+
+function wordTableMerge(context,split) {
+  const {cell,table} = wordTableContext(context);
+  const rows = wordTablePhysicalRows(table);
+  const top = rows.findIndex(row=>row.some(box=>box.cell===cell));
+  if (top<0) throw Error("Не вдалося знайти клітинку в сітці таблиці.");
+  const row = rows[top];
+  const index = row.findIndex(box=>box.cell===cell);
+  const {left,right,vertical,horizontal} = row[index];
+  if (!split) {
+    const next = row[index+1];
+    if (!next) throw Error("Праворуч немає клітинки для об’єднання.");
+    return wordMergeTableCells(rows,{top,bottom:top,left,right:next.right});
+  }
+  if (horizontal || (vertical && an(vertical)!=="restart")) throw Error("Поставте курсор у головну клітинку об’єднання.");
+  if (!vertical && left===right) throw Error("Клітинка не об’єднана.");
+  const group = [row[index]];
+  if (vertical) {
+    for (const next of rows.slice(top+1)) {
+      const box = next.find(box=>box.left===left && box.right===right);
+      if (!box?.vertical || an(box.vertical)==="restart") break;
+      group.push(box);
+    }
+  }
+  for (const box of group) {
+    const props = wordFind(box.cell,"tcPr");
+    box.vertical?.remove();
+    if (right===left) continue;
+    wordFind(props,"gridSpan")?.remove();
+    wordFind(props,"tcW")?.remove();
+    for (let column=left;column<right;column++) box.cell.after(wordElement(box.cell,"tc",{},[wordElement(box.cell,"p")]));
   }
 }
 
@@ -5916,6 +5962,7 @@ function wordTableSelection(paper,signal) {
   let drag;
   let range;
   let marked = new Set();
+  const tableMenu = node=>node?.closest('[aria-haspopup="menu"][aria-label="Таблиця"], [role="menu"][aria-label="Таблиця"], [role="menu"][aria-label="Дії з таблицею"]');
   const mark = next=>{
     for (const cell of marked) if (!next.has(cell)) cell.removeAttribute("data-word-cell-selection");
     for (const cell of next) if (!marked.has(cell)) cell.setAttribute("data-word-cell-selection","");
@@ -5928,7 +5975,7 @@ function wordTableSelection(paper,signal) {
     mark(new Set());
   }
   document.addEventListener("pointerdown",event=>{
-    if (!event.isPrimary) return;
+    if (!event.isPrimary || (range && (tableMenu(event.target) || (event.button===2 && marked.has(event.target.closest("td,th")))))) return;
     clear();
     if (event.button!==0 || event.pointerType==="touch" || !paper.contains(event.target) || paper.inert) return;
     const anchor = event.target.closest("td,th");
@@ -5963,7 +6010,7 @@ function wordTableSelection(paper,signal) {
     if (drag) event.preventDefault();
   },{signal});
   paper.addEventListener("focusout",event=>{
-    if (!drag && range && !paper.contains(event.relatedTarget)) clear();
+    if (!drag && range && !paper.contains(event.relatedTarget) && !tableMenu(event.relatedTarget)) clear();
   },{signal});
   document.addEventListener("selectionchange",()=>{
     if (range && !drag && !document.getSelection().isCollapsed) clear();
@@ -5981,7 +6028,7 @@ function wordTableSelection(paper,signal) {
       wordCopyTableCells(event,range.table,range);
     }
   },{signal});
-  return {clear};
+  return {clear,selected:()=>range};
 }
 
 function wordClipboardMarker(paragraph,offset,anchor,marker) {
@@ -6506,6 +6553,7 @@ function wordGroups() {
       opt("border","Межі клітинки",(ctx,v)=>wordTableFormatChange(ctx,"cell",prop=>wordTableBorders(prop,"tcBorders",v)))
     ],[
       ...[["Додати рядок вище","rowBefore"],["Додати рядок нижче","rowAfter"],["Видалити рядок","removeRow"],["Додати стовпець ліворуч","columnBefore"],["Додати стовпець праворуч","columnAfter"],["Видалити стовпець","removeColumn"]].map(([label,key])=>change(label,ctx=>wordTableChange(ctx,key))),
+      {name:"Об’єднати виділені клітинки",action:"mergeTableSelection"},
       change("Об’єднати з клітинкою праворуч",ctx=>wordTableMerge(ctx,false)),change("Роз’єднати клітинку",ctx=>wordTableMerge(ctx,true)),
       change("Видалити таблицю",ctx=>wordTableChange(ctx,"removeTable"))
     ]],
@@ -7061,6 +7109,15 @@ function ou(model, options) {
       return;
     }
     if (["undo","redo"].includes(command.action)) { void moveHistory(command.action); return; }
+    if (command.action==="mergeTableSelection") {
+      const range = tableSelection.selected();
+      const paragraph = range && Array.from(range.anchor.querySelectorAll("[data-word-index]")).find(node=>node.closest("td,th")===range.anchor);
+      if (!paragraph) { notify("Виділіть клітинки для об’єднання.",true); return; }
+      selection = null;
+      selectedBlock = Number(paragraph.dataset.wordIndex);
+      void perform({apply:ctx=>wordMergeTableCells(wordTablePhysicalRows(wordTableContext(ctx).table),range)}).catch(error=>notify(error.message,true));
+      return;
+    }
     if (command.action==="templateFields") {
       flush();
       void su(model).then(blob=>blob.arrayBuffer()).then(data=>WordLib.patchDetector({data,trimPlaceholders:true})).then(keys=>{
@@ -7275,7 +7332,8 @@ function ou(model, options) {
     event.preventDefault();
     selection = null;
     selectedBlock = Number(block.dataset.wordIndex);
-    const items = groups["Таблиця"].flat().filter(item=>item.name!=="Вставити таблицю");
+    const items = groups["Таблиця"].flat().filter(item=>item.name!=="Вставити таблицю" &&
+      (item.action!=="mergeTableSelection" || tableSelection.selected()));
     popup.show([items.map(item=>[item.name,()=>trigger(item)])],{point:{x:event.clientX,y:event.clientY},focus:block,label:"Дії з таблицею"});
   },{signal});
   render();
