@@ -3856,10 +3856,7 @@ async function wordFormattingRecorder({zip,xml}) {
   const date = new Date().toISOString();
   function snapshot(properties) {
     const previous = properties.cloneNode(true);
-    if (previous.localName==="pPr") {
-      wordFind(previous,"rPr")?.remove();
-      wordFind(previous,"sectPr")?.remove();
-    }
+    for (const key of wordPropertiesOutsideRevision[previous.localName]??[]) wordFind(previous,key)?.remove();
     return previous;
   }
   return (properties,apply)=>{
@@ -4380,6 +4377,44 @@ const wordPropertiesOutsideRevision = {
   tcPr:["cellIns","cellDel","cellMerge"]
 };
 
+function wordReleaseTableRevisions(xml,accept) {
+  let changed = false;
+  const affected = new Set();
+  for (const [name,properties,inserted,deleted] of [["tr","trPr","ins","del"],["tc","tcPr","cellIns","cellDel"]]) {
+    for (const node of Array.from(xml.getElementsByTagNameNS(yr,name))) {
+      if (!node.isConnected) continue;
+      const prop = wordFind(node,properties);
+      const remove = wordFind(prop,accept ? deleted : inserted);
+      const keep = wordFind(prop,accept ? inserted : deleted);
+      if (remove) {
+        for (let parent=node.parentElement;parent;parent=parent.parentElement) {
+          if (parent.namespaceURI!==yr || !["tr","tbl"].includes(parent.localName)) continue;
+          affected.add(parent);
+          if (parent.localName==="tbl") break;
+        }
+        node.remove();
+      } else keep?.remove();
+      changed ||= !!(remove || keep);
+    }
+  }
+  for (const row of affected) {
+    if (row.localName==="tr" && !row.getElementsByTagNameNS(yr,"tc").length) row.remove();
+  }
+  for (const table of affected) {
+    if (table.localName==="tbl" && !table.getElementsByTagNameNS(yr,"tr").length) table.replaceWith(wordElement(table,"p"));
+  }
+  for (const marker of Array.from(xml.getElementsByTagNameNS(yr,"cellMerge"))) {
+    const properties = marker.parentElement;
+    if (properties?.namespaceURI!==yr || properties.localName!=="tcPr" || properties.parentElement?.localName!=="tc") continue;
+    const mode = an(marker,accept ? "vMerge" : "vMergeOrig");
+    if (mode==="cont") wordChild(properties,"vMerge",{val:"continue"});
+    else wordFind(properties,"vMerge")?.remove();
+    marker.remove();
+    changed = true;
+  }
+  return changed;
+}
+
 function wordReleasePartRevisions(xml,accept) {
   let changed = false;
   for (const [kind,key] of Object.entries(wordRevisionProperties)) {
@@ -4429,6 +4464,7 @@ function wordReleasePartRevisions(xml,accept) {
     else numbering.remove();
     changed = true;
   }
+  if (wordReleaseTableRevisions(xml,accept)) changed = true;
   for (const paragraph of Array.from(xml.getElementsByTagNameNS(yr,"p")).reverse()) {
     const properties = wordFind(paragraph,"pPr");
     const mark = wordFind(properties,"rPr");
@@ -4860,30 +4896,35 @@ function wordTableMerge(context,split) {
   }
 }
 
-function wordTableAction(context,action,values) {
+async function wordTableFormatChange(context,kind,apply) {
   const {cell,row,table} = wordTableContext(context);
-  if (action==="cell") {
-    const p = wordChild(cell,"tcPr");
-    if (values.width) wordChild(p,"tcW",{type:"dxa",w:Math.round(Number(values.width)*566.92913)});
-    wordChild(p,"vAlign",{val:values.vertical});
-    wordChild(p,"textDirection",{val:values.direction});
-    wordChild(p,"shd",{val:"clear",fill:wordColor(values.fill)});
-    wordChild(p,"noWrap",{val:values.nowrap?"1":"0"});
-  } else if (action==="row") {
-    const p = wordChild(row,"trPr");
-    if (values.height) wordChild(p,"trHeight",{val:Math.round(Number(values.height)*566.92913),hRule:values.exact?"exact":"atLeast"});
-    wordChild(p,"tblHeader",{val:values.repeat?"1":"0"});
-    wordChild(p,"cantSplit",{val:values.nowrap?"1":"0"});
-  } else {
-    const p = wordChild(table,"tblPr");
-    if (values.width) wordChild(p,"tblW",{type:"pct",w:Number(values.width)*50});
-    if (values.alignment) wordChild(p,"jc",{val:values.alignment});
-    if (values.layout) wordChild(p,"tblLayout",{type:values.layout});
-    if (values.style) wordChild(p,"tblStyle",{val:values.style});
-    if (values.caption) wordChild(p,"tblCaption",{val:values.caption});
-    if (values.description) wordChild(p,"tblDescription",{val:values.description});
-    wordTableBorders(p,"tblBorders",values);
-  }
+  const [node,key] = {cell:[cell,"tcPr"],row:[row,"trPr"],table:[table,"tblPr"]}[kind];
+  const record = await wordFormattingRecorder(context);
+  record(wordChild(node,key),apply);
+}
+
+function wordTableAction(context,action,values) {
+  return wordTableFormatChange(context,action,p=>{
+    if (action==="cell") {
+      if (values.width) wordChild(p,"tcW",{type:"dxa",w:Math.round(Number(values.width)*566.92913)});
+      wordChild(p,"vAlign",{val:values.vertical});
+      wordChild(p,"textDirection",{val:values.direction});
+      wordChild(p,"shd",{val:"clear",fill:wordColor(values.fill)});
+      wordChild(p,"noWrap",{val:values.nowrap?"1":"0"});
+    } else if (action==="row") {
+      if (values.height) wordChild(p,"trHeight",{val:Math.round(Number(values.height)*566.92913),hRule:values.exact?"exact":"atLeast"});
+      wordChild(p,"tblHeader",{val:values.repeat?"1":"0"});
+      wordChild(p,"cantSplit",{val:values.nowrap?"1":"0"});
+    } else {
+      if (values.width) wordChild(p,"tblW",{type:"pct",w:Number(values.width)*50});
+      if (values.alignment) wordChild(p,"jc",{val:values.alignment});
+      if (values.layout) wordChild(p,"tblLayout",{type:values.layout});
+      if (values.style) wordChild(p,"tblStyle",{val:values.style});
+      if (values.caption) wordChild(p,"tblCaption",{val:values.caption});
+      if (values.description) wordChild(p,"tblDescription",{val:values.description});
+      wordTableBorders(p,"tblBorders",values);
+    }
+  });
 }
 
 async function wordInsertTable(context,values) {
@@ -6373,7 +6414,7 @@ function wordGroups() {
     "Таблиця":[[
       opt("table","Вставити таблицю",wordInsertTable),opt("tableProperties","Властивості таблиці",(ctx,v)=>wordTableAction(ctx,"table",v)),
       opt("row","Властивості рядка",(ctx,v)=>wordTableAction(ctx,"row",v)),opt("cell","Властивості клітинки",(ctx,v)=>wordTableAction(ctx,"cell",v)),
-      opt("border","Межі клітинки",(ctx,v)=>wordTableBorders(wordChild(wordTableContext(ctx).cell,"tcPr"),"tcBorders",v))
+      opt("border","Межі клітинки",(ctx,v)=>wordTableFormatChange(ctx,"cell",prop=>wordTableBorders(prop,"tcBorders",v)))
     ],[
       ...[["Додати рядок вище","rowBefore"],["Додати рядок нижче","rowAfter"],["Видалити рядок","removeRow"],["Додати стовпець ліворуч","columnBefore"],["Додати стовпець праворуч","columnAfter"],["Видалити стовпець","removeColumn"]].map(([label,key])=>change(label,ctx=>wordTableChange(ctx,key))),
       change("Об’єднати з клітинкою праворуч",ctx=>wordTableMerge(ctx,false)),change("Роз’єднати клітинку",ctx=>wordTableMerge(ctx,true)),
@@ -6409,8 +6450,8 @@ function wordGroups() {
       opt("revision","Вставити як виправлення",(ctx,v)=>wordRevision(ctx,v,"ins")),
       build("Позначити видалення",fields.revision.slice(0,1),(ctx,v)=>wordRevision(ctx,v,"del"))
     ],[
-      change("Прийняти всі зміни тексту й форматування",ctx=>wordReleaseRevisions(ctx,true)),
-      change("Відхилити всі зміни тексту й форматування",ctx=>wordReleaseRevisions(ctx,false)),
+      change("Прийняти всі виправлення",ctx=>wordReleaseRevisions(ctx,true)),
+      change("Відхилити всі виправлення",ctx=>wordReleaseRevisions(ctx,false)),
       build("Дозволена область редагування",[text("user","Користувач (порожнє поле — усі)")],wordEditableRange)
     ]],
     "Вигляд":[[
