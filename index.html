@@ -3425,6 +3425,16 @@ function wordRequireEditableControlContent(node) {
   if (wordLockedControlAncestor(node)) throw Error("Вміст цього поля форми захищено.");
 }
 
+function wordRequireRemovableControls(node,message) {
+  wordRequireEditableControlContent(node);
+  const controls = Array.from(node.getElementsByTagNameNS(yr,"sdt"));
+  if (node.namespaceURI===yr && node.localName==="sdt") controls.unshift(node);
+  for (const control of controls) {
+    const lock = an(wordFind(wordFind(control,"sdtPr"),"lock"));
+    if (lock && lock!=="unlocked") throw Error(message);
+  }
+}
+
 function wordControlValue(element) {
   if (element.type==="checkbox") return element.checked?"1":"0";
   if (["INPUT","SELECT"].includes(element.tagName)) return element.value;
@@ -4038,8 +4048,12 @@ function wordTableChange(context, action) {
     ...(wordFind(example,"tcPr") ? [wordFind(example,"tcPr").cloneNode(true)] : []),
     wordElement(example,"p")
   ]);
-  if (action==="removeTable" || (action==="removeRow" && rows.length===1)) table.remove();
-  else if (action==="removeRow") row.remove();
+  const remove = targets=>{
+    for (const target of targets) wordRequireRemovableControls(target,"Таблиця містить захищене поле форми в області видалення.");
+    for (const target of targets) target.remove();
+  };
+  if (action==="removeTable" || (action==="removeRow" && rows.length===1)) remove([table]);
+  else if (action==="removeRow") remove([row]);
   else if (["rowBefore","rowAfter"].includes(action)) {
     const next = wordElement(row,"tr",{},cells(row).map(newCell));
     row[action==="rowBefore"?"before":"after"](next);
@@ -4050,9 +4064,9 @@ function wordTableChange(context, action) {
       cells(r).every(c=>!["gridSpan","vMerge","hMerge"].some(key=>wordFind(wordFind(c,"tcPr"),key))));
     if (!simple) throw Error("Для зміни стовпців потрібна таблиця без об’єднаних клітинок.");
     if (action==="removeColumn") {
-      if (columns.length===1) table.remove();
+      if (columns.length===1) remove([table]);
       else {
-        for (const r of rows) cells(r)[index].remove();
+        remove(rows.map(r=>cells(r)[index]));
         columns[index].remove();
       }
     } else {
@@ -4387,6 +4401,7 @@ function wordReleaseTableRevisions(xml,accept) {
       const remove = wordFind(prop,accept ? deleted : inserted);
       const keep = wordFind(prop,accept ? inserted : deleted);
       if (remove) {
+        wordRequireRemovableControls(node,"Виправлення таблиці містить захищене поле форми в області видалення.");
         for (let parent=node.parentElement;parent;parent=parent.parentElement) {
           if (parent.namespaceURI!==yr || !["tr","tbl"].includes(parent.localName)) continue;
           affected.add(parent);
@@ -5103,6 +5118,12 @@ async function wordKeepChartWorkbooks(original,patched) {
 }
 
 const wordSpreadsheetNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const wordChartSheetStamp = /<!--domovyk-chart-data:([a-f0-9]{64})-->$/;
+
+async function wordChartSheetDigest(data) {
+  const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data));
+  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
 
 async function wordMergeChartSheet(existing,replacement,before,after) {
   const doc = await wordPart(existing,"xl/workbook.xml");
@@ -5121,6 +5142,13 @@ async function wordMergeChartSheet(existing,replacement,before,after) {
       former.some(formula=>formula.startsWith(sheetNameRef(item.getAttribute("name"))));
   });
   let target = sheet && targets.get(sheet.getAttributeNS(wordRelationshipNS,"id"));
+  if (sheet) {
+    const file = existing.file("xl/"+target);
+    const previous = file && await file.async("string");
+    const stamp = previous?.match(wordChartSheetStamp);
+    // A worksheet edited outside the demo may contain unrelated cells or formatting.
+    if (!stamp || stamp[1]!==await wordChartSheetDigest(previous.slice(0,stamp.index))) sheet = null;
+  }
   if (!sheet) {
     const names = new Set(Array.from(sheets.children,item=>item.getAttribute("name").toLowerCase()));
     let index = 1;
@@ -5156,7 +5184,8 @@ async function wordMergeChartSheet(existing,replacement,before,after) {
     value.replaceWith(inline);
     cell.setAttribute("t","inlineStr");
   }
-  wordStore(existing,"xl/"+target,data);
+  const source = wordXmlSerializer.serializeToString(data);
+  existing.file("xl/"+target,source+`<!--domovyk-chart-data:${await wordChartSheetDigest(source)}-->`);
   const prefix = sheetNameRef(sheet.getAttribute("name"));
   for (const formula of after.getElementsByTagNameNS(wordChartNS,"f")) {
     formula.textContent = formula.textContent.replace(/^(?:Sheet1|'Sheet1')!/u,prefix);
@@ -6105,14 +6134,7 @@ async function wordClipboardPaste(context,{html,text,attachments},caret,signal) 
     const children = Array.from(item.children);
     const start = item===paragraph ? children.indexOf(startMarker)+1 : 0;
     const end = item===last ? children.indexOf(endMarker) : children.length;
-    for (const child of children.slice(start,end)) {
-      const controls = Array.from(child.getElementsByTagNameNS(yr,"sdt"));
-      if (child.namespaceURI===yr && child.localName==="sdt") controls.unshift(child);
-      for (const control of controls) {
-        const lock = an(wordFind(wordFind(control,"sdtPr"),"lock"));
-        if (lock && lock!=="unlocked") throw Error("Виділення містить захищене поле форми.");
-      }
-    }
+    for (const child of children.slice(start,end)) wordRequireRemovableControls(child,"Виділення містить захищене поле форми.");
   }
   const leftChildren = Array.from(paragraph.children).slice(0,Array.from(paragraph.children).indexOf(startMarker)).filter(node=>node.localName!=="pPr");
   const rightChildren = Array.from(last.children).slice(Array.from(last.children).indexOf(endMarker)+1);
