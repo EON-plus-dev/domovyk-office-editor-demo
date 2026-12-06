@@ -305,6 +305,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-command-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #dfe4ed;}
 .word-command-panel [data-result]{flex:1;min-width:120px;color:#8f2f43;}
 .paper [data-word-marker]::before{content:attr(data-word-marker) " "; user-select:none;}
+.paper tr[data-word-row-revision="inserted"] > td{box-shadow:inset 0 0 0 1px #18804e;}
+.paper tr[data-word-row-revision="deleted"] > td{box-shadow:inset 0 0 0 1px #a33b4c;text-decoration:line-through;}
 .paper.imported-docx :is(h1,h2,h3,h4,h5,h6){letter-spacing:normal;}
 .paper [data-word-page-break]{position:relative;padding-block-start:18px}
 .paper [data-word-page-break]::after{position:absolute;inset:0 0 auto;content:"";border-top:1px dashed #c0c6d6;pointer-events:none}
@@ -3391,6 +3393,13 @@ function* wordRenderContent(t,o,u){
         }
       }
       const rowProperties = wordFind(row,"trPr");
+      if (wordFind(rowProperties,"del")) {
+        tr.dataset.wordRowRevision = "deleted";
+        tr.setAttribute("aria-label","Рядок позначено для видалення");
+      } else if (wordFind(rowProperties,"ins")) {
+        tr.dataset.wordRowRevision = "inserted";
+        tr.setAttribute("aria-label","Доданий рядок");
+      }
       for (const property of ["tblHeader","cantSplit"]) {
         const setting = wordFind(rowProperties,property);
         if (setting) tr.dataset[property] = wordTableOnOff(setting);
@@ -4074,20 +4083,16 @@ function wordFormatSelection(paragraph, selection, operation) {
   }
 }
 
-async function wordFormattingRecorder({zip,xml}) {
+async function wordRevisionSettings(zip) {
   const file = zip.file("word/settings.xml");
   const settings = file && wordXml(await file.async("string")).documentElement;
-  const enabled = name=>{
+  return name=>{
     const option = wordFind(settings,name);
     return option && !["0","false","off"].includes(an(option));
   };
-  if (!enabled("trackRevisions") || enabled("doNotTrackFormatting")) return (properties,apply)=>{
-    const revision = wordFind(properties,properties.localName+"Change");
-    const previous = wordFind(revision,properties.localName);
-    // Apply the same user command to the previous formatting to keep it through a later rejection.
-    if (previous) apply(previous,properties);
-    apply(properties,properties);
-  };
+}
+
+function wordRevisionAttributes(xml) {
   let id = 0;
   for (const node of xml.getElementsByTagNameNS(yr,"*")) {
     if (node.localName.endsWith("Change") || ["ins","del","cellIns","cellDel","cellMerge"].includes(node.localName)) {
@@ -4095,6 +4100,19 @@ async function wordFormattingRecorder({zip,xml}) {
     }
   }
   const date = new Date().toISOString();
+  return ()=>({id:++id,author:"Домовик:офіс",date});
+}
+
+async function wordFormattingRecorder({zip,xml}) {
+  const enabled = await wordRevisionSettings(zip);
+  if (!enabled("trackRevisions") || enabled("doNotTrackFormatting")) return (properties,apply)=>{
+    const revision = wordFind(properties,properties.localName+"Change");
+    const previous = wordFind(revision,properties.localName);
+    // Apply the same user command to the previous formatting to keep it through a later rejection.
+    if (previous) apply(previous,properties);
+    apply(properties,properties);
+  };
+  const attributes = wordRevisionAttributes(xml);
   function snapshot(properties) {
     const previous = properties.cloneNode(true);
     for (const key of wordPropertiesOutsideRevision[previous.localName]??[]) wordFind(previous,key)?.remove();
@@ -4106,7 +4124,7 @@ async function wordFormattingRecorder({zip,xml}) {
     const previous = snapshot(properties);
     apply(properties);
     if (snapshot(properties).isEqualNode(previous)) return;
-    wordChild(properties,key,{id:++id,author:"Домовик:офіс",date}).append(previous);
+    wordChild(properties,key,attributes()).append(previous);
   };
 }
 
@@ -4299,9 +4317,12 @@ function wordTableContext({paragraph}) {
   return {cell,row,table};
 }
 
-function wordTableChange(context, action) {
+async function wordTableChange(context, action) {
   const {cell,row,table} = wordTableContext(context);
   const rows = wordTableChildren(table,"tr");
+  const rowAction = ["rowBefore","rowAfter","removeRow","removeTable"].includes(action);
+  const enabled = rowAction && await wordRevisionSettings(context.zip);
+  const revision = enabled && enabled("trackRevisions") && wordRevisionAttributes(context.xml);
   const cells = row=>wordTableChildren(row,"tc");
   const index = cells(row).indexOf(cell);
   const newCell = example=>{
@@ -4314,10 +4335,20 @@ function wordTableChange(context, action) {
     for (const slot of slots) wordRequireRemovableControls(slot,"Таблиця містить захищене поле форми в області видалення.");
     for (const slot of slots) slot.remove();
   };
-  if (action==="removeTable" || (action==="removeRow" && rows.length===1)) remove([table]);
+  if (revision && ["removeTable","removeRow"].includes(action)) {
+    const targets = action==="removeTable" ? rows : [row];
+    for (const target of action==="removeTable" ? [table] : [wordTableSlot(row)]) {
+      wordRequireRemovableControls(target,"Таблиця містить захищене поле форми в області видалення.");
+    }
+    for (const target of targets) {
+      const properties = wordChild(target,"trPr");
+      if (!wordFind(properties,"del")) wordChild(properties,"del",revision());
+    }
+  } else if (action==="removeTable" || (action==="removeRow" && rows.length===1)) remove([table]);
   else if (action==="removeRow") remove([row]);
   else if (["rowBefore","rowAfter"].includes(action)) {
     const next = wordElement(row,"tr",{},cells(row).map(newCell));
+    if (revision) wordChild(wordChild(next,"trPr"),"ins",revision());
     wordTableSlot(row)[action==="rowBefore"?"before":"after"](next);
   } else {
     const grid = wordFind(table,"tblGrid");
