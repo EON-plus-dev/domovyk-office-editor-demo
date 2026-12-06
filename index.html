@@ -4775,7 +4775,7 @@ function wordNamedFields() {
     watermark:[choice("action","Дія",{set:"Встановити або замінити",remove:"Видалити"}),choice("variant","Колонтитул",["default","first","even"]),choice("kind","Тип",{text:"Текст",image:"Зображення"}),text("text","Напис","ЧЕРНЕТКА"),text("font","Шрифт водяного знака"),number("fontSize","Розмір шрифту, пт","",1,500),check("bold","Жирний"),check("italics","Курсив"),file("image","Файл зображення","image/png,image/jpeg,image/gif,image/bmp"),text("title","Опис зображення"),check("washout","Освітлити зображення",true),color("color","Колір","#71717A"),number("opacity","Непрозорість, %","30",0,100),choice("layout","Напрям",{diagonal:"Навскіс",horizontal:"Горизонтально"}),number("rotation","Поворот, градуси","",0,359),number("textWidth","Ширина напису, пт","",1,2000),number("textHeight","Висота напису, пт","",1,2000),...dimensions],
     chart:[choice("type","Тип",{column:"Стовпчаста",bar:"Смугова",line:"Лінійна",area:"З областями",pie:"Кругова",doughnut:"Кільцева",radar:"Пелюсткова",scatter:"Точкова",bubble:"Бульбашкова",pieOfPie:"Вторинна кругова",barOfPie:"Кругова зі смугою",stock:"Біржова"}),text("title","Назва діаграми"),text("categories","Категорії через кому","Січень, Лютий, Березень"),check("dates","Категорії є датами у форматі РРРР-ММ-ДД"),multiline("series","Ряди у форматі назва=1,2,3","Сума=10,15,12"),...dimensions,multiline("options","Власні параметри та дані діаграми (JSON)")],
     embedded:[file("file","Файл для вбудовування",""),file("preview","Зображення для попереднього перегляду",imageTypes),...dimensions,text("alt","Альтернативний опис"),check("icon","Показувати як піктограму")],
-    citation:[text("tag","Ключ джерела"),text("title","Назва джерела"),text("author","Автор джерела"),text("year","Рік"),text("url","Вебадреса"),text("pages","Цитовані сторінки"),check("addList","Додати список джерел",true)],
+    citation:[choice("action","Дія",{add:"Додати джерело й цитату",edit:"Змінити джерело",cite:"Цитувати наявне джерело"}),text("tag","Ключ джерела"),choice("type","Вид джерела",wordBibliographyKinds),choice("style","Стиль",wordBibliographyStyles),text("title","Назва джерела"),text("author","Прізвище автора"),text("year","Рік"),text("url","Вебадреса"),text("publisher","Видавництво"),text("journalName","Назва журналу"),text("institution","Установа"),text("volume","Том"),text("issue","Номер випуску"),text("standardNumber","ISBN або ISSN"),multiline("details","Додаткові відомості про джерело (JSON)"),text("pages","Цитовані сторінки"),check("addList","Додати список джерел",true)],
   };
 }
 
@@ -5738,49 +5738,105 @@ async function wordEmbedded(context,values) {
   return wordPatch(context,[run]);
 }
 
+const wordBibliographyKinds = {
+  "":"Автоматично або поточний вид",book:"Книга",bookSection:"Розділ книги",journalArticle:"Стаття в журналі",
+  articleInAPeriodical:"Стаття у пресі",conferenceProceedings:"Матеріали конференції",report:"Звіт або дисертація",
+  website:"Вебсторінка",documentFromWebsite:"Документ з вебсайту",electronicSource:"Електронне джерело",
+  art:"Твір мистецтва",soundRecording:"Аудіозапис",performance:"Вистава",film:"Фільм",interview:"Інтерв’ю",
+  patent:"Патент",case:"Судова справа",miscellaneous:"Інше"
+};
+
+const wordBibliographyStyles = {
+  "":"Поточний стиль (APA для нового списку)",apa:"APA",chicago:"Chicago",gb7714:"GB/T 7714",
+  gostNameSort:"ГОСТ, за автором",gostTitleSort:"ГОСТ, за назвою",harvardAnglia:"Harvard Anglia",ieee:"IEEE",
+  iso690FirstElementAndDate:"ISO 690, автор і дата",iso690NumericalReference:"ISO 690, за номером",
+  mla:"MLA",sist02:"SIST02",turabian:"Turabian"
+};
+
 async function wordCitation(context,values) {
   const ns = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
   const tag = wordRequired(values.tag,"Ключ джерела");
-  if (!/^[\w.-]+$/u.test(tag)) throw Error("Ключ джерела має містити літери, цифри, крапку, підкреслення або дефіс.");
-  const title = wordRequired(values.title,"Назва джерела");
-  const generated = new kc({
-    bibliography:WordLib.createBibliography({style:"apa",sources:[{
-      tag,type:values.url?"website":"book",title,authors:values.author?[{lastName:values.author}]:undefined,year:values.year||undefined,url:values.url||undefined
-    }]}),sections:[{children:[new Ge("")]}]
-  });
-  const doc = await Qc.default.loadAsync(await co.toBlob(generated));
-  const sourcePath = "customXml/item1.xml";
-  const added = await wordPart(doc,sourcePath);
-  const currentPath = Object.keys(context.zip.files).filter(path=>/^customXml\/[^/]+\.xml$/u.test(path));
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(tag)) throw Error("Ключ джерела має містити літери, цифри, крапку, підкреслення або дефіс.");
+  const parts = Object.keys(context.zip.files).filter(path=>/^customXml\/[^/]+\.xml$/u.test(path));
   let existing;
-  for (const path of currentPath) {
+  for (const path of parts) {
     const xml = await wordPart(context.zip,path);
     if (xml.documentElement.namespaceURI===ns && xml.documentElement.localName==="Sources") { existing={path,xml}; break; }
   }
-  if (existing) {
-    const source = added.getElementsByTagNameNS(ns,"Source")[0];
-    if (Array.from(existing.xml.getElementsByTagNameNS(ns,"Tag")).some(x=>x.textContent===tag)) throw Error("Джерело з таким ключем уже існує.");
-    const order = source.getElementsByTagNameNS(ns,"RefOrder")[0];
-    if (order) order.textContent = String(1+Math.max(0,...Array.from(existing.xml.getElementsByTagNameNS(ns,"RefOrder"),item=>Number(item.textContent)||0)));
-    existing.xml.documentElement.append(existing.xml.importNode(source,true));
-    wordStore(context.zip,existing.path,existing.xml);
-  } else {
-    let n=1;
-    while (context.zip.file("customXml/item"+n+".xml") || context.zip.file("customXml/itemProps"+n+".xml")) n++;
-    const target = "customXml/item"+n+".xml";
-    const sourceProperties = "itemProps"+n+".xml";
-    const properties = await wordPart(doc,"customXml/itemProps1.xml");
-    wordStore(context.zip,"customXml/"+sourceProperties,properties);
-    const relationships = await wordPart(doc,"customXml/_rels/item1.xml.rels");
-    relationships.documentElement.firstElementChild.setAttribute("Target",sourceProperties);
-    wordStore(context.zip,"customXml/_rels/item"+n+".xml.rels",relationships);
-    await wordContentOverride(context.zip,"customXml/"+sourceProperties,"application/vnd.openxmlformats-officedocument.customXmlProperties+xml");
-    wordStore(context.zip,target,added);
-    await wordPartRelation(context.zip,"customXml","../"+target);
+  const child = (node,key)=>Array.from(node?.children??[]).find(item=>item.namespaceURI===ns && item.localName===key);
+  const sources = Array.from(existing?.xml.documentElement.children??[]).filter(node=>node.namespaceURI===ns && node.localName==="Source");
+  let source = sources.find(item=>child(item,"Tag")?.textContent===tag);
+  if (values.action==="add" && source) throw Error("Джерело з таким ключем уже існує.");
+  if (values.action!=="add" && !source) throw Error("Джерело з таким ключем відсутнє.");
+  if (values.action!=="cite" || values.style) {
+    const details = values.action==="cite" ? {} : values.details.trim()?wordJson(values.details,"object"):{};
+    const direct = ["title","year","url","publisher","journalName","institution","volume","issue","standardNumber"];
+    const draft = {...details,...Object.fromEntries(direct.filter(key=>values[key].trim()).map(key=>[key,values[key].trim()])),tag};
+    if (values.author.trim() && values.action!=="cite") draft.authors = [{lastName:values.author.trim()}];
+    if (values.action==="add") draft.title = wordRequired(typeof draft.title==="string"?draft.title:"","Назва джерела");
+    const replaceKind = values.type || details.type || !source;
+    draft.type = values.type || details.type || (draft.url?"website":"book");
+    const generated = new kc({
+      bibliography:WordLib.createBibliography({style:values.style||"apa",sources:[draft]}),sections:[{children:[new Ge("")]}]
+    });
+    const archive = await Qc.default.loadAsync(await co.toBlob(generated));
+    const added = await wordPart(archive,"customXml/item1.xml");
+    if (existing) {
+      const root = existing.xml.documentElement;
+      if (values.style) {
+        for (const attribute of ["SelectedStyle","StyleName","Version"]) root.setAttribute(attribute,added.documentElement.getAttribute(attribute));
+      }
+      const updated = child(added.documentElement,"Source");
+      if (!source) {
+        const order = child(updated,"RefOrder");
+        if (order) order.textContent = String(1+Math.max(0,...sources.map(item=>Number(child(item,"RefOrder")?.textContent)||0)));
+        source = existing.xml.importNode(updated,true);
+        root.append(source);
+      } else if (values.action==="edit") {
+        for (const field of updated.children) {
+          if (field.localName==="Tag" || field.localName==="RefOrder" ||
+              (field.localName==="SourceType" && !replaceKind)) continue;
+          const previous = child(source,field.localName);
+          if (field.localName==="Author" && previous) {
+            for (const role of field.children) {
+              const replacement = existing.xml.importNode(role,true);
+              const old = child(previous,role.localName);
+              if (old) old.replaceWith(replacement);
+              else previous.append(replacement);
+            }
+          } else {
+            const replacement = existing.xml.importNode(field,true);
+            if (previous) previous.replaceWith(replacement);
+            else source.insertBefore(replacement,child(source,"RefOrder")??null);
+          }
+        }
+      }
+      wordStore(context.zip,existing.path,existing.xml);
+    } else {
+      let n=1;
+      while (context.zip.file("customXml/item"+n+".xml") || context.zip.file("customXml/itemProps"+n+".xml")) n++;
+      const target = "customXml/item"+n+".xml";
+      const sourceProperties = "itemProps"+n+".xml";
+      const properties = await wordPart(archive,"customXml/itemProps1.xml");
+      wordStore(context.zip,"customXml/"+sourceProperties,properties);
+      const relationships = await wordPart(archive,"customXml/_rels/item1.xml.rels");
+      relationships.documentElement.firstElementChild.setAttribute("Target",sourceProperties);
+      wordStore(context.zip,"customXml/_rels/item"+n+".xml.rels",relationships);
+      await wordContentOverride(context.zip,"customXml/"+sourceProperties,"application/vnd.openxmlformats-officedocument.customXmlProperties+xml");
+      wordStore(context.zip,target,added);
+      await wordPartRelation(context.zip,"customXml","../"+target);
+      source = child(added.documentElement,"Source");
+    }
   }
-  const field = wordElement(context.paragraph,"fldSimple",{instr:"CITATION "+tag+(values.pages?" \\p "+values.pages:""),dirty:"1"},[wordText(context.paragraph,"("+[values.author||title,values.year].filter(Boolean).join(", ")+")")]);
-  wordInsertRuns(context.paragraph,context.selection,field);
-  if (values.addList && !Array.from(context.body.getElementsByTagNameNS(yr,"fldSimple")).some(node=>an(node,"instr")==="BIBLIOGRAPHY")) {
+  if (values.action!=="edit") {
+    const names = child(child(source,"Author"),"Author");
+    const author = child(names,"Corporate")?.textContent ?? names?.getElementsByTagNameNS(ns,"Last")[0]?.textContent;
+    const label = author ?? child(source,"Title")?.textContent ?? tag;
+    const field = wordElement(context.paragraph,"fldSimple",{instr:"CITATION "+tag+(values.pages?" \\p "+values.pages:""),dirty:"1"},
+      [wordText(context.paragraph,"("+[label,child(source,"Year")?.textContent].filter(Boolean).join(", ")+")")]);
+    wordInsertRuns(context.paragraph,context.selection,field);
+  }
+  if (values.action!=="edit" && values.addList && !Array.from(context.body.getElementsByTagNameNS(yr,"fldSimple")).some(node=>an(node,"instr")==="BIBLIOGRAPHY")) {
     const p = wordElement(context.body,"p",{},[wordElement(context.body,"fldSimple",{instr:"BIBLIOGRAPHY",dirty:"1"},[wordText(context.body,"Список джерел")])]);
     context.body.insertBefore(p,wordFind(context.body,"sectPr")??null);
   }
