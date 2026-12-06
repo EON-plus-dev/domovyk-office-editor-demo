@@ -37,7 +37,7 @@ export { ShapeRun, ShapeGroupRun, ShapeCanvasRun } from "docx/shapes";
 export { TextWatermark, ImageWatermark } from "docx/watermarks";
 export { ChartRun, ChartDataPatch } from "docx/charts";
 export { latexToMath, Math } from "docx/math";
-export { htmlToContent } from "docx/html";
+export { htmlToContent, htmlToRuns } from "docx/html";
 export { EmbeddedFileRun } from "docx/embedded-files";
 export { createBibliography, Citation } from "docx/bibliography";
 export { estimatePageNumbers } from "docx/layout";
