@@ -3589,6 +3589,7 @@ function wordAttributes(node, values) {
 }
 
 const wordOrder = {
+  sdt:"sdtPr sdtEndPr sdtContent",
   document:"background body",
   settings:`writeProtection view zoom removePersonalInformation removeDateAndTime doNotDisplayPageBoundaries
     displayBackgroundShape printPostScriptOverText printFractionalCharacterWidth printFormsData embedTrueTypeFonts
@@ -4278,9 +4279,11 @@ async function wordList(context, values) {
       if (prop) { previous = an(wordFind(prop,"numId")); break; }
     }
   }
-  const data = wordChild(wordChild(context.paragraph,"pPr"),"numPr");
-  wordChild(data,"ilvl",{val:level});
-  wordChild(data,"numId",{val:previous||number});
+  await wordParagraphFormatChange(context,properties=>{
+    const data = wordChild(properties,"numPr");
+    wordChild(data,"ilvl",{val:level});
+    wordChild(data,"numId",{val:previous||number});
+  });
   if (previous) return;
   const abstract = wordElement(root,"abstractNum",{abstractNumId:abs},[wordElement(root,"multiLevelType",{val:"multilevel"})]);
   for (let index=0;index<9;index++) {
@@ -4350,6 +4353,13 @@ const wordRevisionProperties = {
   tblPrChange:"tblPr", tblPrExChange:"tblPrEx", trPrChange:"trPr", tcPrChange:"tcPr",
   tblGridChange:"tblGrid"
 };
+const wordPropertiesOutsideRevision = {
+  rPr:["ins","del","moveFrom","moveTo"],
+  pPr:["rPr","sectPr"],
+  sectPr:["headerReference","footerReference"],
+  trPr:["ins","del"],
+  tcPr:["cellIns","cellDel","cellMerge"]
+};
 
 function wordReleasePartRevisions(xml,accept) {
   let changed = false;
@@ -4360,12 +4370,11 @@ function wordReleasePartRevisions(xml,accept) {
       const previous = wordFind(change,key);
       if (!accept && !previous) continue;
       if (!accept) {
-        const keep = key==="pPr" ? ["rPr","sectPr"] : key==="trPr" ? ["ins","del"] :
-          key==="tcPr" ? ["cellIns","cellDel","cellMerge"] : [];
+        const keep = wordPropertiesOutsideRevision[key] ?? [];
         for (const child of Array.from(current.children)) {
           if (child!==change && child.namespaceURI===yr && !keep.includes(child.localName)) child.remove();
         }
-        const anchor = Array.from(current.children).find(child=>child===change ||
+        const anchor = key==="sectPr" ? change : Array.from(current.children).find(child=>child===change ||
           (child.namespaceURI===yr && keep.includes(child.localName)));
         for (const child of Array.from(previous.children)) {
           if (child.namespaceURI===yr && (keep.includes(child.localName) || child.localName.endsWith("Change"))) continue;
@@ -6004,7 +6013,7 @@ function wordGroups() {
       }))
     ],[
       opt("list","Маркери й нумерація",wordList),
-      change("Зняти нумерацію",({paragraph})=>wordFind(wordFind(paragraph,"pPr"),"numPr")?.remove())
+      change("Зняти нумерацію",ctx=>wordParagraphFormatChange(ctx,prop=>wordFind(prop,"numPr")?.remove()))
     ]],
     "Розмітка":[[
       opt("page","Розмір, орієнтація й поля",wordPageSettings),opt("section","Розрив секції",wordSectionBreak),
