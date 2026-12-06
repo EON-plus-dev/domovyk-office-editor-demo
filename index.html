@@ -7823,13 +7823,20 @@ async function wordPreview(paper, model, active) {
   if (!model.imported) return;
   const {zip,xml} = model.imported;
   const paragraphs = wordBodyParagraphs(xml);
-  const anchors = new Set(Array.from(xml.getElementsByTagNameNS(yr,"commentReference"),node=>an(node,"id")));
-  const roots = anchors.size ? await wordCommentReferenceRoots(zip).catch(()=>new Map()) : new Map();
+  const rendered = Array.from(paper.querySelectorAll("[data-word-index]"),
+    element=>[element,paragraphs[Number(element.dataset.wordIndex)]]).filter(([,source])=>source);
+  const references = rendered.flatMap(([,source])=>Array.from(source.getElementsByTagNameNS(yr,"commentReference"),
+    node=>({node,id:an(node,"id")})).filter(({node,id})=>id!=null && !wordLockedControlAncestor(node)));
+  const roots = references.length ? await wordCommentReferenceRoots(zip).catch(()=>new Map()) : new Map();
+  const commentButtons = new Map();
+  for (const {node,id} of references) {
+    const root = roots.get(id) ?? id;
+    const preferred = commentButtons.get(root);
+    if (!preferred || (root===id && preferred.id!==root)) commentButtons.set(root,{node,id});
+  }
   const embeddedFiles = [["drawing","Об’єкт"],["object","Вбудований файл"],["pict","Графічний об’єкт"]];
-  for (const element of paper.querySelectorAll("[data-word-index]")) {
+  for (const [element,source] of rendered) {
     if (!active()) return;
-    const source = paragraphs[Number(element.dataset.wordIndex)];
-    if (!source) continue;
     const images = element.querySelectorAll("img[data-word-media]");
     for (const image of images) {
       const file = image.dataset.wordMedia;
@@ -7876,7 +7883,8 @@ async function wordPreview(paper, model, active) {
       for (const reference of source.getElementsByTagNameNS(yr,kind+"Reference")) {
         const id = an(reference,"id");
         const root = kind==="comment" ? roots.get(id) : null;
-        if (id==null || (root!=null && anchors.has(root)) || wordLockedControlAncestor(reference)) continue;
+        if (id==null || wordLockedControlAncestor(reference)) continue;
+        if (kind==="comment" && commentButtons.get(root??id)?.node!==reference) continue;
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.wordPreview = "";
