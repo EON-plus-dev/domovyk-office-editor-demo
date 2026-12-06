@@ -5313,7 +5313,8 @@ async function wordChartSheetStyles(existing,replacement,relations,relsPath) {
 
 function wordChartCache(parent) {
   const points = Array.from(parent?.getElementsByTagNameNS(wordChartNS,"pt")??[]);
-  const values = [];
+  const count = Number(parent?.getElementsByTagNameNS(wordChartNS,"ptCount")[0]?.getAttribute("val"));
+  const values = Number.isSafeInteger(count) && count>0 && count<=65536 ? Array(count).fill(null) : [];
   for (const point of points) {
     const index = Number(point.getAttribute("idx"));
     const value = point.getElementsByTagNameNS(wordChartNS,"v")[0]?.textContent;
@@ -5401,14 +5402,36 @@ async function wordChartData(model,chart) {
     const values = referenceData(node)?.flat() ?? wordChartCache(node);
     return numeric ? values.map(value=>value!==null && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null) : values;
   };
-  const cat = find(series[0],"cat");
-  const numericCategories = cat && ["numRef","numLit"].some(name=>find(cat,name));
-  const categories = wordChartCategories(cat,numericCategories,read,referenceData(find(cat,"multiLvlStrRef")));
   const nameOf = (line,index)=>{
     const tx = find(line,"tx");
     return find(tx,"v")?.textContent || read(tx)[0] || "Ряд "+(index+1);
   };
   const numeric = (parent,name)=>read(find(parent,name),true);
+  if (series.some(line=>find(line,"xVal"))) {
+    return {series:series.map((line,index)=>{
+      const xs = numeric(line,"xVal"), ys = numeric(line,"yVal"), sizes = numeric(line,"bubbleSize");
+      if (xs.length!==ys.length || xs.some((x,i)=>x===null || ys[i]===null)) {
+        throw Error("Цей тип діаграми містить неповні координати точок. Діаграму збережено без змін.");
+      }
+      const points = xs.map((x,i)=>({x,y:ys[i],...sizes[i]!=null?{size:sizes[i]}:{}}));
+      return {name:nameOf(line,index),points};
+    })};
+  }
+  const labelsBySeries = series.map(line=>{
+    const cat = find(line,"cat");
+    const numericCategories = cat && ["numRef","numLit"].some(name=>find(cat,name));
+    return wordChartCategories(cat,numericCategories,read,referenceData(find(cat,"multiLvlStrRef")));
+  });
+  const categories = labelsBySeries.reduce((longest,labels)=>labels.length>longest.length ? labels : longest,[]);
+  if (labelsBySeries.some(labels=>labels.some((label,index)=>JSON.stringify(label)!==JSON.stringify(categories[index])))) {
+    throw Error("Ця діаграма використовує окрему шкалу категорій для кожного ряду. Діаграму збережено без змін.");
+  }
+  const valueSeries = series.map((line,index)=>({name:nameOf(line,index),values:numeric(line,"val")}));
+  const categoryCount = labels=>labels.reduce((count,label)=>count+(label?.categories ? categoryCount(label.categories) : 1),0);
+  const count = categoryCount(categories);
+  if (!count || valueSeries.some(line=>line.values.length>count)) {
+    throw Error("Не для всіх значень діаграми є категорії. Діаграму збережено без змін.");
+  }
   const prices = series.filter(line=>line.parentElement.localName==="stockChart");
   if (prices.length===3 || prices.length===4) {
     const keys = prices.length===4 ? ["open","high","low","close"] : ["high","low","close"];
@@ -5425,15 +5448,7 @@ async function wordChartData(model,chart) {
     }
     return data;
   }
-  if (series.some(line=>find(line,"xVal"))) {
-    return {series:series.map((line,index)=>{
-      const xs = numeric(line,"xVal"), ys = numeric(line,"yVal"), sizes = numeric(line,"bubbleSize");
-      const points = xs.flatMap((x,i)=>x===null || ys[i]==null ? [] :
-        [{x,y:ys[i],...sizes[i]!=null?{size:sizes[i]}:{}}]);
-      return {name:nameOf(line,index),points};
-    })};
-  }
-  return {categories,series:series.map((line,index)=>({name:nameOf(line,index),values:numeric(line,"val")}))};
+  return {categories,series:valueSeries};
 }
 
 function wordChartEditFields(data) {
