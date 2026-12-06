@@ -4394,6 +4394,7 @@ const wordPropertiesOutsideRevision = {
 function wordReleaseTableRevisions(xml,accept) {
   let changed = false;
   const affected = new Set();
+  const protectedRevision = "Виправлення містить захищене поле форми в області видалення.";
   for (const [name,properties,inserted,deleted] of [["tr","trPr","ins","del"],["tc","tcPr","cellIns","cellDel"]]) {
     for (const node of Array.from(xml.getElementsByTagNameNS(yr,name))) {
       if (!node.isConnected) continue;
@@ -4401,14 +4402,17 @@ function wordReleaseTableRevisions(xml,accept) {
       const remove = wordFind(prop,accept ? deleted : inserted);
       const keep = wordFind(prop,accept ? inserted : deleted);
       if (remove) {
-        wordRequireRemovableControls(node,"Виправлення таблиці містить захищене поле форми в області видалення.");
+        wordRequireRemovableControls(node,protectedRevision);
         for (let parent=node.parentElement;parent;parent=parent.parentElement) {
           if (parent.namespaceURI!==yr || !["tr","tbl"].includes(parent.localName)) continue;
           affected.add(parent);
           if (parent.localName==="tbl") break;
         }
         node.remove();
-      } else keep?.remove();
+      } else if (keep) {
+        wordRequireEditableControlContent(keep);
+        keep.remove();
+      }
       changed ||= !!(remove || keep);
     }
   }
@@ -4421,6 +4425,7 @@ function wordReleaseTableRevisions(xml,accept) {
   for (const marker of Array.from(xml.getElementsByTagNameNS(yr,"cellMerge"))) {
     const properties = marker.parentElement;
     if (properties?.namespaceURI!==yr || properties.localName!=="tcPr" || properties.parentElement?.localName!=="tc") continue;
+    wordRequireEditableControlContent(marker);
     const mode = an(marker,accept ? "vMerge" : "vMergeOrig");
     if (mode==="cont") wordChild(properties,"vMerge",{val:"continue"});
     else wordFind(properties,"vMerge")?.remove();
@@ -4438,6 +4443,7 @@ function wordReleasePartRevisions(xml,accept) {
       if (current?.namespaceURI!==yr || current.localName!==key) continue;
       const previous = wordFind(change,key);
       if (!accept && !previous) continue;
+      wordRequireEditableControlContent(change);
       if (!accept) {
         const keep = wordPropertiesOutsideRevision[key] ?? [];
         for (const child of Array.from(current.children)) {
@@ -4457,10 +4463,12 @@ function wordReleasePartRevisions(xml,accept) {
   for (const kind of ["ins","del"]) {
     for (const node of Array.from(xml.getElementsByTagNameNS(yr,kind))) {
       if (!node.isConnected || !node.childElementCount || ["rPr","trPr","numPr"].includes(node.parentElement?.localName)) continue;
+      wordRequireEditableControlContent(node);
       if (accept===(kind==="ins")) {
         if (kind==="del") {
           for (const [before,after] of [["delText","t"],["delInstrText","instrText"]]) {
             for (const text of Array.from(node.getElementsByTagNameNS(yr,before))) {
+              wordRequireEditableControlContent(text);
               const replacement = wordElement(node,after,{},[text.textContent]);
               replacement.setAttributeNS(Lg,"xml:space","preserve");
               text.replaceWith(replacement);
@@ -4468,13 +4476,17 @@ function wordReleasePartRevisions(xml,accept) {
           }
         }
         node.replaceWith(...node.children);
-      } else node.remove();
+      } else {
+        wordRequireRemovableControls(node,"Виправлення містить захищене поле форми в області видалення.");
+        node.remove();
+      }
       changed = true;
     }
   }
   for (const numbering of Array.from(xml.getElementsByTagNameNS(yr,"numPr"))) {
     const insertion = wordFind(numbering,"ins");
     if (!insertion) continue;
+    wordRequireEditableControlContent(insertion);
     if (accept) insertion.remove();
     else numbering.remove();
     changed = true;
@@ -4486,12 +4498,15 @@ function wordReleasePartRevisions(xml,accept) {
     const erase = wordFind(mark,accept?"del":"ins");
     const keep = wordFind(mark,accept?"ins":"del");
     if (keep) {
+      wordRequireEditableControlContent(keep);
       keep.remove();
       changed = true;
     }
     if (!erase) continue;
     const next = paragraph.nextElementSibling;
     if (next?.namespaceURI!==yr || next.localName!=="p" || wordFind(properties,"sectPr")) continue;
+    wordRequireEditableControlContent(paragraph);
+    wordRequireEditableControlContent(next);
     const content = Array.from(paragraph.children).filter(node=>node!==properties);
     const nextProperties = wordFind(next,"pPr");
     if (nextProperties) nextProperties.after(...content);
@@ -5257,10 +5272,11 @@ function wordChartCache(parent) {
   return Array.from(values,value=>value??null);
 }
 
-function wordChartCategories(cat,numeric) {
+function wordChartCategories(cat,numeric,read,matrix) {
   const hierarchy = cat?.getElementsByTagNameNS(wordChartNS,"multiLvlStrCache")[0];
-  if (!hierarchy) return wordChartCache(cat).map(value=>numeric && value!==null ? Number(value) : value);
-  const maps = Array.from(hierarchy.getElementsByTagNameNS(wordChartNS,"lvl"),wordChartCache);
+  if (!hierarchy && !matrix) return read(cat,numeric);
+  const maps = hierarchy ? Array.from(hierarchy.getElementsByTagNameNS(wordChartNS,"lvl"),wordChartCache)
+    : matrix[0].map((_,column)=>matrix.map(row=>row[column])).reverse();
   const labels = maps.shift() ?? [];
   return maps.reduce((groups,names)=>{
     const level = [];
@@ -5271,6 +5287,51 @@ function wordChartCategories(cat,numeric) {
     }
     return level;
   },labels.map((value,index)=>({index,value:value??""}))).map(group=>group.value);
+}
+
+async function wordChartSourceRanges(zip,path,chart,series) {
+  const members = new Set(["tx","cat","val","xVal","yVal","bubbleSize"]);
+  const references = series.flatMap(line=>Array.from(line.children)
+    .filter(child=>child.namespaceURI===wordChartNS && members.has(child.localName))
+    .flatMap(child=>Array.from(child.getElementsByTagNameNS(wordChartNS,"f")))).filter(formula=>
+    !Array.from(formula.parentElement.children).some(child=>child.namespaceURI===wordChartNS && child.localName.endsWith("Cache")));
+  const ranges = new Map();
+  if (!references.length) return ranges;
+  const source = await wordChartWorkbook(zip,path,chart);
+  const file = source?.path && zip.file(source.path);
+  if (!file) throw Error(source?.external?"Дані діаграми пов’язані із зовнішньою книгою.":"Не знайдено вбудованої книги даних діаграми.");
+  const book = new Mo.default.Workbook();
+  await book.xlsx.load(await file.async("arraybuffer"));
+  const unsupported = "Не вдалося прочитати діапазон даних діаграми з вбудованої книги.";
+  for (const formula of references) {
+    let ref = formula.textContent.trim().replace(/^=/,"");
+    if (ranges.has(ref)) continue;
+    const key = ref;
+    if (!ref.includes("!")) {
+      const named = book.definedNames.model.find(item=>excelSheetReferenceKey(item.name)===excelSheetReferenceKey(ref));
+      if (named?.ranges.length!==1) throw Error(unsupported);
+      [ref] = named.ranges;
+    }
+    const {sheetName,address} = excelNamedRangeReference(ref);
+    const sheet = book.worksheets.find(sheet=>excelSheetReferenceKey(sheet.name)===sheetName);
+    if (!sheet) throw Error(unsupported);
+    const {first,last} = excelRange(address,65536);
+    const cells = [];
+    for (let row=first.row;row<=last.row;row++) {
+      const values = [];
+      for (let col=first.col;col<=last.col;col++) {
+        const cell = sheet.getCell(row,col);
+        const value = cell.type===Mo.default.ValueType.Formula ? cell.result : cell.value;
+        if (value==null || value?.error) values.push(null);
+        else if (value instanceof Date) values.push(String(25569+value.getTime()/86400000-(book.properties.date1904?excelDateSystemOffset:0)));
+        else if (typeof value==="boolean") values.push(value?"1":"0");
+        else values.push(typeof value==="object" ? cell.text : String(value));
+      }
+      cells.push(values);
+    }
+    ranges.set(key,cells);
+  }
+  return ranges;
 }
 
 async function wordChartData(model,chart) {
@@ -5284,14 +5345,20 @@ async function wordChartData(model,chart) {
   const order = line=>Number(find(line,"order")?.getAttribute("val")??Infinity);
   const series = Array.from(xml.getElementsByTagNameNS(wordChartNS,"ser")).sort((a,b)=>order(a)-order(b));
   if (!series.length) throw Error("Дані діаграми відсутні в документі.");
+  const ranges = await wordChartSourceRanges(model.zip,path,xml,series);
+  const referenceData = node=>ranges.get(node?.getElementsByTagNameNS(wordChartNS,"f")[0]?.textContent.trim().replace(/^=/,""));
+  const read = (node,numeric=false)=>{
+    const values = referenceData(node)?.flat() ?? wordChartCache(node);
+    return numeric ? values.map(value=>value!==null && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null) : values;
+  };
   const cat = find(series[0],"cat");
   const numericCategories = cat && ["numRef","numLit"].some(name=>find(cat,name));
-  const categories = wordChartCategories(cat,numericCategories);
+  const categories = wordChartCategories(cat,numericCategories,read,referenceData(find(cat,"multiLvlStrRef")));
   const nameOf = (line,index)=>{
     const tx = find(line,"tx");
-    return find(tx,"v")?.textContent || wordChartCache(tx)[0] || "Ряд "+(index+1);
+    return find(tx,"v")?.textContent || read(tx)[0] || "Ряд "+(index+1);
   };
-  const numeric = (parent,name)=>wordChartCache(find(parent,name)).map(value=>value===null?null:Number(value));
+  const numeric = (parent,name)=>read(find(parent,name),true);
   const prices = series.filter(line=>line.parentElement.localName==="stockChart");
   if (prices.length===3 || prices.length===4) {
     const keys = prices.length===4 ? ["open","high","low","close"] : ["high","low","close"];
