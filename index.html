@@ -3917,7 +3917,9 @@ async function wordPatch(context, children, options = {}) {
 async function wordPatchArchive(context, patches, extra = {}) {
   const data = await context.zip.generateAsync({type:"uint8array"});
   const result = await WordLib.patchDocument({outputType:"uint8array",data,patches,keepOriginalStyles:false,...extra});
-  return wordArchive(await wordPatchedZip(context.zip,result));
+  const patched = await wordPatchedZip(context.zip,result);
+  if (Object.values(patches).some(patch=>patch instanceof WordLib.ChartDataPatch)) await wordKeepChartWorkbooks(context.zip,patched);
+  return wordArchive(patched);
 }
 
 async function wordPatchedZip(originalZip, result, changedPart) {
@@ -5020,6 +5022,158 @@ function wordChart(context,values) {
     return wordPatch(context,[new WordLib.ChartRun({type,title:values.title||undefined,transformation:wordPictureTransform(values),categories,high:high.values,low:low.values,close:close.values})]);
   }
   return wordPatch(context,[new WordLib.ChartRun({type,title:values.title||undefined,transformation:wordPictureTransform(values),categories,series})]);
+}
+
+function wordRelationshipPart(path) {
+  const slash = path.lastIndexOf("/")+1;
+  return `${path.slice(0,slash)}_rels/${path.slice(slash)}.rels`;
+}
+
+async function wordChartWorkbook(zip,path,chart) {
+  const id = chart.getElementsByTagNameNS(wordChartNS,"externalData")[0]?.getAttributeNS(wordRelationshipNS,"id");
+  const relationships = wordRelationshipPart(path);
+  if (!id || !zip.file(relationships)) return null;
+  const xml = await wordPart(zip,relationships);
+  const relation = Array.from(xml.documentElement.children).find(node=>node.getAttribute("Id")===id);
+  if (!relation) return null;
+  return relation.getAttribute("TargetMode")==="External" ? {external:true} :
+    {path:wordResolvePart(path,relation.getAttribute("Target"))};
+}
+
+async function wordKeepChartWorkbooks(original,patched) {
+  const types = await wordPart(original,"[Content_Types].xml");
+  for (const part of types.documentElement.children) {
+    if (part.getAttribute("ContentType")!=="application/vnd.openxmlformats-officedocument.drawingml.chart+xml") continue;
+    const path = wordResolvePart(tu,part.getAttribute("PartName"));
+    if (!original.file(path) || !patched.file(path)) continue;
+    const [before,after] = await Promise.all([wordPart(original,path),wordPart(patched,path)]);
+    const [oldBook,newBook] = await Promise.all([wordChartWorkbook(original,path,before),wordChartWorkbook(patched,path,after)]);
+    if (!oldBook || !newBook || !patched.file(newBook.path) || (oldBook.path===newBook.path && before.isEqualNode(after))) continue;
+    if (oldBook.external) throw Error("Дані діаграми пов’язані із зовнішньою книгою.");
+    if (!original.file(oldBook.path)) continue;
+    const [existing,replacement] = await Promise.all([
+      original.file(oldBook.path).async("uint8array").then(bytes=>Qc.default.loadAsync(bytes)),
+      patched.file(newBook.path).async("uint8array").then(bytes=>Qc.default.loadAsync(bytes))
+    ]);
+    await wordMergeChartSheet(existing,replacement,before,after);
+    patched.file(newBook.path,await existing.generateAsync({type:"uint8array",compression:"DEFLATE"}));
+    wordStore(patched,path,after);
+  }
+}
+
+const wordSpreadsheetNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+async function wordMergeChartSheet(existing,replacement,before,after) {
+  const doc = await wordPart(existing,"xl/workbook.xml");
+  const sheets = doc.getElementsByTagNameNS(wordSpreadsheetNS,"sheets")[0];
+  if (!sheets) throw Error("У вбудованій книзі діаграми немає аркушів.");
+  const relsPath = "xl/_rels/workbook.xml.rels";
+  const relations = await wordPart(existing,relsPath);
+  const targets = new Map(Array.from(relations.documentElement.children,node=>[
+    node.getAttribute("Id"),node.getAttribute("Target")
+  ]));
+  const former = Array.from(before.getElementsByTagNameNS(wordChartNS,"f"),node=>node.textContent);
+  const sheetNameRef = name=>`'${name.replaceAll("'","''")}'!`;
+  let sheet = Array.from(sheets.children).find(item=>{
+    const target = targets.get(item.getAttributeNS(wordRelationshipNS,"id"));
+    return /^worksheets\/domovyk-chart-data\d*\.xml$/.test(target) &&
+      former.some(formula=>formula.startsWith(sheetNameRef(item.getAttribute("name"))));
+  });
+  let target = sheet && targets.get(sheet.getAttributeNS(wordRelationshipNS,"id"));
+  if (!sheet) {
+    const names = new Set(Array.from(sheets.children,item=>item.getAttribute("name").toLowerCase()));
+    let index = 1;
+    let name;
+    do {
+      const suffix = index===1 ? "" : String(index);
+      index++;
+      name = "Дані діаграми"+(suffix ? " "+suffix : "");
+      target = "worksheets/domovyk-chart-data"+suffix+".xml";
+    } while (names.has(name.toLowerCase()) || existing.file("xl/"+target));
+    const id = await wordPartRelation(existing,"worksheet",target,undefined,relsPath);
+    sheet = doc.createElementNS(wordSpreadsheetNS,"sheet");
+    sheet.setAttributeNS(wordRelationshipNS,"r:id",id);
+    sheet.setAttribute("name",name);
+    sheet.setAttribute("sheetId",String(1+Math.max(0,...Array.from(sheets.children,item=>Number(item.getAttribute("sheetId"))))));
+    sheets.append(sheet);
+    wordStore(existing,"xl/workbook.xml",doc);
+    await wordContentOverride(existing,"xl/"+target,"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
+  }
+  const data = await wordPart(replacement,"xl/worksheets/sheet1.xml");
+  const strings = replacement.file("xl/sharedStrings.xml") &&
+    (await wordPart(replacement,"xl/sharedStrings.xml")).getElementsByTagNameNS(wordSpreadsheetNS,"si");
+  const styles = await wordChartSheetStyles(existing,replacement,relations,relsPath);
+  for (const cell of data.getElementsByTagNameNS(wordSpreadsheetNS,"c")) {
+    const style = cell.getAttribute("s");
+    if (style!==null && styles) cell.setAttribute("s",String(styles[Number(style)]??0));
+    if (cell.getAttribute("t")!=="s") continue;
+    const value = cell.getElementsByTagNameNS(wordSpreadsheetNS,"v")[0];
+    const shared = strings?.[Number(value?.textContent)];
+    if (!value || !shared) throw Error("Вбудована книга діаграми містить неправильний текст.");
+    const inline = data.createElementNS(wordSpreadsheetNS,"is");
+    for (const child of shared.children) inline.append(data.importNode(child,true));
+    value.replaceWith(inline);
+    cell.setAttribute("t","inlineStr");
+  }
+  wordStore(existing,"xl/"+target,data);
+  const prefix = sheetNameRef(sheet.getAttribute("name"));
+  for (const formula of after.getElementsByTagNameNS(wordChartNS,"f")) {
+    formula.textContent = formula.textContent.replace(/^(?:Sheet1|'Sheet1')!/u,prefix);
+  }
+}
+
+async function wordChartSheetStyles(existing,replacement,relations,relsPath) {
+  const sourcePath = "xl/styles.xml";
+  const source = await wordPart(replacement,sourcePath);
+  const sourceXfs = source.getElementsByTagNameNS(wordSpreadsheetNS,"cellXfs")[0];
+  if (!sourceXfs || sourceXfs.childElementCount===1) return [0];
+  const href = Array.from(relations.documentElement.children).find(node=>node.getAttribute("Type")===wordRelationshipNS+"/styles");
+  const path = href ? wordResolvePart("xl/workbook.xml",href.getAttribute("Target")) : sourcePath;
+  if (!href) {
+    existing.file(path,await replacement.file(sourcePath).async("uint8array"));
+    await wordPartRelation(existing,"styles","styles.xml",undefined,relsPath);
+    await wordContentOverride(existing,path,"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml");
+    return null;
+  }
+  const doc = await wordPart(existing,path);
+  const xfs = doc.getElementsByTagNameNS(wordSpreadsheetNS,"cellXfs")[0];
+  if (!xfs?.childElementCount) throw Error("У вбудованій книзі діаграми немає базового формату клітинок.");
+  let formats = doc.getElementsByTagNameNS(wordSpreadsheetNS,"numFmts")[0];
+  const sourceFormats = Array.from(source.getElementsByTagNameNS(wordSpreadsheetNS,"numFmt"));
+  const indexes = Array.from(sourceXfs.children,(xf,index)=>{
+    if (!index) return 0;
+    let id = xf.getAttribute("numFmtId");
+    const custom = sourceFormats.find(item=>item.getAttribute("numFmtId")===id);
+    if (custom) {
+      if (!formats) {
+        formats = doc.createElementNS(wordSpreadsheetNS,"numFmts");
+        doc.documentElement.prepend(formats);
+      }
+      const code = custom.getAttribute("formatCode");
+      let format = Array.from(formats.children).find(item=>item.getAttribute("formatCode")===code);
+      if (!format) {
+        const used = new Set(Array.from(formats.children,item=>Number(item.getAttribute("numFmtId"))));
+        let next = 164;
+        while (used.has(next)) next++;
+        format = doc.createElementNS(wordSpreadsheetNS,"numFmt");
+        format.setAttribute("numFmtId",String(next));
+        format.setAttribute("formatCode",code);
+        formats.append(format);
+        formats.setAttribute("count",String(formats.childElementCount));
+      }
+      id = format.getAttribute("numFmtId");
+    }
+    const style = xfs.firstElementChild.cloneNode(true);
+    style.setAttribute("numFmtId",id);
+    style.setAttribute("applyNumberFormat","1");
+    const match = Array.from(xfs.children).findIndex(item=>item.isEqualNode(style));
+    if (match>=0) return match;
+    xfs.append(style);
+    return xfs.childElementCount-1;
+  });
+  xfs.setAttribute("count",String(xfs.childElementCount));
+  wordStore(existing,path,doc);
+  return indexes;
 }
 
 function wordChartCache(parent) {
