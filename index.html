@@ -4268,6 +4268,7 @@ const wordOptions = {
 const wordField = {
   text:(name,label,value="")=>({name,label,value}),
   multiline:(name,label,value="")=>({name,label,value,type:"textarea"}),
+  fragment:(name,label,value)=>({name,label,value,type:/[\r\n]/.test(value)?"textarea":"text"}),
   number:(name,label,value="",min,max,step="1")=>({name,label,value,type:"number",min,max,step}),
   color:(name,label,value="#222222")=>({name,label,value,type:"color"}),
   check:(name,label,value=false)=>({name,label,value,type:"checkbox"}),
@@ -4277,6 +4278,10 @@ const wordField = {
   },
   file:(name,label,accept)=>({name,label,type:"file",accept})
 };
+
+function wordInputText(value) {
+  return value.replace(/\r\n?/g,"\n");
+}
 
 function wordTableChildren(container,name) {
   return Array.from(container.children).flatMap(node=>{
@@ -5741,7 +5746,7 @@ function wordShapeSettings(shape) {
   const {transform,extent,frame,metadata,fill,line,text} = wordShapeDetails(shape);
   const bound = extent ?? frame;
   const fields = [];
-  if (metadata) fields.push(wordField.text("description","Альтернативний опис",metadata.getAttribute("descr")??""));
+  if (metadata) fields.push(wordField.multiline("description","Альтернативний опис",metadata.getAttribute("descr")??""));
   if (bound) for (const [key,label] of [["cx","Ширина, пікселі"],["cy","Висота, пікселі"]]) {
     const pixels = Number(bound.getAttribute(key))/9525;
     fields.push(wordField.number(key,label,pixels,Math.min(0,pixels),Math.max(10000,pixels),"any"));
@@ -5754,7 +5759,7 @@ function wordShapeSettings(shape) {
     const color = wordShapeColor(node);
     if (color) fields.push(wordField.color(key,label,"#"+color.getAttribute("val")));
   }
-  fields.push(...text.map((node,index)=>wordField.text("fragment"+index,"Текст "+(index+1),node.textContent)));
+  fields.push(...text.map((node,index)=>wordField.fragment("fragment"+index,"Текст "+(index+1),node.textContent)));
   return fields;
 }
 
@@ -5763,7 +5768,7 @@ function wordUpdateShape(context,values,position) {
   if (!shape) throw Error("Фігуру не знайдено.");
   wordRequireEditableControlContent(shape);
   const {transform,extent,frame,metadata,fill,line,text} = wordShapeDetails(shape);
-  if (metadata && values.description!=null && values.description!==(metadata.getAttribute("descr")??"")) metadata.setAttribute("descr",values.description);
+  if (metadata && values.description!=null && values.description!==wordInputText(metadata.getAttribute("descr")??"")) metadata.setAttribute("descr",values.description);
   for (const dimension of ["cx","cy"]) {
     const baseline = Number((extent??frame)?.getAttribute(dimension))/9525;
     if (values[dimension]==null || values[dimension]==="" || Number(values[dimension])===baseline) continue;
@@ -5784,7 +5789,7 @@ function wordUpdateShape(context,values,position) {
   }
   for (const [index,node] of text.entries()) {
     const next = values["fragment"+index];
-    if (next==null || next===node.textContent) continue;
+    if (next==null || next===wordInputText(node.textContent)) continue;
     node.textContent = next;
     node.setAttributeNS(Lg,"xml:space","preserve");
   }
@@ -7801,7 +7806,7 @@ async function wordUpdateEquation(context,values,position) {
   }
   for (const [index,part] of wordEquationText(equation).entries()) {
     const text = values["term"+index];
-    if (text==null || text===part.textContent) continue;
+    if (text==null || text===wordInputText(part.textContent)) continue;
     part.textContent = text;
     part.setAttributeNS(Lg,"xml:space","preserve");
   }
@@ -8472,7 +8477,7 @@ function ou(model, options) {
     };
     const equation = wordEquations(wordBodyParagraphs(model.imported.xml)[position.paragraph])[position.equation];
     if (!equation) return;
-    const fields = wordEquationText(equation).map((part,index)=>wordField.text("term"+index,"Фрагмент "+(index+1),part.textContent));
+    const fields = wordEquationText(equation).map((part,index)=>wordField.fragment("term"+index,"Фрагмент "+(index+1),part.textContent));
     fields.push(wordField.multiline("latex","Замінити формулою LaTeX"));
     trigger({name:"Редагувати формулу",fields,apply:(context,values)=>wordUpdateEquation(context,values,position)});
   },{signal});
