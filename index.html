@@ -4373,7 +4373,7 @@ function wordReleasePartRevisions(xml,accept) {
       if (!accept) {
         const keep = wordPropertiesOutsideRevision[key] ?? [];
         for (const child of Array.from(current.children)) {
-          if (child!==change && child.namespaceURI===yr && !keep.includes(child.localName)) child.remove();
+          if (child!==change && !(child.namespaceURI===yr && keep.includes(child.localName))) child.remove();
         }
         const anchor = key==="sectPr" ? change : Array.from(current.children).find(child=>child===change ||
           (child.namespaceURI===yr && keep.includes(child.localName)));
@@ -4775,6 +4775,7 @@ function wordControl({paragraph,selection,xml},values) {
 function wordUpdateControl({xml},values) {
   const control = xml.getElementsByTagNameNS(yr,"sdt")[values.control];
   if (!control) throw Error("Виберіть поле форми в документі.");
+  wordRequireEditableControlContent(control);
   const properties = wordChild(control,"sdtPr");
   if (values.remove) {
     if (["sdtLocked","sdtContentLocked"].includes(an(wordFind(properties,"lock")))) {
@@ -6282,7 +6283,7 @@ function wordPanel(host, command, submit, dismiss) {
     button.disabled = true;
     try {
       await submit(values);
-      dismiss();
+      if (panel.isConnected) dismiss();
     } catch (error) {
       status.textContent = error.message || "Не вдалося застосувати дію.";
     } finally { button.disabled = false; }
@@ -6599,6 +6600,7 @@ function ou(model, options) {
 
   function render(focus = false) {
     const display = ++generation;
+    closePanel();
     selectedControl = null;
     pictureSelection.select(null);
     tableSelection.clear();
