@@ -3107,6 +3107,7 @@ function* wordRenderContent(t,o,u){
       if (percent>0) table.style.width = Math.min(100,percent)+"%";
     }
     const align = an(wordFind(tableProperties,"jc"));
+    if (["left","start","center","end","right"].includes(align)) table.dataset.wordTableAlign = align;
     if (align==="center" || align==="right" || align==="end") table.style.marginInlineStart = "auto";
     if (align==="center") table.style.marginInlineEnd = "auto";
     const grid = wordFind(s,"tblGrid");
@@ -5646,7 +5647,7 @@ async function wordClipboardPatch(zip, html, attachments, marker, signal) {
 }
 
 function wordRestoreClipboardTableProperties(html,blocks) {
-  if (!/data-(?:word-(?:exact-row-height|zero-padding|grid-gap|cell-direction|cell-no-wrap)|tbl-header|cant-split)/.test(html)) return;
+  if (!/data-(?:word-(?:table-align|exact-row-height|zero-padding|grid-gap|cell-direction|cell-no-wrap)|tbl-header|cant-split)|<table\b[^>]*\balign\s*=/i.test(html)) return;
   const fragment = document.createElement("template");
   fragment.innerHTML = html;
   const sourceTables = fragment.content.querySelectorAll("table");
@@ -5655,9 +5656,12 @@ function wordRestoreClipboardTableProperties(html,blocks) {
   ]);
   if (tables.length!==sourceTables.length) return;
   for (const [index,table] of tables.entries()) {
-    const sourceRows = sourceTables[index].rows;
+    const sourceTable = sourceTables[index];
+    const sourceRows = sourceTable.rows;
     const rows = Array.from(table.children).filter(row=>row.localName==="tr");
     if (rows.length!==sourceRows.length) continue;
+    const alignment = (sourceTable.dataset.wordTableAlign ?? sourceTable.getAttribute("align"))?.trim().toLowerCase();
+    if (["left","start","center","end","right"].includes(alignment)) wordChild(wordChild(table,"tblPr"),"jc",{val:alignment});
     for (const [rowIndex,row] of rows.entries()) {
       const sourceRow = sourceRows[rowIndex];
       for (const property of ["tblHeader","cantSplit"]) {
