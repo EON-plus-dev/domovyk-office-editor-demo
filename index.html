@@ -117,6 +117,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .workspace { flex: 1; min-height: 0; overflow: auto; }
 .workspace.word-workspace { padding: 30px 24px 44px; background: radial-gradient(ellipse at 48% 0, #f8f9fd, #eef1f8 90%); }
 .paper [data-word-sdt] > :disabled { pointer-events: none; }
+.paper span[data-word-sdt], .paper [data-word-sdt] > span[data-control] { display: inline-block; min-inline-size: 1em; }
+.paper [data-word-empty-control]::before { content: attr(aria-label); color: #64748b; }
 .paper-wrap { width: min(100%, 769px); margin: 0 auto; }
 .paper-caption { display: flex; align-items: center; justify-content: space-between; color: #6a7691; font-size: 10.5px; font-weight: 700; margin: 0 0 9px 2px; }
 .paper {
@@ -2965,7 +2967,13 @@ function $g(t, o) {
         }
         const container = document.createElement("span");
         container.dataset.wordSdt = o.contentControls.get(node);
+        container.tabIndex = 0;
+        container.setAttribute("role","group");
+        container.setAttribute("aria-label",an(wordFind(wordFind(node,"sdtPr"),"alias")) || "Поле Word");
         for (const child of node.children) draw(child,container);
+        if (!container.textContent.trim() && !container.querySelector("img,[data-control],[data-word-sdt]")) {
+          container.dataset.wordEmptyControl = "";
+        }
         parent.append(container);
         return;
       }
@@ -2988,7 +2996,7 @@ function $g(t, o) {
     }
     for (let h of i) draw(h, r);
     return (
-      r.textContent.trim() || r.querySelector("[data-control], img[data-word-media], br[data-word-page-line]") || (r.textContent = "Вбудований елемент Word"),
+      r.textContent.trim() || r.querySelector("[data-control], [data-word-sdt], img[data-word-media], br[data-word-page-line]") || (r.textContent = "Вбудований елемент Word"),
       !r.querySelector("[data-control]") && r.classList.add("omitted"),
       r
     );
@@ -3440,13 +3448,21 @@ function wordReflectControl(element,entry) {
 
 function wordRenderControl(node,model) {
   const content = wordFind(node,"sdtContent");
+  if (!content || ["tbl","sdt","drawing","pict","object"].some(name=>hr(content,name))) return null;
   const texts = Array.from(content?.getElementsByTagNameNS(yr,"t")??[]);
-  if (!texts.length || hr(content,"tbl")) return null;
   const prop = wordFind(node,"sdtPr");
   const label = an(wordFind(prop,"alias")) || "Поле Word";
   const type = Array.from(prop?.children??[]).find(child=>
     (child.namespaceURI===word14NS && child.localName==="checkbox") ||
-    (child.namespaceURI===yr && ["dropDownList","comboBox","date"].includes(child.localName)));
+    (child.namespaceURI===yr && ["text","dropDownList","comboBox","date"].includes(child.localName)));
+  if (!texts.length) {
+    if (!type) return null;
+    const text = wordElement(content,"t");
+    text.setAttributeNS(Lg,"xml:space","preserve");
+    const run = wordFind(content,"r") ?? content.appendChild(wordElement(content,"r"));
+    run.append(text);
+    texts.push(text);
+  }
   const text = texts.map(item=>item.textContent).join("");
   const record = {texts};
   let field;
@@ -3493,7 +3509,7 @@ function wordRenderControl(node,model) {
     field.setAttribute("role","textbox");
   }
   field.setAttribute("aria-label",label);
-  if (model.lockedContent || wordControlContentLocked(node)) {
+  if (model.lockedContent || wordControlContentLocked(node) || wordLockedControlAncestor(node)) {
     if ("disabled" in field) field.disabled = true;
     else field.contentEditable = "false";
   }
@@ -5119,6 +5135,7 @@ async function wordEditChartData(context,data,position) {
   if (!paragraph) throw Error("Діаграму не знайдено.");
   wordRequireEditableControlContent(paragraph);
   const chart = paragraph.getElementsByTagNameNS(wordChartNS,"chart")[position.chart];
+  if (chart) wordRequireEditableControlContent(chart);
   let drawing = chart;
   while (drawing && (drawing.namespaceURI!==wordDrawingLayoutNS || !["inline","anchor"].includes(drawing.localName))) {
     drawing = drawing.parentElement;
@@ -5889,6 +5906,19 @@ async function wordClipboardPaste(context,{html,text,attachments},caret,signal) 
     if (startRun && startRun===endRun) startRun = retainedRun;
   }
   wordClipboardMarker(paragraph,selection.start,startRun,startMarker);
+  for (const item of removed) {
+    const children = Array.from(item.children);
+    const start = item===paragraph ? children.indexOf(startMarker)+1 : 0;
+    const end = item===last ? children.indexOf(endMarker) : children.length;
+    for (const child of children.slice(start,end)) {
+      const controls = Array.from(child.getElementsByTagNameNS(yr,"sdt"));
+      if (child.namespaceURI===yr && child.localName==="sdt") controls.unshift(child);
+      for (const control of controls) {
+        const lock = an(wordFind(wordFind(control,"sdtPr"),"lock"));
+        if (lock && lock!=="unlocked") throw Error("Виділення містить захищене поле форми.");
+      }
+    }
+  }
   const leftChildren = Array.from(paragraph.children).slice(0,Array.from(paragraph.children).indexOf(startMarker)).filter(node=>node.localName!=="pPr");
   const rightChildren = Array.from(last.children).slice(Array.from(last.children).indexOf(endMarker)+1);
   const firstProps = wordFind(paragraph,"pPr");
@@ -6327,7 +6357,7 @@ function wordDrawRunImages(node,host,model) {
     if (layout?.localName==="inline") image.dataset.wordInlineImage = "";
     const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
     wordSetPictureExtent(image,extent);
-    if (layout && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
+    if (layout && !wordLockedControlAncestor(layout) && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
       const path = [];
       for (let part=layout;part?.parentElement;part=part.parentElement) {
         if (part.namespaceURI===yr && part.localName==="p") break;
@@ -6345,6 +6375,7 @@ function wordResizeDrawing(paragraph,path,factor) {
   const layout = path.split(".").reduce((part,index)=>part?.children[index],paragraph);
   const extent = layout?.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
   if (!extent || layout.namespaceURI!==wordDrawingLayoutNS) throw Error("Рисунок більше не доступний для зміни розміру.");
+  wordRequireEditableControlContent(layout);
   const transform = layout.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
   const drawingSize = transform?.getElementsByTagNameNS(wordDrawingNS,"ext")[0];
   for (const size of [extent,drawingSize].filter(Boolean)) {
@@ -6496,7 +6527,8 @@ async function wordPreview(paper, model, active) {
       image.src = "data:image/"+format+";base64,"+data;
     }
     const charts = Array.from(source.getElementsByTagNameNS(wordChartNS,"chart"));
-    for (const [index] of charts.entries()) {
+    for (const [index,chart] of charts.entries()) {
+      if (wordLockedControlAncestor(chart)) continue;
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.wordPreview = "";
