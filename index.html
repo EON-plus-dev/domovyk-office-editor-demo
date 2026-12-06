@@ -4054,6 +4054,7 @@ function wordTableChildren(container,name) {
 }
 
 function wordTableSlot(node) {
+  if (node.localName!=="tr" && node.localName!=="tc") return node;
   let slot = node;
   for (let parent=slot.parentElement;parent?.namespaceURI===yr;parent=slot.parentElement) {
     if (parent.localName==="sdtContent" && parent.parentElement?.namespaceURI===yr &&
