@@ -3916,9 +3916,15 @@ function wordReapplyFormatting(before,after,previous) {
     const current = newGroups.get(key)??[];
     if (former.length===current.length && current.every((node,index)=>node.isEqualNode(former[index]))) continue;
     const original = originalGroups.get(key)??[];
-    if (former.length<=1 && current.length===1 && original.length===1 &&
+    if (former.length<=1 && current.length===1 && original.length<=1 &&
         Array.from(current[0].childNodes).every(node=>node.nodeType===Node.ELEMENT_NODE)) {
-      wordReapplyFormatting(former[0],current[0],original[0]);
+      const property = current[0];
+      const baseline = original[0]??previous.ownerDocument.createElementNS(property.namespaceURI,property.nodeName);
+      wordReapplyFormatting(former[0],property,baseline);
+      if (!original.length && (!former.length || baseline.hasAttributes() || baseline.hasChildNodes())) {
+        if (property.namespaceURI===yr) wordChild(previous,property.localName).replaceWith(baseline);
+        else previous.append(baseline);
+      }
       continue;
     }
     const anchor = original.at(-1)?.nextSibling;
