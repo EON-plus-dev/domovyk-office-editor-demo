@@ -2976,7 +2976,7 @@ function $g(t, o) {
         if (node.parentElement===t && texts.length===1 && Array.from(node.children).every(child=>["t","rPr"].includes(child.localName))) {
           a.dataset.control = o.controls.length;
           a.dataset.wordTextRun = Array.from(t.children).indexOf(node);
-          a.contentEditable = "plaintext-only";
+          a.contentEditable = o.lockedContent ? "false" : "plaintext-only";
           a.setAttribute("role","textbox");
           a.setAttribute("aria-label","Текст абзацу");
           o.controls.push({texts,original:a.textContent});
@@ -3004,7 +3004,7 @@ function $g(t, o) {
     !r.textContent &&
       !r.querySelector("br") &&
       r.append(document.createElement("br")),
-    (r.contentEditable = "true"),
+    (r.contentEditable = o.lockedContent ? "false" : "true"),
     (r.spellcheck = !0),
     r.setAttribute("role", "textbox"),
     r.setAttribute(
@@ -3076,7 +3076,8 @@ function* wordRenderContent(t,o,u){
       if (content) {
         const container = document.createElement("div");
         container.dataset.wordSdt = u.contentControls.get(s);
-        yield* wordRenderContent(content,container,u);
+        const lockedContent = u.lockedContent || wordControlContentLocked(s);
+        yield* wordRenderContent(content,container,{...u,lockedContent});
         o.append(container);
       }
       continue;
@@ -3398,6 +3399,22 @@ const wordControlLocks = {
   sdtContentLocked:"Захистити поле й вміст"
 };
 
+function wordControlContentLocked(control) {
+  const lock = an(wordFind(wordFind(control,"sdtPr"),"lock"));
+  return lock==="contentLocked" || lock==="sdtContentLocked";
+}
+
+function wordLockedControlAncestor(node) {
+  for (let parent=node.parentElement;parent;parent=parent.parentElement) {
+    if (parent.namespaceURI===yr && parent.localName==="sdt" && wordControlContentLocked(parent)) return parent;
+  }
+  return null;
+}
+
+function wordRequireEditableControlContent(node) {
+  if (wordLockedControlAncestor(node)) throw Error("Вміст цього поля форми захищено.");
+}
+
 function wordControlValue(element) {
   if (element.type==="checkbox") return element.checked?"1":"0";
   if (["INPUT","SELECT"].includes(element.tagName)) return element.value;
@@ -3474,7 +3491,7 @@ function wordRenderControl(node,model) {
     field.setAttribute("role","textbox");
   }
   field.setAttribute("aria-label",label);
-  if (an(wordFind(prop,"lock"))==="contentLocked" || an(wordFind(prop,"lock"))==="sdtContentLocked") {
+  if (model.lockedContent || wordControlContentLocked(node)) {
     if ("disabled" in field) field.disabled = true;
     else field.contentEditable = "false";
   }
@@ -3789,6 +3806,7 @@ function wordSplitRun(item,boundaries) {
 }
 
 function wordFormatSelection(paragraph, selection, operation) {
+  wordRequireEditableControlContent(paragraph);
   let items = wordTextRuns(paragraph);
   if (!items.length) {
     const run = wordElement(paragraph,"r");
@@ -3797,6 +3815,7 @@ function wordFormatSelection(paragraph, selection, operation) {
   }
   const {start,end} = selection;
   for (const item of items) {
+    if (wordLockedControlAncestor(item.run)) continue;
     if (start !== end && (item.end<=start || item.start>=end)) continue;
     const stops = start===end ? [] : [...new Set([start,end])].filter(offset=>item.start<offset && offset<item.end);
     for (const piece of wordSplitRun(item,stops)) {
@@ -3840,6 +3859,7 @@ async function wordRunFormat(context,apply) {
 }
 
 function wordInsertRuns(paragraph, selection, ...nodes) {
+  wordRequireEditableControlContent(paragraph);
   const offset = selection.end;
   const item = wordTextRuns(paragraph).find(candidate=>selection.run ? candidate.run===selection.run :
     candidate.run.parentElement===paragraph && offset<=candidate.end);
@@ -3982,6 +4002,7 @@ const wordField = {
 };
 
 function wordTableContext({paragraph}) {
+  wordRequireEditableControlContent(paragraph);
   let cell = paragraph.parentElement;
   while (cell && cell.localName!=="tc") cell = cell.parentElement;
   if (!cell) throw Error("Поставте курсор у клітинку таблиці.");
@@ -4278,6 +4299,7 @@ async function wordList(context, values) {
 
 function wordRevision(context, values, kind) {
   const {paragraph,selection,xml} = context;
+  wordRequireEditableControlContent(paragraph);
   const authorship = {author:values.author,id:Math.max(0,...Array.from(xml.getElementsByTagNameNS(yr,kind),node=>Number(an(node,"id"))||0))+1,date:new Date().toISOString()};
   if (kind==="ins") {
     const event = wordElement(paragraph,"ins",authorship,[wordText(paragraph,values.text)]);
@@ -4355,17 +4377,40 @@ function wordReleasePartRevisions(xml,accept) {
   }
   for (const kind of ["ins","del"]) {
     for (const node of Array.from(xml.getElementsByTagNameNS(yr,kind))) {
-      if (!node.isConnected || !Array.from(node.children).some(child=>child.namespaceURI===yr && child.localName==="r")) continue;
+      if (!node.isConnected || !node.childElementCount || ["rPr","trPr","numPr"].includes(node.parentElement?.localName)) continue;
       if (accept===(kind==="ins")) {
-        for (const text of Array.from(node.getElementsByTagNameNS(yr,"delText"))) {
-          const replacement = wordElement(node,"t",{},[text.textContent]);
-          replacement.setAttributeNS(Lg,"xml:space","preserve");
-          text.replaceWith(replacement);
+        if (kind==="del") {
+          for (const [before,after] of [["delText","t"],["delInstrText","instrText"]]) {
+            for (const text of Array.from(node.getElementsByTagNameNS(yr,before))) {
+              const replacement = wordElement(node,after,{},[text.textContent]);
+              replacement.setAttributeNS(Lg,"xml:space","preserve");
+              text.replaceWith(replacement);
+            }
+          }
         }
         node.replaceWith(...node.children);
       } else node.remove();
       changed = true;
     }
+  }
+  for (const paragraph of Array.from(xml.getElementsByTagNameNS(yr,"p")).reverse()) {
+    const properties = wordFind(paragraph,"pPr");
+    const mark = wordFind(properties,"rPr");
+    const erase = wordFind(mark,accept?"del":"ins");
+    const keep = wordFind(mark,accept?"ins":"del");
+    if (keep) {
+      keep.remove();
+      changed = true;
+    }
+    if (!erase) continue;
+    const next = paragraph.nextElementSibling;
+    if (next?.namespaceURI!==yr || next.localName!=="p" || wordFind(properties,"sectPr")) continue;
+    const content = Array.from(paragraph.children).filter(node=>node!==properties);
+    const nextProperties = wordFind(next,"pPr");
+    if (nextProperties) nextProperties.after(...content);
+    else next.prepend(...content);
+    paragraph.remove();
+    changed = true;
   }
   return changed;
 }
@@ -4387,6 +4432,7 @@ function wordFindReplace({xml},values) {
   if (!values.find) throw Error("Введіть текст, який потрібно знайти.");
   let changed = 0;
   for (const paragraph of wordBodyParagraphs(xml)) {
+    if (wordLockedControlAncestor(paragraph)) continue;
     let group = [];
     function process() {
       const content = group.map(item=>item.textContent).join("");
@@ -4429,6 +4475,7 @@ function wordFindReplace({xml},values) {
 }
 
 async function wordParagraphFormatChange(context,apply) {
+  wordRequireEditableControlContent(context.paragraph);
   const record = await wordFormattingRecorder(context);
   record(wordChild(context.paragraph,"pPr"),apply);
 }
@@ -4720,7 +4767,7 @@ function wordUpdateControl({xml},values) {
     return;
   }
   for (const [key,value] of [["alias",values.title.trim()],["tag",values.tag.trim()],["lock",values.lock]]) {
-    if (value && value!=="unlocked") wordChild(properties,key,{val:value});
+    if (value && (key!=="lock" || value!=="unlocked")) wordChild(properties,key,{val:value});
     else wordFind(properties,key)?.remove();
   }
 }
@@ -5658,6 +5705,7 @@ function wordRestoreClipboardTableProperties(html,blocks) {
 
 async function wordClipboardPaste(context,{html,text,attachments},caret,signal) {
   const {zip,xml,paragraph,selection} = context;
+  wordRequireEditableControlContent(paragraph);
   const paragraphs = wordBodyParagraphs(xml);
   const last = paragraphs[selection.lastIndex];
   const parent = paragraph.parentElement;
