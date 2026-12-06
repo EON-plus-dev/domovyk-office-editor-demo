@@ -4436,9 +4436,37 @@ function wordReleaseTableRevisions(xml,accept) {
     const properties = marker.parentElement;
     if (properties?.namespaceURI!==yr || properties.localName!=="tcPr" || properties.parentElement?.localName!=="tc") continue;
     wordRequireEditableControlContent(marker);
-    const mode = an(marker,accept ? "vMerge" : "vMergeOrig");
-    if (mode==="cont") wordChild(properties,"vMerge",{val:"continue"});
-    else wordFind(properties,"vMerge")?.remove();
+    const revised = an(marker,"vMerge");
+    const original = an(marker,"vMergeOrig");
+    const mode = accept ? revised : original ?? (revised ? "rest" : null);
+    if (mode==="cont" || mode==="rest") {
+      const cell = properties.parentElement;
+      const table = cell.parentElement?.parentElement;
+      if (table?.namespaceURI!==yr || table.localName!=="tbl") continue;
+      const rows = wordTablePhysicalRows(table);
+      const row = rows.findIndex(items=>items.some(item=>item.cell===cell));
+      const position = rows[row]?.find(item=>item.cell===cell);
+      if (!position) continue;
+      const sameColumn = item=>item.left===position.left && item.right===position.right;
+      if (mode==="cont") {
+        let start = rows[row-1]?.find(sameColumn);
+        if (!start) continue;
+        for (let index=row-2;index>=0 && start.vertical && an(start.vertical)!=="restart";index--) {
+          const previous = rows[index].find(sameColumn);
+          if (!previous) break;
+          start = previous;
+        }
+        if (an(start.vertical)!=="restart") {
+          wordRequireEditableControlContent(start.cell);
+          wordChild(wordChild(start.cell,"tcPr"),"vMerge",{val:"restart"});
+        }
+        wordChild(properties,"vMerge",{val:"continue"});
+      } else {
+        const following = rows[row+1]?.find(sameColumn)?.vertical;
+        if (following && an(following)!=="restart") wordChild(properties,"vMerge",{val:"restart"});
+        else wordFind(properties,"vMerge")?.remove();
+      }
+    }
     marker.remove();
     changed = true;
   }
