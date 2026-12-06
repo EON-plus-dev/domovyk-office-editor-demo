@@ -3860,7 +3860,23 @@ async function wordFormattingRecorder({zip,xml}) {
     const option = wordFind(settings,name);
     return option && !["0","false","off"].includes(an(option));
   };
-  if (!enabled("trackRevisions") || enabled("doNotTrackFormatting")) return (properties,apply)=>apply(properties);
+  if (!enabled("trackRevisions") || enabled("doNotTrackFormatting")) return (properties,apply)=>{
+    const revision = wordFind(properties,properties.localName+"Change");
+    const previous = wordFind(revision,properties.localName);
+    if (!previous) return apply(properties);
+    const before = properties.cloneNode(true);
+    apply(properties);
+    // A later rejection must undo the recorded formatting and keep this edit.
+    const names = new Set([...before.children,...properties.children]
+      .filter(node=>node.namespaceURI===yr && node!==revision && node.localName!==revision.localName)
+      .map(node=>node.localName));
+    for (const name of names) {
+      const current = wordFind(properties,name);
+      if (current?.isEqualNode(wordFind(before,name)??null) || (!current && !wordFind(before,name))) continue;
+      if (current) wordChild(previous,name).replaceWith(current.cloneNode(true));
+      else wordFind(previous,name)?.remove();
+    }
+  };
   let id = 0;
   for (const node of xml.getElementsByTagNameNS(yr,"*")) {
     if (node.localName.endsWith("Change") || ["ins","del","cellIns","cellDel","cellMerge"].includes(node.localName)) {
