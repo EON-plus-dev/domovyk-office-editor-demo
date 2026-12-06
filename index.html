@@ -3087,8 +3087,8 @@ function* wordRenderContent(t,o,u){
     const tableProperties = wordFind(s,"tblPr");
     const tableStyle = an(wordFind(tableProperties,"tblStyle"));
     const styleChain = u.styles.chain("table",tableStyle);
-    const borderLayers = [tableProperties,...styleChain.slice().reverse().map(style=>wordFind(style,"tblPr"))]
-      .map(properties=>wordFind(properties,"tblBorders")).filter(layer=>layer?.childElementCount);
+    const tableLayers = [tableProperties,...styleChain.slice().reverse().map(style=>wordFind(style,"tblPr"))];
+    const borderLayers = tableLayers.map(properties=>wordFind(properties,"tblBorders")).filter(layer=>layer?.childElementCount);
     const tableEdge = (side,logical)=>{
       for (const layer of borderLayers) {
         const edge = wordFind(layer,side) ?? (logical ? wordFind(layer,logical) : null);
@@ -3106,7 +3106,7 @@ function* wordRenderContent(t,o,u){
       const percent = rawWidth.endsWith("%") ? Number(rawWidth.slice(0,-1)) : size/50;
       if (percent>0) table.style.width = Math.min(100,percent)+"%";
     }
-    const align = an(wordFind(tableProperties,"jc"));
+    const align = an(tableLayers.map(properties=>wordFind(properties,"jc")).find(Boolean));
     if (["left","start","center","end","right"].includes(align)) table.dataset.wordTableAlign = align;
     if (align==="center" || align==="right" || align==="end") table.style.marginInlineStart = "auto";
     if (align==="center") table.style.marginInlineEnd = "auto";
@@ -4403,6 +4403,13 @@ function wordReleasePartRevisions(xml,accept) {
       changed = true;
     }
   }
+  for (const numbering of Array.from(xml.getElementsByTagNameNS(yr,"numPr"))) {
+    const insertion = wordFind(numbering,"ins");
+    if (!insertion) continue;
+    if (accept) insertion.remove();
+    else numbering.remove();
+    changed = true;
+  }
   for (const paragraph of Array.from(xml.getElementsByTagNameNS(yr,"p")).reverse()) {
     const properties = wordFind(paragraph,"pPr");
     const mark = wordFind(properties,"rPr");
@@ -4944,7 +4951,7 @@ function wordShapeGroup(context,values) {
   const children = wordJson(values.children,"array");
   if (!children.length) throw Error("Додайте щонайменше одну фігуру.");
   const Shape = values.kind==="canvas" ? WordLib.ShapeCanvasRun : WordLib.ShapeGroupRun;
-  return wordPatch(context,[new Shape({children,...values.options.trim()?wordJson(values.options,"object"):undefined})]);
+  return wordInsertShape(context,new Shape({children,...values.options.trim()?wordJson(values.options,"object"):undefined}));
 }
 
 function wordShape(context,values) {
@@ -4954,6 +4961,17 @@ function wordShape(context,values) {
     altText:{name:values.alt||"Фігура",title:values.alt||"Фігура",description:values.alt},
     ...values.options.trim()?wordJson(values.options,"object"):undefined
   });
+  return wordInsertShape(context,shape);
+}
+
+function wordInsertShape(context,shape) {
+  const root = context.xml.documentElement;
+  const office2010 = "http://schemas.microsoft.com/office/word/2010/";
+  for (const [prefix,name] of Object.entries({
+    wps:"wordprocessingShape",wpg:"wordprocessingGroup",wpc:"wordprocessingCanvas",wp14:"wordprocessingDrawing",w14:"wordml"
+  })) {
+    root.setAttributeNS("http://www.w3.org/2000/xmlns/",`xmlns:${prefix}`,office2010+name);
+  }
   return wordPatch(context,[shape]);
 }
 
