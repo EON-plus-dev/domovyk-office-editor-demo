@@ -8591,11 +8591,16 @@ function ou(model, options) {
     return {tab,pane};
   });
   function activateTab(active) {
+    const focusInside = ribbon.contains(document.activeElement);
     for (const {tab,pane} of ribbonTabs) {
       const selected = tab===active;
       tab.tabIndex = selected?0:-1;
       tab.setAttribute("aria-selected",String(selected));
       pane.hidden = !selected;
+    }
+    if (focusInside) {
+      active.focus({preventScroll:true});
+      active.scrollIntoView({block:"nearest",inline:"nearest"});
     }
   }
   activateTab(ribbonTabs.find(({tab})=>tab.textContent==="Формат").tab);
@@ -8606,10 +8611,7 @@ function ou(model, options) {
     const target = {ArrowLeft:index===0?last:index-1,ArrowRight:index===last?0:index+1,Home:0,End:last}[event.key];
     if (target===undefined) return;
     event.preventDefault();
-    const {tab} = ribbonTabs[target];
-    activateTab(tab);
-    tab.focus({preventScroll:true});
-    tab.scrollIntoView({block:"nearest",inline:"nearest"});
+    activateTab(ribbonTabs[target].tab);
   },{signal});
   // Pointer commands operate on the current text or cell range in the document.
   ribbon.addEventListener("mousedown",event=>{
