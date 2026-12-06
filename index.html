@@ -241,8 +241,12 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .excel-ribbon-group { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: clamp(115px, 8.5vw, 142px); grid-template-rows: repeat(2, 46px); gap: 2px; padding-inline-end: 6px; border-inline-end: 1px solid #dedcec; }
 .excel-ribbon-group:last-child { padding-inline-end: 0; border-inline-end: 0; }
 .excel-ribbon-button, .excel-ribbon-field { min-width: 0; padding: 2px 7px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); text-align: start; font: inherit; font-size: 12px; font-weight: 650; line-height: 1.15; }
-.excel-ribbon-button:not(:disabled):hover { background: #eeebfd; color: var(--accent-strong); }
+.excel-ribbon-button:not(:disabled):not([aria-pressed="true"]):hover { background: #eeebfd; color: var(--accent-strong); }
 .excel-ribbon-button:disabled { opacity: .48; }
+.excel-ribbon-icon { display: grid; place-items: center; justify-self: start; width: 44px; min-height: 44px; padding: 0; }
+.excel-ribbon-icon svg { width: 20px; height: 20px; }
+.excel-ribbon-font { grid-auto-flow: row; grid-template-columns: repeat(4, 48px); }
+.excel-ribbon-font .excel-ribbon-field { grid-column: span 2; padding-inline: 2px; }
 .excel-ribbon-field { display: flex; align-items: center; gap: 5px; }
 .excel-ribbon-field select { width: 100%; min-width: 0; padding: 4px 3px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--ink); font: inherit; }
 .excel-ribbon-field input { flex: none; width: 21px; height: 19px; padding: 1px; border: 1px solid var(--line); border-radius: 4px; background: white; cursor: pointer; }
@@ -2389,13 +2393,18 @@ function setupRibbonTabs(ribbon, tabs, panels, initial) {
   };
 }
 
-function excelRibbonButton(title, action, caption = title) {
+function excelRibbonButton(title, action, icon) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "excel-ribbon-button";
-  button.textContent = caption;
   button.title = title;
-  if (caption!==title) button.setAttribute("aria-label",title);
+  if (icon) {
+    button.classList.add("excel-ribbon-icon");
+    button.setAttribute("aria-label",title);
+    button.innerHTML = ribbonIcon(icon);
+  } else {
+    button.textContent = title;
+  }
   button.onclick = action;
   return button;
 }
@@ -2450,8 +2459,8 @@ function excelWorkspaceRibbon(toolbar, actions) {
   tabs.setAttribute("aria-label","Команди таблиці");
   const history = document.createElement("div");
   history.className = "excel-ribbon-history";
-  const undo = excelRibbonButton("Скасувати структурну зміну",()=>restore(false),"Скасувати");
-  const redo = excelRibbonButton("Повторити структурну зміну",()=>restore(true),"Повторити");
+  const undo = excelRibbonButton("Скасувати структурну зміну",()=>restore(false),"undo");
+  const redo = excelRibbonButton("Повторити структурну зміну",()=>restore(true),"redo");
   history.append(undo,redo);
   header.append(tabs,history);
   ribbon.append(header);
@@ -2498,6 +2507,7 @@ function excelWorkspaceFormats(pane, format) {
     element.className = "excel-ribbon-group";
     element.append(...tools);
     pane.append(element);
+    return element;
   };
   const select = (label, options, apply, caption = label) => {
     const element = document.createElement("select");
@@ -2528,9 +2538,9 @@ function excelWorkspaceFormats(pane, format) {
     return label;
   };
   const fontButtons = [["bold","Жирний"],["italic","Курсив"],["underline","Підкреслення"],["strike","Закреслення"]].map(([key,title])=>[
-    key,excelRibbonButton(title,()=>format(cell=>({font:{[key]:!cell.font?.[key]}})))
+    key,excelRibbonButton(title,()=>format(cell=>({font:{[key]:!cell.font?.[key]}})),key)
   ]);
-  const wrap = excelRibbonButton("Перенесення тексту",()=>format(cell=>({alignment:{wrapText:!cell.alignment?.wrapText}})));
+  const wrap = excelRibbonButton("Перенесення тексту",()=>format(cell=>({alignment:{wrapText:!cell.alignment?.wrapText}})),"lineBreak");
   const number = select("Формат числа",numberFormats,value=>format({numFmt:value}),"Числа");
   const borderStyles = {
     all:Object.fromEntries(borders.map(side=>[side,border])),
@@ -2540,7 +2550,7 @@ function excelWorkspaceFormats(pane, format) {
   const cellBorders = select("Межі клітинок",{all:"Усі межі",bottom:"Нижня межа",none:"Прибрати межі"},
     value=>format({border:borderStyles[value]}),"Межі");
   const alignment = select("Вирівнювання",excelCellAlignment,value=>format({alignment:{horizontal:value}}),"Вирівняти");
-  group(font.field,size.field,...fontButtons.map(([,button])=>button));
+  group(...fontButtons.map(([,button])=>button),font.field,size.field).classList.add("excel-ribbon-font");
   group(color("Колір тексту",value=>format({font:{color:{argb:"FF"+value.slice(1).toUpperCase()}}})),
     color("Колір заливки",value=>format({fill:excelSolidFill(value)})),number.field,cellBorders.field,alignment.field,wrap);
   return cell => {
@@ -7537,7 +7547,7 @@ function wordEditableRange(context,values) {
   wordInsertRuns(paragraph,{end:selection.start},start);
 }
 
-const wordRibbonIcons = {
+const ribbonIcons = {
   filePlus:'M13 3H5v18h14V9l-6-6v6h6M9 15h6m-3-3v6',
   metadata:'M13 3H5v18h14V9l-6-6v6h6M8 13h8m-8 4h6',
   templateFields:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M7 9h3l3 6h4m-9 0 3-6',
@@ -7612,8 +7622,8 @@ const wordRibbonIcons = {
   inspect:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 8v6m0-10h.1'
 };
 
-function wordRibbonIcon(icon) {
-  const path = wordRibbonIcons[icon];
+function ribbonIcon(icon) {
+  const path = ribbonIcons[icon];
   return path ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>` : Pr(icon);
 }
 
@@ -8617,7 +8627,7 @@ function ou(model, options) {
     if (["undo","redo"].includes(command.action)) button.dataset.wordUndo = command.action;
     const caption = document.createElement("span");
     caption.textContent = command.name;
-    button.innerHTML = wordRibbonIcon(command.icon);
+    button.innerHTML = ribbonIcon(command.icon);
     button.append(caption);
     button.addEventListener("click",()=>trigger(command));
     return button;
