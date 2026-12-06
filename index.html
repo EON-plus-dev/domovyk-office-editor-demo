@@ -5181,12 +5181,33 @@ async function wordKeepChartWorkbooks(original,patched) {
     if (!original.file(path) || !patched.file(path)) continue;
     const [before,after] = await Promise.all([wordPart(original,path),wordPart(patched,path)]);
     const [oldBook,newBook] = await Promise.all([wordChartWorkbook(original,path,before),wordChartWorkbook(patched,path,after)]);
-    if (!oldBook || !newBook || !patched.file(newBook.path) || (oldBook.path===newBook.path && before.isEqualNode(after))) continue;
-    if (oldBook.external) throw Error("Дані діаграми пов’язані із зовнішньою книгою.");
-    if (!original.file(oldBook.path)) continue;
+    if (oldBook?.path===newBook?.path && before.isEqualNode(after)) continue;
+    if (oldBook?.external) throw Error("Дані діаграми пов’язані із зовнішньою книгою.");
+    if (!newBook || !patched.file(newBook.path)) continue;
+    const oldFile = oldBook?.path && original.file(oldBook.path);
+    const newFile = patched.file(newBook.path);
+    if (!oldFile) {
+      if (wordChartUses1904(before) && wordChartDateAxes(after).length) {
+        const workbook = await Qc.default.loadAsync(await newFile.async("uint8array"));
+        const document = await wordPart(workbook,"xl/workbook.xml");
+        let settings = document.getElementsByTagNameNS(wordSpreadsheetNS,"workbookPr")[0];
+        if (!settings) {
+          settings = document.createElementNS(wordSpreadsheetNS,"workbookPr");
+          document.documentElement.insertBefore(settings,document.documentElement.firstElementChild);
+        }
+        settings.setAttribute("date1904","1");
+        const sheet = await wordPart(workbook,"xl/worksheets/sheet1.xml");
+        wordConvertChartDates1904(after,sheet,true,true);
+        wordStore(workbook,"xl/workbook.xml",document);
+        wordStore(workbook,"xl/worksheets/sheet1.xml",sheet);
+        patched.file(newBook.path,await workbook.generateAsync({type:"uint8array",compression:"DEFLATE"}));
+        wordStore(patched,path,after);
+      }
+      continue;
+    }
     const [existing,replacement] = await Promise.all([
-      original.file(oldBook.path).async("uint8array").then(bytes=>Qc.default.loadAsync(bytes)),
-      patched.file(newBook.path).async("uint8array").then(bytes=>Qc.default.loadAsync(bytes))
+      oldFile.async("uint8array").then(bytes=>Qc.default.loadAsync(bytes)),
+      newFile.async("uint8array").then(bytes=>Qc.default.loadAsync(bytes))
     ]);
     await wordMergeChartSheet(existing,replacement,before,after);
     patched.file(newBook.path,await existing.generateAsync({type:"uint8array",compression:"DEFLATE"}));
@@ -5214,6 +5235,33 @@ function wordParseChartDates(labels) {
 async function wordChartSheetDigest(data) {
   const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data));
   return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+
+function wordConvertChartDates1904(chart,data,chart1904,workbook1904) {
+  if ((!chart1904 && !workbook1904) || !wordChartDateAxes(chart).length) return;
+  const dateCells = new Set();
+  for (const cat of chart.getElementsByTagNameNS(wordChartNS,"cat")) {
+    const source = cat.getElementsByTagNameNS(wordChartNS,"numRef")[0];
+    if (!source) continue;
+    if (chart1904) {
+      for (const point of source.getElementsByTagNameNS(wordChartNS,"v")) {
+        point.textContent = String(Number(point.textContent)-excelDateSystemOffset);
+      }
+    }
+    if (workbook1904) {
+      const formula = source.getElementsByTagNameNS(wordChartNS,"f")[0].textContent;
+      const {address} = excelNamedRangeReference(formula);
+      const {first,last} = excelRange(address,65536);
+      for (let row=first.row;row<=last.row;row++) dateCells.add(xr(first.col)+row);
+    }
+  }
+  if (chart1904) chart.getElementsByTagNameNS(wordChartNS,"date1904")[0].setAttribute("val","1");
+  if (!dateCells.size) return;
+  for (const cell of data.getElementsByTagNameNS(wordSpreadsheetNS,"c")) {
+    if (!dateCells.has(cell.getAttribute("r"))) continue;
+    const value = cell.getElementsByTagNameNS(wordSpreadsheetNS,"v")[0];
+    if (value) value.textContent = String(Number(value.textContent)-excelDateSystemOffset);
+  }
 }
 
 async function wordMergeChartSheet(existing,replacement,before,after) {
@@ -5260,37 +5308,14 @@ async function wordMergeChartSheet(existing,replacement,before,after) {
     await wordContentOverride(existing,"xl/"+target,"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
   }
   const data = await wordPart(replacement,"xl/worksheets/sheet1.xml");
-  const dateCells = new Set();
   const workbook1904 = ["1","true"].includes(doc.getElementsByTagNameNS(wordSpreadsheetNS,"workbookPr")[0]?.getAttribute("date1904"));
-  const chart1904 = wordChartUses1904(before);
-  if ((workbook1904 || chart1904) && wordChartDateAxes(after).length) {
-    for (const cat of after.getElementsByTagNameNS(wordChartNS,"cat")) {
-      const source = cat.getElementsByTagNameNS(wordChartNS,"numRef")[0];
-      if (!source) continue;
-      if (chart1904) {
-        for (const point of source.getElementsByTagNameNS(wordChartNS,"v")) {
-          point.textContent = String(Number(point.textContent)-excelDateSystemOffset);
-        }
-      }
-      if (workbook1904) {
-        const formula = source.getElementsByTagNameNS(wordChartNS,"f")[0].textContent;
-        const {address} = excelNamedRangeReference(formula);
-        const {first,last} = excelRange(address,65536);
-        for (let row=first.row;row<=last.row;row++) dateCells.add(xr(first.col)+row);
-      }
-    }
-    if (chart1904) after.getElementsByTagNameNS(wordChartNS,"date1904")[0].setAttribute("val","1");
-  }
+  wordConvertChartDates1904(after,data,wordChartUses1904(before),workbook1904);
   const strings = replacement.file("xl/sharedStrings.xml") &&
     (await wordPart(replacement,"xl/sharedStrings.xml")).getElementsByTagNameNS(wordSpreadsheetNS,"si");
   const styles = await wordChartSheetStyles(existing,replacement,relations,relsPath);
   for (const cell of data.getElementsByTagNameNS(wordSpreadsheetNS,"c")) {
     const style = cell.getAttribute("s");
     if (style!==null && styles) cell.setAttribute("s",String(styles[Number(style)]??0));
-    if (dateCells.has(cell.getAttribute("r"))) {
-      const value = cell.getElementsByTagNameNS(wordSpreadsheetNS,"v")[0];
-      if (value) value.textContent = String(Number(value.textContent)-excelDateSystemOffset);
-    }
     if (cell.getAttribute("t")!=="s") continue;
     const value = cell.getElementsByTagNameNS(wordSpreadsheetNS,"v")[0];
     const shared = strings?.[Number(value?.textContent)];
