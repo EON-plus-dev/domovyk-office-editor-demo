@@ -4744,7 +4744,7 @@ function wordNamedFields() {
     shape:[choice("type","Фігура",{rectangle:"Прямокутник",roundedRectangle:"Заокруглений прямокутник",ellipse:"Еліпс",triangle:"Трикутник",diamond:"Ромб",line:"Лінія",rightArrow:"Стрілка",star5:"П’ятикутна зірка",hexagon:"Шестикутник",flowChartProcess:"Блок процесу"}),...dimensions,color("fill","Заливка","#C4B5FD"),color("line","Контур","#4338CA"),text("text","Напис"),text("alt","Альтернативний опис"),text("preset","Інший ідентифікатор фігури OOXML"),multiline("options","Додаткові параметри фігури (JSON)")],
     shapeGroup:[choice("kind","Тип",{group:"Група",canvas:"Полотно"}),multiline("children","Фігури та з’єднувачі (JSON)",JSON.stringify([{id:"a",type:"rectangle",transformation:{width:108,height:38},text:"Початок",fill:"C4B5FD"},{id:"b",type:"ellipse",transformation:{width:108,height:38,offset:{left:155}},text:"Кінець",fill:"C4B5FD"},{type:"connector",from:"a",to:"b",line:{endArrow:"triangle"}}],null,2)),multiline("options","Додаткові параметри групи (JSON)")],
     watermark:[choice("kind","Тип",{text:"Текст",image:"Зображення"}),text("text","Напис","ЧЕРНЕТКА"),text("font","Шрифт водяного знака"),file("image","Файл зображення","image/png,image/jpeg,image/gif,image/bmp"),check("washout","Освітлити зображення",true),color("color","Колір","#71717A"),number("opacity","Непрозорість, %","30",0,100),choice("layout","Напрям",{diagonal:"Навскіс",horizontal:"Горизонтально"}),...dimensions],
-    chart:[choice("type","Тип",{column:"Стовпчаста",bar:"Смугова",line:"Лінійна",area:"З областями",pie:"Кругова",doughnut:"Кільцева",radar:"Пелюсткова",scatter:"Точкова",bubble:"Бульбашкова",pieOfPie:"Вторинна кругова",barOfPie:"Кругова зі смугою",stock:"Біржова"}),text("title","Назва діаграми"),text("categories","Категорії через кому","Січень, Лютий, Березень"),multiline("series","Ряди у форматі назва=1,2,3","Сума=10,15,12"),...dimensions,multiline("options","Власні параметри та дані діаграми (JSON)")],
+    chart:[choice("type","Тип",{column:"Стовпчаста",bar:"Смугова",line:"Лінійна",area:"З областями",pie:"Кругова",doughnut:"Кільцева",radar:"Пелюсткова",scatter:"Точкова",bubble:"Бульбашкова",pieOfPie:"Вторинна кругова",barOfPie:"Кругова зі смугою",stock:"Біржова"}),text("title","Назва діаграми"),text("categories","Категорії через кому","Січень, Лютий, Березень"),check("dates","Категорії є датами у форматі РРРР-ММ-ДД"),multiline("series","Ряди у форматі назва=1,2,3","Сума=10,15,12"),...dimensions,multiline("options","Власні параметри та дані діаграми (JSON)")],
     embedded:[file("file","Файл для вбудовування",""),file("preview","Зображення для попереднього перегляду",imageTypes),...dimensions,text("alt","Альтернативний опис"),check("icon","Показувати як піктограму")],
     citation:[text("tag","Ключ джерела"),text("title","Назва джерела"),text("author","Автор джерела"),text("year","Рік"),text("url","Вебадреса"),text("pages","Цитовані сторінки"),check("addList","Додати список джерел",true)],
   };
@@ -5166,8 +5166,15 @@ function wordInsertShape(context,shape) {
 }
 
 function wordChart(context,values) {
-  if (values.options.trim()) return wordPatch(context,[new WordLib.ChartRun({type:values.type,transformation:wordPictureTransform(values),...wordJson(values.options,"object")})]);
-  const categories = values.categories.split(",").map(label=>label.trim()).filter(Boolean);
+  if (values.options.trim()) {
+    const options = wordJson(values.options,"object");
+    if (values.dates) options.categories = wordParseChartDates(options.categories);
+    return wordPatch(context,[new WordLib.ChartRun({type:values.type,transformation:wordPictureTransform(values),...options})]);
+  }
+  const labels = values.categories.split(",").map(label=>label.trim()).filter(Boolean);
+  const type = values.type;
+  if (values.dates && !["column","bar","line","area","stock"].includes(type)) throw Error("Оберіть тип із календарною шкалою для категорій-дат.");
+  const categories = values.dates ? wordParseChartDates(labels) : labels;
   if (!categories.length) throw Error("Додайте категорії.");
   let series = values.series.split("\n").filter(line=>line.trim()).map(line=>{
     const separator = line.indexOf("=");
@@ -5180,7 +5187,6 @@ function wordChart(context,values) {
     return {name:line.slice(0,separator).trim(),values:data};
   });
   if (!series.length) throw Error("Додайте принаймні один ряд.");
-  const type = values.type;
   if (["scatter","bubble"].includes(type)) {
     const points = categories.map(Number);
     if (!points.every(Number.isFinite)) throw Error("Для точкової діаграми категорії мають бути числовими координатами X.");
@@ -5233,6 +5239,20 @@ async function wordKeepChartWorkbooks(original,patched) {
 
 const wordSpreadsheetNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const wordChartSheetStamp = /<!--domovyk-chart-data:([a-f0-9]{64})-->$/;
+const wordChartDateAxes = chart=>Array.from(chart.getElementsByTagNameNS(wordChartNS,"dateAx"));
+const wordChartUses1904 = chart=>["1","true"].includes(chart.getElementsByTagNameNS(wordChartNS,"date1904")[0]?.getAttribute("val"));
+const wordChartDateText = value=>value.toISOString().replace(/T00:00:00\.000Z$/u,"");
+
+function wordParseChartDates(labels) {
+  const message = "Введіть дати в календарному форматі РРРР-ММ-ДД.";
+  if (!Array.isArray(labels)) throw Error(message);
+  return labels.map(label=>{
+    const value = new Date(label);
+    if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/u.test(label) ||
+        !Number.isFinite(value.getTime()) || wordChartDateText(value)!==label || value<Date.UTC(1900,2,1)) throw Error(message);
+    return value;
+  });
+}
 
 async function wordChartSheetDigest(data) {
   const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data));
@@ -5283,12 +5303,37 @@ async function wordMergeChartSheet(existing,replacement,before,after) {
     await wordContentOverride(existing,"xl/"+target,"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
   }
   const data = await wordPart(replacement,"xl/worksheets/sheet1.xml");
+  const dateCells = new Set();
+  const workbook1904 = ["1","true"].includes(doc.getElementsByTagNameNS(wordSpreadsheetNS,"workbookPr")[0]?.getAttribute("date1904"));
+  const chart1904 = wordChartUses1904(before);
+  if ((workbook1904 || chart1904) && wordChartDateAxes(after).length) {
+    for (const cat of after.getElementsByTagNameNS(wordChartNS,"cat")) {
+      const source = cat.getElementsByTagNameNS(wordChartNS,"numRef")[0];
+      if (!source) continue;
+      if (chart1904) {
+        for (const point of source.getElementsByTagNameNS(wordChartNS,"v")) {
+          point.textContent = String(Number(point.textContent)-excelDateSystemOffset);
+        }
+      }
+      if (workbook1904) {
+        const formula = source.getElementsByTagNameNS(wordChartNS,"f")[0].textContent;
+        const {address} = excelNamedRangeReference(formula);
+        const {first,last} = excelRange(address,65536);
+        for (let row=first.row;row<=last.row;row++) dateCells.add(xr(first.col)+row);
+      }
+    }
+    if (chart1904) after.getElementsByTagNameNS(wordChartNS,"date1904")[0].setAttribute("val","1");
+  }
   const strings = replacement.file("xl/sharedStrings.xml") &&
     (await wordPart(replacement,"xl/sharedStrings.xml")).getElementsByTagNameNS(wordSpreadsheetNS,"si");
   const styles = await wordChartSheetStyles(existing,replacement,relations,relsPath);
   for (const cell of data.getElementsByTagNameNS(wordSpreadsheetNS,"c")) {
     const style = cell.getAttribute("s");
     if (style!==null && styles) cell.setAttribute("s",String(styles[Number(style)]??0));
+    if (dateCells.has(cell.getAttribute("r"))) {
+      const value = cell.getElementsByTagNameNS(wordSpreadsheetNS,"v")[0];
+      if (value) value.textContent = String(Number(value.textContent)-excelDateSystemOffset);
+    }
     if (cell.getAttribute("t")!=="s") continue;
     const value = cell.getElementsByTagNameNS(wordSpreadsheetNS,"v")[0];
     const shared = strings?.[Number(value?.textContent)];
@@ -5403,6 +5448,7 @@ async function wordChartSourceRanges(zip,path,chart,series) {
   const book = new Mo.default.Workbook();
   await book.xlsx.load(await file.async("arraybuffer"));
   const unsupported = "Не вдалося прочитати діапазон даних діаграми з вбудованої книги.";
+  const date1904 = wordChartUses1904(chart);
   for (const formula of references) {
     let ref = formula.textContent.trim().replace(/^=/,"");
     if (ranges.has(ref)) continue;
@@ -5423,7 +5469,7 @@ async function wordChartSourceRanges(zip,path,chart,series) {
         const cell = sheet.getCell(row,col);
         const value = cell.type===Mo.default.ValueType.Formula ? cell.result : cell.value;
         if (value==null || value?.error) values.push(null);
-        else if (value instanceof Date) values.push(String(25569+value.getTime()/86400000-(book.properties.date1904?excelDateSystemOffset:0)));
+        else if (value instanceof Date) values.push(String(25569+value.getTime()/86400000-(date1904?excelDateSystemOffset:0)));
         else if (typeof value==="boolean") values.push(value?"1":"0");
         else values.push(typeof value==="object" ? cell.text : String(value));
       }
@@ -5481,12 +5527,18 @@ async function wordChartData(model,chart) {
   if (!count || valueSeries.some(line=>line.values.length>count)) {
     throw Error("Не для всіх значень діаграми є категорії. Діаграму збережено без змін.");
   }
+  const dates = wordChartDateAxes(xml).length>0;
+  if (dates && categories.some(value=>typeof value!=="number")) {
+    throw Error("Календарна шкала діаграми містить значення, які неможливо перетворити на дати.");
+  }
+  const dateOffset = wordChartUses1904(xml) ? excelDateSystemOffset : 0;
+  const axisLabels = dates ? categories.map(value=>new Date(Math.round((value+dateOffset-25569)*86400000))) : categories;
   const prices = series.filter(line=>line.parentElement.localName==="stockChart");
   if (prices.length===3 || prices.length===4) {
     const keys = prices.length===4 ? ["open","high","low","close"] : ["high","low","close"];
     const volume = series.find(line=>line.parentElement.localName==="barChart");
     const labels = {};
-    const data = {categories,names:labels};
+    const data = {categories:axisLabels,names:labels};
     for (const [index,key] of keys.entries()) {
       data[key] = numeric(prices[index],"val");
       labels[key] = nameOf(prices[index],index);
@@ -5497,21 +5549,28 @@ async function wordChartData(model,chart) {
     }
     return data;
   }
-  return {categories,series:valueSeries};
+  return {categories:axisLabels,series:valueSeries};
 }
 
 function wordChartEditFields(data) {
   const fits = value=>["string","number"].includes(typeof value) && !/[\t\r\n]/.test(String(value));
-  const simple = data.categories?.length && data.categories.every(fits) && data.series?.length &&
+  const dates = data.categories?.length && data.categories.every(value=>value instanceof Date);
+  const simple = data.categories?.length && (dates || data.categories.every(fits)) && data.series?.length &&
     data.series.every(series=>Array.isArray(series.values) && fits(series.name));
   if (!simple) {
+    const display = dates ? {...data,categories:data.categories.map(wordChartDateText)} : data;
     return {
-      field:wordField.multiline("data","Розширені дані діаграми (JSON)",JSON.stringify(data,null,2)),
-      read:value=>wordJson(value,"object")
+      field:wordField.multiline("data","Розширені дані діаграми (JSON)",JSON.stringify(display,null,2)),
+      read:value=>{
+        const result = wordJson(value,"object");
+        if (dates) result.categories = wordParseChartDates(result.categories);
+        return result;
+      }
     };
   }
-  const header = ["Категорія",...data.series.map(series=>series.name)];
-  const grid = data.categories.map((name,index)=>[name,...data.series.map(series=>series.values[index]??"")]);
+  const header = [dates ? "Дата" : "Категорія",...data.series.map(series=>series.name)];
+  const display = dates ? data.categories.map(wordChartDateText) : data.categories;
+  const grid = display.map((name,index)=>[name,...data.series.map(series=>series.values[index]??"")]);
   function read(value) {
     const [names,...rows] = value.trimEnd().split(/\r?\n/).map(line=>line.split("\t"));
     if (names.length<2 || names.slice(1).some(name=>!name.trim()) || !rows.length ||
@@ -5519,7 +5578,7 @@ function wordChartEditFields(data) {
       throw Error("Додайте заголовки рядів і хоча б одну категорію.");
     }
     const numeric = data.categories.every(item=>typeof item==="number");
-    const categories = rows.map(row=>numeric ? Number(row[0]) : row[0]);
+    const categories = dates ? wordParseChartDates(rows.map(row=>row[0].trim())) : rows.map(row=>numeric ? Number(row[0]) : row[0]);
     const series = names.slice(1).map((name,index)=>({
       name,values:rows.map(row=>row[index+1]?.trim() ? Number(row[index+1]) : null)
     }));
