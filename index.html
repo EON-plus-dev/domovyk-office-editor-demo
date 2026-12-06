@@ -3863,11 +3863,9 @@ async function wordFormattingRecorder({zip,xml}) {
   if (!enabled("trackRevisions") || enabled("doNotTrackFormatting")) return (properties,apply)=>{
     const revision = wordFind(properties,properties.localName+"Change");
     const previous = wordFind(revision,properties.localName);
-    if (!previous) return apply(properties);
-    const before = properties.cloneNode(true);
-    apply(properties);
-    // A later rejection must undo the recorded formatting and keep this edit.
-    wordReapplyFormatting(before,properties,previous);
+    // Apply the same user command to the previous formatting to keep it through a later rejection.
+    if (previous) apply(previous,properties);
+    apply(properties,properties);
   };
   let id = 0;
   for (const node of xml.getElementsByTagNameNS(yr,"*")) {
@@ -3889,67 +3887,6 @@ async function wordFormattingRecorder({zip,xml}) {
     if (snapshot(properties).isEqualNode(previous)) return;
     wordChild(properties,key,{id:++id,author:"Домовик:офіс",date}).append(previous);
   };
-}
-
-function wordReapplyFormatting(before,after,previous) {
-  for (const attribute of before?.attributes??[]) {
-    if (!after.hasAttributeNS(attribute.namespaceURI,attribute.localName)) {
-      previous.removeAttributeNS(attribute.namespaceURI,attribute.localName);
-    }
-  }
-  for (const attribute of after.attributes) {
-    if (before?.getAttributeNS(attribute.namespaceURI,attribute.localName)!==attribute.value) {
-      previous.setAttributeNS(attribute.namespaceURI,attribute.name,attribute.value);
-    }
-  }
-  const tabPosition = node=>node.namespaceURI===yr && node.localName==="tab" ? an(node,"pos") : null;
-  const insert = node=>{
-    const position = tabPosition(node);
-    if (position!=null) {
-      const next = Array.from(previous.children).find(child=>tabPosition(child)!=null && Number(tabPosition(child))>Number(position));
-      previous.insertBefore(node,next??null);
-    } else if (node.namespaceURI===yr) wordChild(previous,node.localName).replaceWith(node);
-    else previous.append(node);
-  };
-  const grouped = node=>Array.from(node?.children??[]).reduce((groups,child)=>{
-    const key = JSON.stringify([child.namespaceURI,child.localName,tabPosition(child)]);
-    if (!groups.has(key)) groups.set(key,[]);
-    groups.get(key).push(child);
-    return groups;
-  },new Map());
-  const oldGroups = grouped(before);
-  const newGroups = grouped(after);
-  const originalGroups = grouped(previous);
-  for (const key of new Set([...oldGroups.keys(),...newGroups.keys()])) {
-    const former = oldGroups.get(key)??[];
-    const current = newGroups.get(key)??[];
-    if (former.length===current.length && current.every((node,index)=>node.isEqualNode(former[index]))) continue;
-    const original = originalGroups.get(key)??[];
-    if (current.length===1 && tabPosition(current[0])!=null) {
-      const copy = current[0].cloneNode(true);
-      if (original.length===1) original[0].replaceWith(copy);
-      else insert(copy);
-      continue;
-    }
-    if (former.length<=1 && current.length===1 && original.length<=1 &&
-        Array.from(current[0].childNodes).every(node=>node.nodeType===Node.ELEMENT_NODE)) {
-      const property = current[0];
-      const baseline = original[0]??previous.ownerDocument.createElementNS(property.namespaceURI,property.nodeName);
-      wordReapplyFormatting(former[0],property,baseline);
-      if (!original.length && (!former.length || baseline.hasAttributes() || baseline.hasChildNodes())) {
-        insert(baseline);
-      }
-      continue;
-    }
-    const anchor = original.at(-1)?.nextSibling;
-    for (const node of original) node.remove();
-    for (const node of current) {
-      const copy = node.cloneNode(true);
-      if (anchor) previous.insertBefore(copy,anchor);
-      else if (current.length===1) insert(copy);
-      else previous.append(copy);
-    }
-  }
 }
 
 async function wordRunFormat(context,apply) {
@@ -6331,8 +6268,8 @@ function wordGroups() {
   const {text,number,color,choice,check,multiline} = wordField;
   const opt = (group,name,apply)=>build(name,group,apply);
   const restyle = (label,key,properties)=>{
-    return change(label,ctx=>wordRunFormat(ctx,p=>{
-      const current = wordFind(p,key);
+    return change(label,ctx=>wordRunFormat(ctx,(p,source=p)=>{
+      const current = wordFind(source,key);
       const toggle = current && !["none","0","false"].includes(an(current));
       wordChild(p,key,{val:toggle?key==="u"?"none":"0":properties});
     }));
