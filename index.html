@@ -4408,14 +4408,10 @@ function wordRevision(context, values, kind) {
 }
 
 async function wordComment(context,values) {
-  const path = "word/comments.xml";
-  const xml = await wordPart(context.zip,path,'<w:comments xmlns:w="'+yr+'"/>');
-  const root = xml.documentElement;
-  const id = Math.max(-1,...Array.from(root.children,item=>Number(an(item,"id"))||0))+1;
-  const p = wordElement(root,"p",{},[wordText(root,values.text)]);
-  root.append(wordElement(root,"comment",{id,author:values.author,initials:values.initials,date:new Date().toISOString()},[p]));
+  const {path,xml} = await wordCommentPart(context.zip,wordCommentParts.comments,true);
+  const entry = wordAddComment(xml.documentElement,values);
+  const id = an(entry,"id");
   wordStore(context.zip,path,xml);
-  await wordTypedPart(context.zip,"comments","comments.xml");
   const {paragraph,selection} = context;
   const start = wordElement(paragraph,"commentRangeStart",{id});
   const end = wordElement(paragraph,"commentRangeEnd",{id});
@@ -5120,19 +5116,152 @@ async function wordNote(context,values,kind) {
 
 const wordAnnotationLabels = {footnote:"Виноска",endnote:"Кінцева примітка",comment:"Коментар"};
 
-async function wordOpenAnnotation(zip,kind,id) {
+const wordCommentExNS = "http://schemas.microsoft.com/office/word/2012/wordml";
+const wordCommentIdNS = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
+const wordCommentParts = {
+  comments:{name:"comments",type:wordRelationshipNS+"/comments",root:"w:comments",ns:yr},
+  extended:{name:"commentsExtended",type:"http://schemas.microsoft.com/office/2011/relationships/commentsExtended",root:"w15:commentsEx",ns:wordCommentExNS},
+  ids:{name:"commentsIds",type:"http://schemas.microsoft.com/office/2016/09/relationships/commentsIds",root:"w16cid:commentsIds",ns:wordCommentIdNS}
+};
+
+async function wordDocumentPartPath(zip,type) {
   const rels = wordRelationshipPart(tu);
   const relations = zip.file(rels) ? await wordPart(zip,rels) : null;
   const relation = Array.from(relations?.documentElement.children??[]).find(node=>
-    node.getAttribute("Type")===wordRelationshipNS+"/"+kind+"s" && node.getAttribute("TargetMode")!=="External");
-  const path = relation && wordResolvePart(tu,relation.getAttribute("Target"));
+    node.getAttribute("Type")===type && node.getAttribute("TargetMode")!=="External");
+  return relation && wordResolvePart(tu,relation.getAttribute("Target"));
+}
+
+async function wordCommentPart(zip,part,create=false) {
+  let path = await wordDocumentPartPath(zip,part.type);
+  if (!path && !create) return null;
+  if (!path) {
+    let file = part.name+".xml";
+    for (let index=2;zip.file("word/"+file);index++) file=part.name+index+".xml";
+    path = "word/"+file;
+    await wordPartRelation(zip,part.type,file);
+  }
+  if (!zip.file(path) && !create) throw Error("Частина коментарів відсутня в документі.");
+  if (create) await wordContentOverride(zip,path,"application/vnd.openxmlformats-officedocument.wordprocessingml."+part.name+"+xml");
+  const xml = await wordPart(zip,path,`<${part.root} xmlns:${part.root.split(":")[0]}="${part.ns}"/>`);
+  if (xml.documentElement.namespaceURI!==part.ns || xml.documentElement.localName!==part.root.split(":")[1]) {
+    throw Error("Неправильна структура коментарів.");
+  }
+  return {path,xml};
+}
+
+function wordAddComment(root,{text,author,initials}) {
+  const ids = Array.from(root.children,item=>Number(an(item,"id"))).filter(Number.isSafeInteger);
+  const id = ids.reduce((max,value)=>Math.max(max,value),-1)+1;
+  const p = wordElement(root,"p",{},[wordText(root,wordRequired(text,"Текст коментаря"))]);
+  const entry = wordElement(root,"comment",{id,author,initials,date:new Date().toISOString()},[p]);
+  root.append(entry);
+  return entry;
+}
+
+async function wordOpenAnnotation(zip,kind,id) {
+  const path = await wordDocumentPartPath(zip,wordRelationshipNS+"/"+kind+"s");
   if (!path || !zip.file(path)) throw Error("Текст цієї примітки відсутній у документі.");
   const xml = await wordPart(zip,path);
   const entry = Array.from(xml.documentElement.children).find(node=>node.namespaceURI===yr && node.localName===kind && an(node,"id")===id);
   if (!entry) throw Error("Текст цієї примітки відсутній у документі.");
   const paragraphs = Array.from(entry.getElementsByTagNameNS(yr,"p"));
   if (!paragraphs.length) throw Error("У примітці немає текстових абзаців.");
-  return {path,xml,paragraphs};
+  return {path,xml,entry,paragraphs};
+}
+
+function wordCommentKey(entry) {
+  return Array.from(entry.getElementsByTagNameNS(yr,"p")).at(-1)?.getAttributeNS(wordParagraphIdNamespace,"paraId")?.toUpperCase();
+}
+
+function wordCommentEntryMap(part,ns,name) {
+  return new Map(Array.from(part?.xml.documentElement.children??[]).filter(node=>node.namespaceURI===ns && node.localName===name)
+    .map(node=>[node.getAttributeNS(ns,"paraId")?.toUpperCase(),node]));
+}
+
+function wordThreadComments(root,entry,metadata) {
+  const seen = new Set([wordCommentKey(entry)]);
+  const descendants = new Map();
+  for (const [key,node] of metadata) {
+    const parent = node.getAttributeNS(wordCommentExNS,"paraIdParent")?.toUpperCase();
+    if (!parent || !key) continue;
+    if (!descendants.has(parent)) descendants.set(parent,[]);
+    descendants.get(parent).push(key);
+  }
+  const keys = [wordCommentKey(entry)];
+  for (const key of keys) {
+    for (const reply of descendants.get(key)??[]) {
+      if (seen.has(reply)) continue;
+      seen.add(reply);
+      keys.push(reply);
+    }
+  }
+  const comments = new Map(Array.from(root.children).filter(node=>node.namespaceURI===yr && node.localName==="comment")
+    .map(node=>[wordCommentKey(node),node]));
+  return keys.slice(1).map(key=>comments.get(key)).filter(Boolean);
+}
+
+function wordNewCommentKey(used) {
+  let key;
+  do {
+    key = (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff).toString(16).padStart(8,"0").toUpperCase();
+  } while (key==="00000000" || used.has(key));
+  used.add(key);
+  return key;
+}
+
+async function wordChangeThread(context,values,id) {
+  await wordUpdateAnnotation(context,values,"comment",id);
+  const replyText = values.reply.trim();
+  const {zip} = context;
+  const {path,xml,entry,paragraphs} = await wordOpenAnnotation(zip,"comment",id);
+  const extended = await wordCommentPart(zip,wordCommentParts.extended);
+  const metadata = wordCommentEntryMap(extended,wordCommentExNS,"commentEx");
+  const active = metadata.get(wordCommentKey(entry));
+  const wasDone = ["1","true","on"].includes(active?.getAttributeNS(wordCommentExNS,"done"));
+  if (!replyText && wasDone===values.done) return;
+  const thread = extended ?? await wordCommentPart(zip,wordCommentParts.extended,true);
+  const keys = new Set(metadata.keys());
+  for (const xmlPart of [xml,context.xml]) {
+    for (const paragraph of xmlPart.getElementsByTagNameNS(yr,"p")) {
+      keys.add(paragraph.getAttributeNS(wordParagraphIdNamespace,"paraId")?.toUpperCase());
+    }
+  }
+  const parentKey = wordCommentKey(entry) || wordNewCommentKey(keys);
+  const mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+  const root = xml.documentElement;
+  root.setAttributeNS("http://www.w3.org/2000/xmlns/","xmlns:w14",wordParagraphIdNamespace);
+  const ignorable = new Set((root.getAttributeNS(mc,"Ignorable")||"").split(/\s+/u).filter(Boolean));
+  ignorable.add("w14");
+  root.setAttributeNS(mc,"mc:Ignorable",Array.from(ignorable).join(" "));
+  paragraphs.at(-1).setAttributeNS(wordParagraphIdNamespace,"w14:paraId",parentKey);
+  function extend(key) {
+    const node = thread.xml.createElementNS(wordCommentExNS,"w15:commentEx");
+    node.setAttributeNS(wordCommentExNS,"w15:paraId",key);
+    thread.xml.documentElement.append(node);
+    return node;
+  }
+  const main = active ?? extend(parentKey);
+  main.setAttributeNS(wordCommentExNS,"w15:done",values.done?"1":"0");
+  if (replyText) {
+    const reply = wordAddComment(xml.documentElement,{text:replyText,author:values.author.trim()||"Домовик",initials:values.initials.trim()});
+    const replyKey = wordNewCommentKey(keys);
+    wordFind(reply,"p").setAttributeNS(wordParagraphIdNamespace,"w14:paraId",replyKey);
+    extend(replyKey).setAttributeNS(wordCommentExNS,"w15:paraIdParent",parentKey);
+    const ids = await wordCommentPart(zip,wordCommentParts.ids,true);
+    const entries = wordCommentEntryMap(ids,wordCommentIdNS,"commentId");
+    const durable = new Set(Array.from(entries.values(),node=>node.getAttributeNS(wordCommentIdNS,"durableId")?.toUpperCase()));
+    for (const key of [parentKey,replyKey]) {
+      if (entries.has(key)) continue;
+      const item = ids.xml.createElementNS(wordCommentIdNS,"w16cid:commentId");
+      item.setAttributeNS(wordCommentIdNS,"w16cid:paraId",key);
+      item.setAttributeNS(wordCommentIdNS,"w16cid:durableId",wordNewCommentKey(durable));
+      ids.xml.documentElement.append(item);
+    }
+    wordStore(zip,ids.path,ids.xml);
+  }
+  wordStore(zip,path,xml);
+  wordStore(zip,thread.path,thread.xml);
 }
 
 function wordAnnotationTextNodes(paragraph) {
@@ -7011,6 +7140,7 @@ function wordPanel(host, command, submit, dismiss) {
       }
     }
     input.name = field.name;
+    if (field.readOnly) input.readOnly = true;
     if (field.type==="checkbox") {
       input.checked = !!field.value;
       label.className = "word-option-check";
@@ -7618,11 +7748,28 @@ function ou(model, options) {
     if (!button || pendingChange) return;
     const {wordAnnotation:kind,annotationId:id} = button.dataset;
     const imported = model.imported;
-    void wordOpenAnnotation(imported.zip,kind,id).then(({paragraphs})=>{
+    void wordOpenAnnotation(imported.zip,kind,id).then(async ({xml,entry,paragraphs})=>{
+      const extended = kind==="comment" && await wordCommentPart(imported.zip,wordCommentParts.extended);
       if (signal.aborted || model.imported!==imported || !button.isConnected) return;
       const fields = wordAnnotationFields(paragraphs).map(({node,name,label})=>wordField.text(name,label,node?.textContent??""));
       if (!fields.length) throw Error("Текст цієї примітки захищено.");
-      trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordUpdateAnnotation(context,values,kind,id)});
+      if (kind!=="comment") {
+        return trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordUpdateAnnotation(context,values,kind,id)});
+      }
+      const entries = wordCommentEntryMap(extended,wordCommentExNS,"commentEx");
+      const state = entries.get(wordCommentKey(entry))?.getAttributeNS(wordCommentExNS,"done");
+      const replies = wordThreadComments(xml.documentElement,entry,entries);
+      for (const [index,reply] of replies.entries()) {
+        const paragraphs = Array.from(reply.getElementsByTagNameNS(yr,"p"),p=>wordTextRuns(p).flatMap(run=>run.parts).map(({node})=>{
+          if (node.localName==="t") return node.textContent;
+          if (node.localName==="tab") return "\t";
+          return ["br","cr"].includes(node.localName) ? "\n" : "";
+        }).join(""));
+        fields.push({...wordField.multiline("reply"+index,an(reply,"author")||"Відповідь",paragraphs.join("\n")),readOnly:true});
+      }
+      fields.push(wordField.multiline("reply","Нова відповідь"),wordField.text("author","Автор відповіді"),
+        wordField.text("initials","Ініціали автора"),wordField.check("done","Позначити обговорення вирішеним",["1","true","on"].includes(state)));
+      trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordChangeThread(context,values,id)});
     }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   },{signal});
   paper.addEventListener("click",event=>{
