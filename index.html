@@ -4053,6 +4053,17 @@ function wordTableChildren(container,name) {
   });
 }
 
+function wordTableSlot(node) {
+  let slot = node;
+  for (let parent=slot.parentElement;parent?.namespaceURI===yr;parent=slot.parentElement) {
+    if (parent.localName==="sdtContent" && parent.parentElement?.namespaceURI===yr &&
+        parent.parentElement.localName==="sdt") slot = parent.parentElement;
+    else if (parent.localName==="customXml" && wordTableChildren(parent,node.localName).length===1) slot = parent;
+    else break;
+  }
+  return slot;
+}
+
 function wordTableAncestor(node,name) {
   let parent = node?.parentElement;
   while (parent && (parent.namespaceURI!==yr || parent.localName!==name)) parent = parent.parentElement;
@@ -4073,19 +4084,21 @@ function wordTableChange(context, action) {
   const rows = wordTableChildren(table,"tr");
   const cells = row=>wordTableChildren(row,"tc");
   const index = cells(row).indexOf(cell);
-  const newCell = example=>wordElement(example,"tc",{},[
-    ...(wordFind(example,"tcPr") ? [wordFind(example,"tcPr").cloneNode(true)] : []),
-    wordElement(example,"p")
-  ]);
+  const newCell = example=>{
+    const properties = wordFind(example,"tcPr")?.cloneNode(true);
+    for (const revision of ["cellIns","cellDel","cellMerge","tcPrChange"]) wordFind(properties,revision)?.remove();
+    return wordElement(example,"tc",{},[...(properties ? [properties] : []),wordElement(example,"p")]);
+  };
   const remove = targets=>{
-    for (const target of targets) wordRequireRemovableControls(target,"Таблиця містить захищене поле форми в області видалення.");
-    for (const target of targets) target.remove();
+    const slots = targets.map(wordTableSlot);
+    for (const slot of slots) wordRequireRemovableControls(slot,"Таблиця містить захищене поле форми в області видалення.");
+    for (const slot of slots) slot.remove();
   };
   if (action==="removeTable" || (action==="removeRow" && rows.length===1)) remove([table]);
   else if (action==="removeRow") remove([row]);
   else if (["rowBefore","rowAfter"].includes(action)) {
     const next = wordElement(row,"tr",{},cells(row).map(newCell));
-    row[action==="rowBefore"?"before":"after"](next);
+    wordTableSlot(row)[action==="rowBefore"?"before":"after"](next);
   } else {
     const grid = wordFind(table,"tblGrid");
     const columns = Array.from(grid?.children ?? []);
@@ -4102,8 +4115,9 @@ function wordTableChange(context, action) {
       const method = action==="columnBefore"?"before":"after";
       for (const r of rows) {
         const c = cells(r)[index];
-        wordRequireEditableControlContent(c);
-        c[method](newCell(c));
+        const slot = wordTableSlot(c);
+        wordRequireEditableControlContent(slot.parentElement);
+        slot[method](newCell(c));
       }
       columns[index][method](columns[index].cloneNode(true));
     }
@@ -4432,13 +4446,14 @@ function wordReleaseTableRevisions(xml,accept) {
       const remove = wordFind(prop,accept ? deleted : inserted);
       const keep = wordFind(prop,accept ? inserted : deleted);
       if (remove) {
-        wordRequireRemovableControls(node,protectedRevision);
-        for (let parent=node.parentElement;parent;parent=parent.parentElement) {
+        const slot = wordTableSlot(node);
+        wordRequireRemovableControls(slot,protectedRevision);
+        for (let parent=slot.parentElement;parent;parent=parent.parentElement) {
           if (parent.namespaceURI!==yr || !["tr","tbl"].includes(parent.localName)) continue;
           affected.add(parent);
           if (parent.localName==="tbl") break;
         }
-        node.remove();
+        slot.remove();
       } else if (keep) {
         wordRequireEditableControlContent(keep);
         keep.remove();
@@ -4448,8 +4463,9 @@ function wordReleaseTableRevisions(xml,accept) {
   }
   for (const row of affected) {
     if (row.localName==="tr" && !wordTableChildren(row,"tc").length) {
-      wordRequireRemovableControls(row,protectedRevision);
-      row.remove();
+      const slot = wordTableSlot(row);
+      wordRequireRemovableControls(slot,protectedRevision);
+      slot.remove();
     }
   }
   for (const table of affected) {
@@ -4990,8 +5006,10 @@ function wordMergeTableCells(rows,{top,bottom,left,right}) {
   const destination = selected[0][0].cell;
   wordRequireEditableControlContent(destination);
   for (const row of selected) {
-    for (const {cell} of row) {
-      if (cell!==destination) wordRequireRemovableControls(cell,"Вибраний діапазон містить захищене поле форми.");
+    for (const [index,{cell}] of row.entries()) {
+      if (cell===destination) continue;
+      const scope = index===0 ? cell : wordTableSlot(cell);
+      wordRequireRemovableControls(scope,"Вибраний діапазон містить захищене поле форми.");
     }
   }
   for (const [index,row] of selected.entries()) {
@@ -5004,7 +5022,7 @@ function wordMergeTableCells(rows,{top,bottom,left,right}) {
       if (cell===destination) continue;
       destination.append(...Array.from(cell.children).filter(node=>node.localName!=="tcPr"));
       if (cell===first) cell.append(wordElement(cell,"p"));
-      else cell.remove();
+      else wordTableSlot(cell).remove();
     }
   }
 }
@@ -5039,7 +5057,8 @@ function wordTableMerge(context,split) {
     if (right===left) continue;
     wordFind(props,"gridSpan")?.remove();
     wordFind(props,"tcW")?.remove();
-    for (let column=left;column<right;column++) box.cell.after(wordElement(box.cell,"tc",{},[wordElement(box.cell,"p")]));
+    const slot = wordTableSlot(box.cell);
+    for (let column=left;column<right;column++) slot.after(wordElement(box.cell,"tc",{},[wordElement(box.cell,"p")]));
   }
 }
 
