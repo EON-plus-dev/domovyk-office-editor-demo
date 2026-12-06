@@ -4162,7 +4162,8 @@ async function wordStory(context, values, kind, update) {
     return target && relation.getAttribute("TargetMode")!=="External" ? wordResolvePart(tu,target) : null;
   }
   const original = sourcePath(source);
-  const shared = original && (!reference || sections.some(other=>other!==section && sourcePath(storyReference(other))===original));
+  const shared = original && (!reference || Array.from(context.xml.getElementsByTagNameNS(yr,kind+"Reference"))
+    .some(other=>other!==reference && sourcePath(other)===original));
   let path = original;
   if (!path || shared) {
     const directory = original?.split("/").slice(0,-1).join("/") || "word";
@@ -4199,8 +4200,10 @@ async function wordStory(context, values, kind, update) {
     section.insertBefore(reference,before??null);
   }
   reference.setAttributeNS(wordRelationshipNS,"r:id",id);
-  if (type==="first") wordChild(section,"titlePg",{val:"1"});
-  if (type==="even") await wordSettings(context,settings=>wordChild(settings,"evenAndOddHeaders",{val:"1"}));
+  if (values.activate!==false) {
+    if (type==="first") wordChild(section,"titlePg",{val:"1"});
+    if (type==="even") await wordSettings(context,settings=>wordChild(settings,"evenAndOddHeaders",{val:"1"}));
+  }
 }
 
 async function wordSettings({zip},change) {
@@ -5753,6 +5756,25 @@ const wordBibliographyStyles = {
   mla:"MLA",sist02:"SIST02",turabian:"Turabian"
 };
 
+function wordHasBibliography(body) {
+  const command = /^\s*BIBLIOGRAPHY(?:\s|$)/i;
+  const fields = [];
+  for (const node of body.getElementsByTagNameNS(yr,"*")) {
+    if (node.localName==="fldSimple" && command.test(an(node,"instr")??"")) return true;
+    if (node.localName==="fldChar") {
+      const state = an(node,"fldCharType");
+      if (state==="begin") fields.push("");
+      else if (fields.length && state==="separate") {
+        if (command.test(fields.at(-1)??"")) return true;
+        fields[fields.length-1] = null;
+      } else if (state==="end" && command.test(fields.pop()??"")) return true;
+    } else if (node.localName==="instrText" && fields.length && fields.at(-1)!==null) {
+      fields[fields.length-1] += node.textContent;
+    }
+  }
+  return false;
+}
+
 async function wordCitation(context,values) {
   const ns = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
   const tag = wordRequired(values.tag,"Ключ джерела");
@@ -5836,7 +5858,7 @@ async function wordCitation(context,values) {
       [wordText(context.paragraph,"("+[label,child(source,"Year")?.textContent].filter(Boolean).join(", ")+")")]);
     wordInsertRuns(context.paragraph,context.selection,field);
   }
-  if (values.action!=="edit" && values.addList && !Array.from(context.body.getElementsByTagNameNS(yr,"fldSimple")).some(node=>an(node,"instr")==="BIBLIOGRAPHY")) {
+  if (values.action!=="edit" && values.addList && !wordHasBibliography(context.body)) {
     const p = wordElement(context.body,"p",{},[wordElement(context.body,"fldSimple",{instr:"BIBLIOGRAPHY",dirty:"1"},[wordText(context.body,"Список джерел")])]);
     context.body.insertBefore(p,wordFind(context.body,"sectPr")??null);
   }
@@ -5871,7 +5893,7 @@ function wordRemoveWatermarkShapes(xml) {
 async function wordWatermark(context,values) {
   const remove = values.action==="remove";
   const marker = "domovyk_"+crypto.randomUUID().replaceAll("-","");
-  await wordStory(context,{variant:values.variant,alignment:"center",text:remove?"":"{{"+marker+"}}"},"header",(xml,p)=>{
+  await wordStory(context,{variant:values.variant,alignment:"center",activate:!remove,text:remove?"":"{{"+marker+"}}"},"header",(xml,p)=>{
     const count = wordRemoveWatermarkShapes(xml);
     if (remove && !count) throw Error("У цьому колонтитулі немає водяного знака.");
     if (!remove || !xml.documentElement.childElementCount) xml.documentElement.prepend(p);
