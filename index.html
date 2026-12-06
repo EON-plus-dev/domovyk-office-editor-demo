@@ -5474,7 +5474,10 @@ function wordChartCache(parent) {
 
 function wordChartCategories(cat,numeric,read,matrix) {
   const hierarchy = cat?.getElementsByTagNameNS(wordChartNS,"multiLvlStrCache")[0];
-  if (!hierarchy && !matrix) return read(cat,numeric);
+  if (!hierarchy && !matrix) {
+    const categories = read(cat,numeric);
+    return numeric ? categories : categories.map(value=>value??"");
+  }
   const maps = matrix ? matrix[0].map((_,column)=>matrix.map(row=>row[column])).reverse()
     : Array.from(hierarchy.getElementsByTagNameNS(wordChartNS,"lvl"),wordChartCache);
   const labels = maps.shift() ?? [];
@@ -5627,12 +5630,13 @@ function wordChartEditFields(data) {
   const display = dates ? data.categories.map(wordChartDateText) : data.categories;
   const grid = display.map((name,index)=>[name,...data.series.map(series=>series.values[index]??"")]);
   function read(value) {
-    const [names,...rows] = value.trimEnd().split(/\r?\n/).map(line=>line.split("\t"));
+    const [names,...rows] = value.replace(/(?:\r?\n)+$/,"").split(/\r?\n/).map(line=>line.split("\t"));
     if (names.length<2 || names.slice(1).some(name=>!name.trim()) || !rows.length ||
-        rows.some(row=>!row[0].trim() || row.length>names.length)) {
+        rows.some(row=>row.length>names.length)) {
       throw Error("Додайте заголовки рядів і хоча б одну категорію.");
     }
     const numeric = data.categories.every(item=>typeof item==="number");
+    if (numeric && rows.some(row=>!row[0].trim())) throw Error("Укажіть число для кожної категорії.");
     const categories = dates ? wordParseChartDates(rows.map(row=>row[0].trim())) : rows.map(row=>numeric ? Number(row[0]) : row[0]);
     const series = names.slice(1).map((name,index)=>({
       name,values:rows.map(row=>row[index+1]?.trim() ? Number(row[index+1]) : null)
