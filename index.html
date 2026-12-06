@@ -7008,11 +7008,12 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
   event.preventDefault();
 }
 
-function wordTableSelection(paper,signal) {
+function wordTableSelection(paper,workspace,signal) {
   let drag;
   let range;
   let marked = new Set();
   const tableTools = node=>node?.closest('.word-ribbon, [role="menu"][aria-label="Дії з таблицею"]');
+  const inSelectionArea = node=>node===workspace || paper.contains(node) || tableTools(node);
   const mark = next=>{
     for (const cell of marked) if (!next.has(cell)) cell.removeAttribute("data-word-cell-selection");
     for (const cell of next) if (!marked.has(cell)) cell.setAttribute("data-word-cell-selection","");
@@ -7059,8 +7060,8 @@ function wordTableSelection(paper,signal) {
   paper.addEventListener("dragstart",event=>{
     if (drag) event.preventDefault();
   },{signal});
-  paper.addEventListener("focusout",event=>{
-    if (!drag && range && !paper.contains(event.relatedTarget) && !tableTools(event.relatedTarget)) clear();
+  document.addEventListener("focusout",event=>{
+    if (!drag && range && inSelectionArea(event.target) && !inSelectionArea(event.relatedTarget)) clear();
   },{signal});
   document.addEventListener("selectionchange",()=>{
     if (range && !drag && !document.getSelection().isCollapsed) clear();
@@ -8292,7 +8293,7 @@ function ou(model, options) {
     void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
-  const tableSelection = wordTableSelection(paper,signal);
+  const tableSelection = wordTableSelection(paper,workspace,signal);
 
   function flush() {
     const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection]") ? paper.cloneNode(true) : paper;
