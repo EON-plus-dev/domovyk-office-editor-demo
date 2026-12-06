@@ -5275,8 +5275,8 @@ function wordChartCache(parent) {
 function wordChartCategories(cat,numeric,read,matrix) {
   const hierarchy = cat?.getElementsByTagNameNS(wordChartNS,"multiLvlStrCache")[0];
   if (!hierarchy && !matrix) return read(cat,numeric);
-  const maps = hierarchy ? Array.from(hierarchy.getElementsByTagNameNS(wordChartNS,"lvl"),wordChartCache)
-    : matrix[0].map((_,column)=>matrix.map(row=>row[column])).reverse();
+  const maps = matrix ? matrix[0].map((_,column)=>matrix.map(row=>row[column])).reverse()
+    : Array.from(hierarchy.getElementsByTagNameNS(wordChartNS,"lvl"),wordChartCache);
   const labels = maps.shift() ?? [];
   return maps.reduce((groups,names)=>{
     const level = [];
@@ -5293,8 +5293,8 @@ async function wordChartSourceRanges(zip,path,chart,series) {
   const members = new Set(["tx","cat","val","xVal","yVal","bubbleSize"]);
   const references = series.flatMap(line=>Array.from(line.children)
     .filter(child=>child.namespaceURI===wordChartNS && members.has(child.localName))
-    .flatMap(child=>Array.from(child.getElementsByTagNameNS(wordChartNS,"f")))).filter(formula=>
-    !Array.from(formula.parentElement.children).some(child=>child.namespaceURI===wordChartNS && child.localName.endsWith("Cache")));
+    .flatMap(child=>Array.from(child.getElementsByTagNameNS(wordChartNS,"f"))))
+    .filter(formula=>!wordChartCache(formula.parentElement).some(value=>value!==null));
   const ranges = new Map();
   if (!references.length) return ranges;
   const source = await wordChartWorkbook(zip,path,chart);
