@@ -293,8 +293,25 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 <style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}</style>
 <style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}</style>
 <style>
-.word-ribbon{width:100%; min-width:0;}
-.word-quick-tools{display:flex;align-items:center;gap:4px;overflow:auto;padding:2px 6px 6px;}
+.app:has(.word-ribbon) .format-notice{display:none;}
+.toolbar:has(.word-ribbon){display:block;min-height:0;padding:0 10px 6px;overflow:visible;}
+.word-ribbon{min-width:0;}
+.word-ribbon-header{display:flex;align-items:center;gap:5px;min-width:0;}
+.word-ribbon-tabs{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:thin;}
+.word-ribbon-tab{flex:none;padding:8px 10px 7px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--ink);font-size:13px;font-weight:700;white-space:nowrap;}
+.word-ribbon-tab:hover{background:#f1eefc;}
+.word-ribbon-tab[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--accent-strong);background:#f5f2ff;}
+.word-ribbon-history{display:flex;align-items:center;gap:2px;padding:0 4px;}
+.word-ribbon [aria-disabled="true"]{opacity:.5;}
+.word-ribbon-panel{display:flex;min-width:0;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:4px 5px;border:1px solid #e3e1ef;border-radius:7px;background:#f8f7fd;}
+.word-ribbon-group{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(110px,8.1vw,132px);grid-template-rows:repeat(2,42px);gap:2px;padding-inline:0 6px;border-inline-end:1px solid #dedcec;}
+.word-ribbon-group:last-child{padding-inline-end:0;border-inline-end:0;}
+.word-ribbon-command{display:flex;align-items:center;text-align:start;gap:6px;padding:2px 6px;border:0;border-radius:5px;background:transparent;color:var(--ink);font-size:11.5px;font-weight:650;line-height:1.12;}
+.word-ribbon-command:hover{color:var(--accent-strong);background:#eeebfd;}
+.word-ribbon-command svg{flex:none;width:18px;height:18px;color:#4b4bb1;}
+.word-ribbon-tab:focus-visible,.word-ribbon-command:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+.word-ribbon-style{display:flex;align-items:center;gap:5px;padding:0 4px;}
+.word-ribbon-style select{min-width:0;width:100%;}
 .word-document-shell{position:relative;min-width:0;}
 .word-command-panel{position:fixed;inset:auto 10px 12px auto;width:min(365px,calc(100vw - 20px));max-height:calc(100vh - 180px);z-index:25;outline:1px solid #dfe4ed;border-radius:10px;box-shadow:0 12px 30px #242b4328;}
 .word-command-panel form{min-height:0;display:flex;flex-direction:column;overflow:auto;}
@@ -324,7 +341,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-picture-selection [data-corner="ne"]{left:100%;top:0;cursor:nesw-resize;}
 .word-picture-selection [data-corner="sw"]{left:0;top:100%;cursor:nesw-resize;}
 .word-picture-selection [data-corner="se"]{left:100%;top:100%;cursor:nwse-resize;}
-@media(max-width:600px){.word-command-panel{max-height:64vh;} .word-quick-tools{width:100%;}}
+@media(max-width:600px){.word-command-panel{max-height:64vh;} .word-ribbon-group{grid-auto-columns:127px;grid-template-rows:repeat(2,40px);}}
 </style>
 </head>
 <body>
@@ -6991,11 +7008,12 @@ function wordCopyTableCells(event,table,{grid,cells,top,bottom,left,right}) {
   event.preventDefault();
 }
 
-function wordTableSelection(paper,signal) {
+function wordTableSelection(paper,workspace,signal) {
   let drag;
   let range;
   let marked = new Set();
-  const tableMenu = node=>node?.closest('[aria-haspopup="menu"][aria-label="Таблиця"], [role="menu"][aria-label="Таблиця"], [role="menu"][aria-label="Дії з таблицею"]');
+  const tableTools = node=>node?.closest('.word-ribbon, [role="menu"][aria-label="Дії з таблицею"]');
+  const inSelectionArea = node=>node===workspace || paper.contains(node) || tableTools(node);
   const mark = next=>{
     for (const cell of marked) if (!next.has(cell)) cell.removeAttribute("data-word-cell-selection");
     for (const cell of next) if (!marked.has(cell)) cell.setAttribute("data-word-cell-selection","");
@@ -7008,7 +7026,7 @@ function wordTableSelection(paper,signal) {
     mark(new Set());
   }
   document.addEventListener("pointerdown",event=>{
-    if (!event.isPrimary || (range && (tableMenu(event.target) || (event.button===2 && marked.has(event.target.closest("td,th")))))) return;
+    if (!event.isPrimary || (range && (tableTools(event.target) || (event.button===2 && marked.has(event.target.closest("td,th")))))) return;
     clear();
     if (event.button!==0 || event.pointerType==="touch" || !paper.contains(event.target) || paper.inert) return;
     const anchor = event.target.closest("td,th");
@@ -7042,8 +7060,8 @@ function wordTableSelection(paper,signal) {
   paper.addEventListener("dragstart",event=>{
     if (drag) event.preventDefault();
   },{signal});
-  paper.addEventListener("focusout",event=>{
-    if (!drag && range && !paper.contains(event.relatedTarget) && !tableMenu(event.relatedTarget)) clear();
+  document.addEventListener("focusout",event=>{
+    if (!drag && range && inSelectionArea(event.target) && !inSelectionArea(event.relatedTarget)) clear();
   },{signal});
   document.addEventListener("selectionchange",()=>{
     if (range && !drag && !document.getSelection().isCollapsed) clear();
@@ -7463,31 +7481,111 @@ function wordEditableRange(context,values) {
   wordInsertRuns(paragraph,{end:selection.start},start);
 }
 
+const wordRibbonIcons = {
+  filePlus:'M13 3H5v18h14V9l-6-6v6h6M9 15h6m-3-3v6',
+  metadata:'M13 3H5v18h14V9l-6-6v6h6M8 13h8m-8 4h6',
+  templateFields:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M7 9h3l3 6h4m-9 0 3-6',
+  template:'M3 5h18v14H3zM3 9h18m-14 3h7m-7 4h10',
+  templateRows:'M5 5h14v14H5zM5 9h14m-14 5h7m3 1h6m-3-3v6',
+  property:'M3 4h9l9 9-8 8-10-10zM7 8h.1',
+  protection:'M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6zM9 11h6v5H9zm1 0V9a2 2 0 0 1 4 0v2',
+  layoutOptions:'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
+  replace:'M9 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm4 9 3 3m-6 2h10m-3-3 3 3-3 3',
+  link:'m10 13 4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 8a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1',
+  bookmark:'M6 3h12v18l-6-4-6 4z',
+  image:'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 5M15 8h.1',
+  symbol:'M4 19h5v-2a7 7 0 1 1 6 0v2h5',
+  control:'M4 4h16v16H4zm4 8 3 3 5-6',
+  controlSettings:'M4 4h16v16H4zm3 5h10M7 15h10m-7-8v4m4 2v4',
+  pageBreak:'M5 9V3h14v6M5 15v6h14v-6M3 12h3m3 0h3m3 0h3m3 0h.1',
+  columnBreak:'M3 5h7m-7 4h7m4-4h7m-7 4h7M3 15h7m-7 4h7m4-4h7m-7 4h7M12 3v18',
+  lineBreak:'M19 5v8H5m4-4-4 4 4 4',
+  tab:'M4 12h13m-4-4 4 4-4 4m7-11v14',
+  field:'M9 5H6v14h3m6-14h3v14h-3m-4-4 2-6m-2 3h3',
+  shape:'M4 4h8v8H4zm8 16 4-8 4 8zM17 7h.1',
+  shapeGroup:'M3 3h18v18H3zM6 6h6v6H6zm6 12 3-5 3 5z',
+  chart:'M4 4v16h16M8 17v-5m5 5V7m5 10v-8',
+  math:'M20 5H7l6 7-6 7h13M4 7l-2 12',
+  embedded:'M8 15 15 8a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9m-3 12 7-7',
+  html:'m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16',
+  strike:'M16 7c-1-3-8-3-8 1 0 5 9 3 9 8 0 5-8 5-10 1M4 12h16',
+  text:'m4 19 6-14 6 14m-10-4h8m3-4h5m-2-3v6',
+  eraser:'m4 15 9-10 7 6-8 9H8zm5-5 7 6m-4 4h9',
+  paragraph:'M21 5H11a5 5 0 0 0 0 10h2m0-10v14m4-14v14',
+  styles:'m3 18 5-12 5 12m-8-4h6m4 4 3-7 3 7m-5-2h4',
+  style:'M4 19 9 6l5 13m-8-4h6m4-5h5m-2.5-2.5v5',
+  border:'M4 4h16v16H4zM7 16h10m-10-4h10M7 8h10',
+  ruler:'M3 7h18v10H3zm4 0v5m4-5v3m4-3v5m4-5v3',
+  numbersOff:'M4 7h2v10m-2 0h4m4-9h8m-8 4h8m-8 4h8M3 21 21 3',
+  page:'M4 3h16v18H4zM7 8V6h2m6 0h2v2m-10 8v2h2m6 0h2v-2',
+  section:'M4 3h16v7H4zm0 11h16v7H4zM7 6h10m-10 11h10',
+  columns:'M4 4h16v16H4zm8 0v16M7 8h2m-2 4h2m-2 4h2m6-8h2m-2 4h2m-2 4h2',
+  lines:'M4 6h2m-2 6h2m-2 6h2m4-12h11m-11 6h11m-11 6h11',
+  pageNumber:'M5 3h14v18H5zm6 11 2-1v5m-2 0h4',
+  header:'M4 3h16v18H4zm0 6h16M7 6h10',
+  footer:'M4 3h16v18H4zm0 12h16M7 18h10',
+  theme:'M4 4h16v16H4zM4 9h16M8 13h.1m3 0h.1m3 0h.1M8 17h8',
+  fonts:'M3 5h14m-12 0v3m10-3v3M10 5v14m-3 0h6m5-4v5m-2-2h4',
+  color:'m11 3 8 8-7 7a2 2 0 0 1-3 0l-6-6 8-9zM3 12h15m3 3 2 4a2 2 0 0 1-4 0z',
+  watermark:'M5 3h14v18H5zm2 6 3 7 2-5 2 5 3-7',
+  table:'M3 4h18v16H3zm0 6h18m-18 5h18M9 4v16m6-16v16',
+  tableProperties:'M3 4h18v16H3zM3 9h18m-9 0v4m-9 0h18m-11 4h4',
+  row:'M3 4h18v16H3zM3 9h18m-18 6h18M8 4v5m8-5v5m-8 6v5m8-5v5m-9-8h10',
+  cell:'M3 4h18v16H3zM3 12h18m-9-8v16M6 7h3m-3 2h3',
+  rowAbove:'M3 12h18v8H3zm6 0v8m6-8v8M12 3v6m-3-3h6',
+  rowBelow:'M3 4h18v8H3zm6 0v8m6-8v8m-3 3v6m-3-3h6',
+  removeRow:'M3 4h18v16H3zM3 9h18m-18 6h18m-12-3h6',
+  columnBefore:'M12 3h8v18h-8zm0 6h8m-8 6h8M6 9v6m-3-3h6',
+  columnAfter:'M4 3h8v18H4zm0 6h8m-8 6h8m6-6v6m-3-3h6',
+  removeColumn:'M3 4h18v16H3zm6 0v16m6-16v16m-5-8h4',
+  mergeCells:'M3 5h18v14H3zM6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3',
+  mergeRight:'M3 5h18v14H3zM7 12h10m-3-3 3 3-3 3',
+  splitCell:'M3 5h18v14H3zm9 0v14M6 12h3m6 0h3',
+  removeTable:'M3 4h18v16H3zM3 9h18M9 4v5m6-5v5m-6 3 6 5m0-5-6 5',
+  contents:'M5 3h14v18H5zm3 5h8m-8 4h8m-8 4h5',
+  note:'M4 5h16M4 9h12M4 13h7m3 2 2-1v6m-2 0h4',
+  endnote:'M4 5h16M4 9h12M4 13h7m1 3h7m-3-3 3 3-3 3',
+  citation:'M5 7h5v6l-3 4m7-10h5v6l-3 4',
+  caption:'M4 4h16v11H4zm0 15h16M7 8h.1m3 4 3-3 3 3',
+  comment:'M4 4h16v12h-9l-5 4v-4H4zm8 3v6m-3-3h6',
+  revision:'M4 18l1-5L16 3l4 4-11 11zm9-11 4 4M13 19h8',
+  deleteRevision:'M4 8h16m-13 8h10M6 20h12M9 4h6',
+  editable:'M4 5h16v14H4zm4 7h4m2 0 2 2 3-4',
+  selectAll:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 9h8m-8 3h8m-8 3h8',
+  zoom:'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm5 11 5 5M7 10h6m-3-3v6',
+  inspect:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 8v6m0-10h.1'
+};
+
+function wordRibbonIcon(icon) {
+  const path = wordRibbonIcons[icon];
+  return path ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>` : Pr(icon);
+}
+
 function wordGroups() {
   const fields = wordNamedFields();
-  const build = (name,form,apply)=>({name,fields:typeof form==="string"?fields[form]:form,apply});
-  const change = (name,apply)=>build(name,[],apply);
+  const build = (name,form,apply,icon)=>({name,fields:typeof form==="string"?fields[form]:form,apply,icon});
+  const change = (name,apply,icon)=>build(name,[],apply,icon);
   const {text,number,color,choice,check,multiline} = wordField;
-  const opt = (group,name,apply)=>build(name,group,apply);
-  const restyle = (label,key,properties)=>{
+  const opt = (group,name,apply,icon=group)=>build(name,group,apply,icon);
+  const restyle = (label,key,properties,icon)=>{
     return change(label,ctx=>wordRunFormat(ctx,(p,source=p)=>{
       const current = wordFind(source,key);
       const toggle = current && !["none","0","false"].includes(an(current));
       wordChild(p,key,{val:toggle?key==="u"?"none":"0":properties});
-    }));
+    }),icon);
   };
   const pageBreak = ({paragraph,selection},kind)=>wordInsertRuns(paragraph,selection,wordElement(paragraph,"r",{},[wordElement(paragraph,"br",{type:kind})]));
   const align = ["left","center","right","both"];
   const borders = fields.border;
   return {
     "Файл":[[
-      {name:"Новий DOCX",action:()=>bb("word")},{name:"Відкрити DOCX…",action:()=>Fu.click()},{name:"Завантажити DOCX",action:()=>ju.click()}
+      {name:"Новий DOCX",icon:"filePlus",action:()=>bb("word")},{name:"Відкрити DOCX…",icon:"folder",action:()=>Fu.click()},{name:"Завантажити DOCX",icon:"download",action:()=>ju.click()}
     ],[
-      opt("metadata","Властивості документа",wordMetadata),{name:"Знайти поля шаблону",action:"templateFields"},opt("template","Заповнити шаблон",wordTemplate),
-      build("Заповнити рядки шаблону",[text("key","Ключ групи, наприклад items"),multiline("rows","Рядки (масив JSON)",'[{"name":"Приклад"}]')],wordTemplateRows),
-      build("Замінити зображення шаблону",[text("key","Ключ в альтернативному описі"),wordField.file("image","Нове зображення","image/*")],(ctx,v)=>wordReplaceDrawing(ctx,v,"image")),
-      build("Оновити дані діаграми шаблону",[text("key","Ключ в альтернативному описі"),multiline("data","Нові дані (JSON)",'{"categories":["Січень"],"series":[{"name":"Ряд","values":[5]}]}')],(ctx,v)=>wordReplaceDrawing(ctx,v,"chart")),
-      build("Власна властивість документа",[text("name","Назва властивості"),text("value","Значення"),check("remove","Видалити цю властивість")],wordCustomProperty),
+      opt("metadata","Властивості документа",wordMetadata),{name:"Знайти поля шаблону",icon:"templateFields",action:"templateFields"},opt("template","Заповнити шаблон",wordTemplate),
+      build("Заповнити рядки шаблону",[text("key","Ключ групи, наприклад items"),multiline("rows","Рядки (масив JSON)",'[{"name":"Приклад"}]')],wordTemplateRows,"templateRows"),
+      build("Замінити зображення шаблону",[text("key","Ключ в альтернативному описі"),wordField.file("image","Нове зображення","image/*")],(ctx,v)=>wordReplaceDrawing(ctx,v,"image"),"image"),
+      build("Оновити дані діаграми шаблону",[text("key","Ключ в альтернативному описі"),multiline("data","Нові дані (JSON)",'{"categories":["Січень"],"series":[{"name":"Ряд","values":[5]}]}')],(ctx,v)=>wordReplaceDrawing(ctx,v,"chart"),"chart"),
+      build("Власна властивість документа",[text("name","Назва властивості"),text("value","Значення"),check("remove","Видалити цю властивість")],wordCustomProperty,"property"),
       opt("protection","Обмежити редагування",wordProtection),
       opt("layoutOptions","Параметри документа",(ctx,v)=>wordSettings(ctx,root=>{
         for (const [source,key] of Object.entries({track:"trackRevisions",hyphen:"autoHyphenation",update:"updateFields",mirror:"mirrorMargins",even:"evenAndOddHeaders"})) {
@@ -7498,7 +7596,7 @@ function wordGroups() {
       }))
     ]],
     "Редагування":[[
-      {name:"Скасувати",action:"undo"},{name:"Повторити",action:"redo"}
+      {name:"Скасувати",icon:"undo",action:"undo"},{name:"Повторити",icon:"redo",action:"redo"}
     ],[
       opt("replace","Знайти й замінити в документі",wordFindReplace)
     ]],
@@ -7519,11 +7617,11 @@ function wordGroups() {
       build("Властивості поля форми",[
         text("title","Назва поля"),text("tag","Тег поля"),choice("lock","Захист",wordControlLocks),
         check("remove","Зняти поле, залишивши вміст")
-      ],wordUpdateControl)
+      ],wordUpdateControl,"controlSettings")
     ],[
-      change("Розрив сторінки",ctx=>pageBreak(ctx,"page")),change("Розрив колонки",ctx=>pageBreak(ctx,"column")),
-      change("М’який перенос",ctx=>pageBreak(ctx,"textWrapping")),
-      change("Табуляція",({paragraph,selection})=>wordInsertRuns(paragraph,selection,wordText(paragraph,"\t"))),
+      change("Розрив сторінки",ctx=>pageBreak(ctx,"page"),"pageBreak"),change("Розрив колонки",ctx=>pageBreak(ctx,"column"),"columnBreak"),
+      change("М’який перенос",ctx=>pageBreak(ctx,"textWrapping"),"lineBreak"),
+      change("Табуляція",({paragraph,selection})=>wordInsertRuns(paragraph,selection,wordText(paragraph,"\t")),"tab"),
       opt("field","Поле документа",wordFieldInsert)
     ],[
       opt("shape","Фігура або напис",wordShape),opt("shapeGroup","Група фігур або полотно",wordShapeGroup),opt("chart","Діаграма",wordChart),
@@ -7531,16 +7629,16 @@ function wordGroups() {
       opt("embedded","Вбудований файл",wordEmbedded),opt("html","Вставити HTML",wordHtml)
     ]],
     "Формат":[[
-      restyle("Жирний","b","1"),restyle("Курсив","i","1"),restyle("Підкреслення","u","single"),restyle("Закреслення","strike","1"),
+      restyle("Жирний","b","1","bold"),restyle("Курсив","i","1","italic"),restyle("Підкреслення","u","single","underline"),restyle("Закреслення","strike","1","strike"),
       opt("text","Шрифт і ефекти",wordTextStyle),
       change("Очистити форматування",ctx=>wordRunFormat(ctx,prop=>{
         for (const child of Array.from(prop.children)) {
           if (child.localName!=="rPrChange" || child.namespaceURI!==yr) child.remove();
         }
-      }))
+      }),"eraser")
     ],[
       opt("paragraph","Абзац",wordParagraphFormat),
-      build("Застосувати стиль",[choice("style","Стиль",wordStyles),text("custom","Ідентифікатор іншого стилю")],(ctx,v)=>wordParagraphStyle(ctx,v.custom||v.style)),
+      build("Застосувати стиль",[choice("style","Стиль",wordStyles),text("custom","Ідентифікатор іншого стилю")],(ctx,v)=>wordParagraphStyle(ctx,v.custom||v.style),"styles"),
       opt("style","Створити або змінити стиль",wordSaveStyle),
       opt("border","Межі абзацу",(ctx,v)=>wordParagraphFormatChange(ctx,prop=>wordTableBorders(prop,"pBdr",v))),
       opt("tab","Позиція табуляції",(ctx,v)=>wordParagraphFormatChange(ctx,prop=>{
@@ -7550,10 +7648,10 @@ function wordGroups() {
         const entry = wordElement(tabs,"tab",{val:v.align,pos,leader:v.leader});
         if (existing) existing.replaceWith(entry);
         else tabs.append(entry);
-      }))
+      }),"ruler")
     ],[
       opt("list","Маркери й нумерація",wordList),
-      change("Зняти нумерацію",ctx=>wordParagraphFormatChange(ctx,prop=>wordFind(prop,"numPr")?.remove()))
+      change("Зняти нумерацію",ctx=>wordParagraphFormatChange(ctx,prop=>wordFind(prop,"numPr")?.remove()),"numbersOff")
     ]],
     "Розмітка":[[
       opt("page","Розмір, орієнтація й поля",wordPageSettings),opt("section","Розрив секції",wordSectionBreak),
@@ -7570,14 +7668,14 @@ function wordGroups() {
       opt("lines","Номери рядків",({section},v)=>wordChild(section,"lnNumType",{countBy:v.step,start:v.start,distance:Math.round(Number(v.distance)*566.92913),restart:v.restart})),
       opt("pageNumber","Нумерація сторінок",({section},v)=>wordChild(section,"pgNumType",{start:v.start,fmt:v.format}))
     ],[
-      opt("story","Верхній колонтитул",(ctx,v)=>wordStory(ctx,v,"header")),opt("story","Нижній колонтитул",(ctx,v)=>wordStory(ctx,v,"footer")),
+      opt("story","Верхній колонтитул",(ctx,v)=>wordStory(ctx,v,"header"),"header"),opt("story","Нижній колонтитул",(ctx,v)=>wordStory(ctx,v,"footer"),"footer"),
       build("Рамка сторінки",[...borders,choice("display","Сторінки",{allPages:"Усі",firstPage:"Перша",notFirstPage:"Крім першої"}),choice("from","Відлік від",{page:"Краю сторінки",text:"Краю тексту"})],(ctx,v)=>{
         wordTableBorders(ctx.section,"pgBorders",v);
         wordAttributes(wordFind(ctx.section,"pgBorders"),{display:v.display,offsetFrom:v.from});
-      }),
+      },"border"),
       opt("theme","Тема документа",wordDocumentTheme),
       opt("fonts","Вбудувати шрифти",wordEmbedFont),
-      build("Колір сторінки",[color("color","Колір","#FFFFFF")],({xml},v)=>wordAttributes(wordChild(xml.documentElement,"background"),{color:wordColor(v.color)})),
+      build("Колір сторінки",[color("color","Колір","#FFFFFF")],({xml},v)=>wordAttributes(wordChild(xml.documentElement,"background"),{color:wordColor(v.color)}),"color"),
       opt("watermark","Водяний знак",wordWatermark)
     ]],
     "Таблиця":[[
@@ -7585,10 +7683,10 @@ function wordGroups() {
       opt("row","Властивості рядка",(ctx,v)=>wordTableAction(ctx,"row",v)),opt("cell","Властивості клітинки",(ctx,v)=>wordTableAction(ctx,"cell",v)),
       opt("border","Межі клітинки",(ctx,v)=>wordTableFormatChange(ctx,"cell",prop=>wordTableBorders(prop,"tcBorders",v)))
     ],[
-      ...[["Додати рядок вище","rowBefore"],["Додати рядок нижче","rowAfter"],["Видалити рядок","removeRow"],["Додати стовпець ліворуч","columnBefore"],["Додати стовпець праворуч","columnAfter"],["Видалити стовпець","removeColumn"]].map(([label,key])=>change(label,ctx=>wordTableChange(ctx,key))),
-      {name:"Об’єднати виділені клітинки",action:"mergeTableSelection"},
-      change("Об’єднати з клітинкою праворуч",ctx=>wordTableMerge(ctx,false)),change("Роз’єднати клітинку",ctx=>wordTableMerge(ctx,true)),
-      change("Видалити таблицю",ctx=>wordTableChange(ctx,"removeTable"))
+      ...[["Додати рядок вище","rowBefore","rowAbove"],["Додати рядок нижче","rowAfter","rowBelow"],["Видалити рядок","removeRow","removeRow"],["Додати стовпець ліворуч","columnBefore","columnBefore"],["Додати стовпець праворуч","columnAfter","columnAfter"],["Видалити стовпець","removeColumn","removeColumn"]].map(([label,key,icon])=>change(label,ctx=>wordTableChange(ctx,key),icon)),
+      {name:"Об’єднати виділені клітинки",icon:"mergeCells",action:"mergeTableSelection"},
+      change("Об’єднати з клітинкою праворуч",ctx=>wordTableMerge(ctx,false),"mergeRight"),change("Роз’єднати клітинку",ctx=>wordTableMerge(ctx,true),"splitCell"),
+      change("Видалити таблицю",ctx=>wordTableChange(ctx,"removeTable"),"removeTable")
     ]],
     "Посилання":[[
       opt("contents","Автоматичний зміст",(ctx,v)=>{
@@ -7596,13 +7694,13 @@ function wordGroups() {
         const to = wordInt(v.to,from,9);
         return wordPatch(ctx,[new WordLib.TableOfContents(v.title,{headingStyleRange:from+"-"+to,hyperlink:v.link,hideTabAndPageNumbers:v.hide})],{level:"file"});
       }),
-      opt("note","Виноска",(ctx,v)=>wordNote(ctx,v,"footnote")),opt("note","Кінцева примітка",(ctx,v)=>wordNote(ctx,v,"endnote")),
+      opt("note","Виноска",(ctx,v)=>wordNote(ctx,v,"footnote")),opt("note","Кінцева примітка",(ctx,v)=>wordNote(ctx,v,"endnote"),"endnote"),
       build("Нумерація приміток",[choice("kind","Тип",{footnotePr:"Виноски",endnotePr:"Кінцеві примітки"}),choice("format","Формат",["decimal","upperRoman","lowerRoman","upperLetter","lowerLetter"]),number("start","Початковий номер","1",1,100000),choice("restart","Поновлення",{continuous:"Продовжувати",eachSect:"У кожній секції",eachPage:"На кожній сторінці"})],({section},v)=>{
         const prop = wordChild(section,v.kind);
         wordChild(prop,"numFmt",{val:v.format});
         wordChild(prop,"numStart",{val:v.start});
         wordChild(prop,"numRestart",{val:v.restart});
-      }),
+      },"pageNumber"),
       opt("citation","Цитата й джерело",wordCitation),
       build("Підпис до об’єкта",[text("type","Назва послідовності","Рисунок"),text("caption","Підпис")],({body,paragraph},v)=>{
         const type = wordRequired(v.type,"Назва послідовності");
@@ -7613,20 +7711,20 @@ function wordGroups() {
           wordText(body,v.caption?" — "+v.caption:"")
         ]);
         wordBlock(paragraph).after(p);
-      })
+      },"caption")
     ]],
     "Рецензування":[[
       opt("comment","Додати коментар",wordComment),
       opt("revision","Вставити як виправлення",(ctx,v)=>wordRevision(ctx,v,"ins")),
-      build("Позначити видалення",fields.revision.slice(0,1),(ctx,v)=>wordRevision(ctx,v,"del"))
+      build("Позначити видалення",fields.revision.slice(0,1),(ctx,v)=>wordRevision(ctx,v,"del"),"deleteRevision")
     ],[
-      change("Прийняти всі виправлення",ctx=>wordReleaseRevisions(ctx,true)),
-      change("Відхилити всі виправлення",ctx=>wordReleaseRevisions(ctx,false)),
-      build("Дозволена область редагування",[text("user","Користувач (порожнє поле — усі)")],wordEditableRange)
+      change("Прийняти всі виправлення",ctx=>wordReleaseRevisions(ctx,true),"check"),
+      change("Відхилити всі виправлення",ctx=>wordReleaseRevisions(ctx,false),"close"),
+      build("Дозволена область редагування",[text("user","Користувач (порожнє поле — усі)")],wordEditableRange,"editable")
     ]],
     "Вигляд":[[
-      {name:"Виділити весь текст",action:"selectAll"},{name:"Масштаб перегляду",fields:[number("scale","Масштаб, %","100",60,160)],ui:true},
-      {name:"Властивості відкритого DOCX",action:"inspect"}
+      {name:"Виділити весь текст",icon:"selectAll",action:"selectAll"},{name:"Масштаб перегляду",icon:"zoom",fields:[number("scale","Масштаб, %","100",60,160)],ui:true},
+      {name:"Властивості відкритого DOCX",icon:"inspect",action:"inspect"}
     ]]
   };
 }
@@ -8158,13 +8256,17 @@ function ou(model, options) {
   const wrap = shell.querySelector(".paper-wrap");
   const paper = wrap.querySelector(".paper");
   const ribbon = document.createElement("div");
-  ribbon.className = "excel-ribbon word-ribbon";
-  const bar = document.createElement("nav");
-  bar.className = "excel-menu-bar";
-  bar.setAttribute("aria-label","Меню документа");
-  const quick = document.createElement("div");
-  quick.className = "word-quick-tools";
-  ribbon.append(bar,quick);
+  ribbon.className = "word-ribbon";
+  const ribbonHeader = document.createElement("div");
+  ribbonHeader.className = "word-ribbon-header";
+  const tabs = document.createElement("div");
+  tabs.className = "word-ribbon-tabs";
+  tabs.setAttribute("role","tablist");
+  tabs.setAttribute("aria-label","Команди документа");
+  const historyTools = document.createElement("div");
+  historyTools.className = "word-ribbon-history";
+  ribbonHeader.append(tabs,historyTools);
+  ribbon.append(ribbonHeader);
   toolbar.append(ribbon);
   const popup = excelPopup(workspace);
   const groups = wordGroups();
@@ -8191,7 +8293,7 @@ function ou(model, options) {
     void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   });
-  const tableSelection = wordTableSelection(paper,signal);
+  const tableSelection = wordTableSelection(paper,workspace,signal);
 
   function flush() {
     const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection]") ? paper.cloneNode(true) : paper;
@@ -8258,7 +8360,7 @@ function ou(model, options) {
   }
 
   function updateButtons() {
-    for (const button of quick.querySelectorAll("[data-word-undo]")) button.setAttribute("aria-disabled",String(!!pendingChange || (!history[button.dataset.wordUndo].length && !textChangedSinceCommand)));
+    for (const button of ribbon.querySelectorAll("[data-word-undo]")) button.setAttribute("aria-disabled",String(!!pendingChange || (!history[button.dataset.wordUndo].length && !textChangedSinceCommand)));
   }
 
   function closePanel() {
@@ -8437,28 +8539,91 @@ function ou(model, options) {
     } else void perform(command).catch(error=>notify(error.message,true));
   }
 
-  for (const [label,sections] of Object.entries(groups)) {
-    const entries = sections.map(section=>section.map(command=>[command.name,()=>trigger(command)]));
-    bar.append(excelMenuButton(label,origin=>popup.show(entries,{origin,label})));
-  }
-  const quickCommand = name=>Object.values(groups).flat(2).find(item=>item.name===name);
-  for (const [icon,name] of [["undo","Скасувати"],["redo","Повторити"],["bold","Жирний"],["italic","Курсив"],["underline","Підкреслення"]]) {
-    const button = Dr(icon,name,()=>trigger(quickCommand(name)));
-    if (["undo","redo"].includes(icon)) button.dataset.wordUndo = icon;
-    button.addEventListener("mousedown",event=>event.preventDefault());
-    quick.append(button);
-  }
+  const formatGroup = document.createElement("div");
+  formatGroup.className = "word-ribbon-group";
   const styleChoice = document.createElement("select");
   styleChoice.className = "style-select";
   styleChoice.setAttribute("aria-label","Стиль абзацу");
   for (const [value,label] of Object.entries(wordStyles)) styleChoice.append(new Option(label,value));
   styleChoice.addEventListener("change",()=>void perform({apply:ctx=>wordParagraphStyle(ctx,styleChoice.value)}).catch(error=>notify(error.message,true)));
-  quick.append(styleChoice);
+  const styleTool = document.createElement("div");
+  styleTool.className = "word-ribbon-style";
+  styleTool.append(styleChoice);
+  formatGroup.append(styleTool);
   for (const [icon,alignment,label] of [["left","left","Ліворуч"],["center","center","По центру"],["right","right","Праворуч"]]) {
-    const button = Dr(icon,label,()=>void perform({apply:ctx=>wordParagraphFormatChange(ctx,prop=>wordChild(prop,"jc",{val:alignment}))}).catch(error=>notify(error.message,true)));
-    button.addEventListener("mousedown",event=>event.preventDefault());
-    quick.append(button);
+    formatGroup.append(ribbonButton({name:label,icon,apply:ctx=>wordParagraphFormatChange(ctx,prop=>wordChild(prop,"jc",{val:alignment}))}));
   }
+  function ribbonButton(command) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "word-ribbon-command";
+    button.title = command.name;
+    if (["undo","redo"].includes(command.action)) button.dataset.wordUndo = command.action;
+    const caption = document.createElement("span");
+    caption.textContent = command.name;
+    button.innerHTML = wordRibbonIcon(command.icon);
+    button.append(caption);
+    button.addEventListener("click",()=>trigger(command));
+    return button;
+  }
+  const ribbonTabs = Object.entries(groups).map(([label,sections],index)=>{
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "word-ribbon-tab";
+    tab.id = "word-ribbon-tab-"+index;
+    tab.textContent = label;
+    tab.setAttribute("role","tab");
+    const pane = document.createElement("div");
+    pane.className = "word-ribbon-panel";
+    pane.id = "word-ribbon-panel-"+index;
+    pane.setAttribute("role","tabpanel");
+    pane.setAttribute("aria-labelledby",tab.id);
+    tab.setAttribute("aria-controls",pane.id);
+    for (const section of sections) {
+      const group = document.createElement("div");
+      group.className = "word-ribbon-group";
+      for (const command of section) group.append(ribbonButton(command));
+      pane.append(group);
+    }
+    if (label==="Формат") pane.prepend(formatGroup);
+    tab.addEventListener("click",()=>activateTab(tab));
+    tabs.append(tab);
+    ribbon.append(pane);
+    return {tab,pane};
+  });
+  function activateTab(active) {
+    const focusInside = ribbon.contains(document.activeElement);
+    for (const {tab,pane} of ribbonTabs) {
+      const selected = tab===active;
+      tab.tabIndex = selected?0:-1;
+      tab.setAttribute("aria-selected",String(selected));
+      pane.hidden = !selected;
+    }
+    if (focusInside) {
+      active.focus({preventScroll:true});
+      active.scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+  }
+  activateTab(ribbonTabs.find(({tab})=>tab.textContent==="Формат").tab);
+  tabs.addEventListener("keydown",event=>{
+    const index = ribbonTabs.findIndex(({tab})=>tab===event.target);
+    if (index<0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const last = ribbonTabs.length-1;
+    const target = {ArrowLeft:index===0?last:index-1,ArrowRight:index===last?0:index+1,Home:0,End:last}[event.key];
+    if (target===undefined) return;
+    event.preventDefault();
+    activateTab(ribbonTabs[target].tab);
+  },{signal});
+  // Pointer commands operate on the current text or cell range in the document.
+  ribbon.addEventListener("mousedown",event=>{
+    if (event.button===0 && event.target.closest("button")) event.preventDefault();
+  },{signal});
+  for (const command of groups["Редагування"][0]) {
+    const button = Dr(command.icon,command.name,()=>trigger(command));
+    button.dataset.wordUndo = command.action;
+    historyTools.append(button);
+  }
+  const quickCommand = name=>groups["Формат"][0].find(item=>item.name===name);
 
   document.addEventListener("selectionchange",remember,{signal});
   function rememberControl(event) {
