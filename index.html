@@ -3057,6 +3057,7 @@ function $g(t, o) {
   function l(h, c) {
     for (const child of h.children) {
       const type = child.namespaceURI===yr ? child.localName : "";
+      if (wordDrawEquation(child,c)) continue;
       if (type==="t") c.append(child.textContent);
       else if (["br","cr"].includes(type)) {
         const line = document.createElement("br");
@@ -3142,6 +3143,7 @@ function $g(t, o) {
   }
   if (!e) {
     function draw(node, parent) {
+      if (wordDrawEquation(node,parent)) return;
       if (node.namespaceURI !== yr) return;
       if (node.localName==="bookmarkStart") {
         const name = an(node,"name");
@@ -5618,6 +5620,96 @@ function wordShape(context,values) {
   return wordInsertShape(context,shape);
 }
 
+const wordShapeNS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+const wordGroupNS = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+const wordCanvasNS = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas";
+
+function wordShapeTargets(paragraph) {
+  if (!paragraph?.getElementsByTagNameNS(yr,"drawing").length) return [];
+  return Array.from(paragraph.getElementsByTagNameNS("*","*")).filter(node=>{
+    const shape = node.namespaceURI===wordShapeNS && node.localName==="wsp";
+    const group = node.namespaceURI===wordGroupNS && ["wgp","grpSp"].includes(node.localName);
+    const canvas = node.namespaceURI===wordCanvasNS && node.localName==="wpc";
+    return (shape || group || canvas) && wordPictureLayout(node);
+  });
+}
+
+function wordDrawingChild(node,name) {
+  return Array.from(node?.children??[]).find(part=>part.namespaceURI===wordDrawingNS && part.localName===name);
+}
+
+function wordShapeDetails(shape) {
+  const layout = wordPictureLayout(shape);
+  const top = shape.parentElement?.namespaceURI===wordDrawingNS && shape.parentElement.localName==="graphicData";
+  const prop = Array.from(shape.children).find(node=>["spPr","grpSpPr"].includes(node.localName));
+  const transform = wordDrawingChild(prop,"xfrm");
+  const extent = wordDrawingChild(transform,"ext");
+  const frame = top ? layout.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0] : null;
+  const metadata = top ? layout.getElementsByTagNameNS(wordDrawingLayoutNS,"docPr")[0] :
+    Array.from(shape.children).find(node=>node.localName==="cNvPr");
+  const backdrop = Array.from(shape.children).find(node=>node.namespaceURI===wordCanvasNS && node.localName==="bg");
+  const outline = Array.from(shape.children).find(node=>node.namespaceURI===wordCanvasNS && node.localName==="whole");
+  const textBox = Array.from(shape.children).find(node=>node.namespaceURI===wordShapeNS && node.localName==="txbx");
+  const text = Array.from(textBox?.getElementsByTagNameNS(yr,"t")??[]).filter(node=>!wordLockedControlAncestor(node));
+  const preset = wordDrawingChild(prop,"prstGeom")?.getAttribute("prst");
+  return {top,transform,extent,frame,metadata,fill:backdrop??prop,line:wordDrawingChild(outline??prop,"ln"),text,preset};
+}
+
+function wordShapeColor(node) {
+  const color = wordDrawingChild(wordDrawingChild(node,"solidFill"),"srgbClr");
+  return /^[\da-f]{6}$/i.test(color?.getAttribute("val")??"") ? color : null;
+}
+
+function wordShapeSettings(shape) {
+  const {transform,extent,frame,metadata,fill,line,text} = wordShapeDetails(shape);
+  const bound = extent ?? frame;
+  const fields = [];
+  if (metadata) fields.push(wordField.text("description","Альтернативний опис",metadata.getAttribute("descr")??""));
+  if (bound) for (const [key,label] of [["cx","Ширина, пікселі"],["cy","Висота, пікселі"]]) {
+    const pixels = Number(bound.getAttribute(key))/9525;
+    fields.push(wordField.number(key,label,Number(pixels.toFixed(3)),0,10000,0.001));
+  }
+  if (transform) fields.push(wordField.number("rotation","Поворот, градуси",Number(transform.getAttribute("rot")??0)/60000,-360,360,0.001));
+  for (const [key,label,node] of [["fill","Колір заливки",fill],["line","Колір контуру",line]]) {
+    const color = wordShapeColor(node);
+    if (color) fields.push(wordField.color(key,label,"#"+color.getAttribute("val")));
+  }
+  fields.push(...text.map((node,index)=>wordField.text("fragment"+index,"Текст "+(index+1),node.textContent)));
+  return fields;
+}
+
+function wordUpdateShape(context,values,position) {
+  const shape = wordShapeTargets(wordBodyParagraphs(context.xml)[position.paragraph])[position.shape];
+  if (!shape) throw Error("Фігуру не знайдено.");
+  wordRequireEditableControlContent(shape);
+  const {transform,extent,frame,metadata,fill,line,text} = wordShapeDetails(shape);
+  if (metadata && values.description!=null && values.description!==(metadata.getAttribute("descr")??"")) metadata.setAttribute("descr",values.description);
+  for (const dimension of ["cx","cy"]) {
+    const baseline = Number((extent??frame)?.getAttribute(dimension))/9525;
+    if (values[dimension]==null || values[dimension]==="" || Number(values[dimension])===Number(baseline.toFixed(3))) continue;
+    const pixels = Number(values[dimension]);
+    if (!Number.isFinite(pixels) || pixels<0 || pixels>10000) throw Error("Розмір має бути в діапазоні від 0 до 10 000 пікселів.");
+    for (const bound of [extent,frame].filter(Boolean)) bound.setAttribute(dimension,String(Math.round(pixels*9525)));
+  }
+  if (transform && values.rotation!=null && values.rotation!=="" && Number(values.rotation)!==Number(transform.getAttribute("rot")??0)/60000) {
+    const rotation = Number(values.rotation);
+    if (!Number.isFinite(rotation) || Math.abs(rotation)>360) throw Error("Поворот має бути в діапазоні від −360 до 360 градусів.");
+    transform.setAttribute("rot",String(Math.round((rotation+360)%360*60000)));
+  }
+  for (const [key,node] of [["fill",fill],["line",line]]) {
+    const color = wordShapeColor(node);
+    if (!color || values[key]==null) continue;
+    const next = wordColor(values[key]);
+    if (next!==color.getAttribute("val").toUpperCase()) color.setAttribute("val",next);
+  }
+  for (const [index,node] of text.entries()) {
+    const next = values["fragment"+index];
+    if (next==null || next===node.textContent) continue;
+    node.textContent = next;
+    node.setAttributeNS(Lg,"xml:space","preserve");
+  }
+}
+
 function wordInsertShape(context,shape) {
   const root = context.xml.documentElement;
   const office2010 = "http://schemas.microsoft.com/office/word/2010/";
@@ -7513,6 +7605,128 @@ function wordSetPictureExtent(image,extent) {
   }
 }
 
+const wordMathNS = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+const wordMathMLNS = "http://www.w3.org/1998/Math/MathML";
+
+function wordMathChild(node,name) {
+  return Array.from(node?.children??[]).find(part=>part.namespaceURI===wordMathNS && part.localName===name);
+}
+
+function wordMathTag(name,...children) {
+  const node = document.createElementNS(wordMathMLNS,name);
+  node.append(...children);
+  return node;
+}
+
+function wordMathPreview(node) {
+  const children = Array.from(node?.children??[]).filter(child=>child.namespaceURI===wordMathNS && !child.localName.endsWith("Pr"));
+  const args = (...names)=>names.map(name=>wordMathPreview(wordMathChild(node,name)));
+  const option = (parent,property)=>wordMathChild(wordMathChild(node,parent),property)?.getAttributeNS(wordMathNS,"val");
+  const token = (text)=>wordMathTag(/^\d+(?:[.,]\d+)?$/u.test(text)?"mn":/^\p{L}+$/u.test(text)?"mi":
+    /^[\p{Sm}\p{Pd}\p{Ps}\p{Pe}\p{Po}]+$/u.test(text)?"mo":"mtext",text);
+  const base = ()=>args("e")[0];
+  const rules = {sSub:["msub","e","sub"],sSup:["msup","e","sup"],sSubSup:["msubsup","e","sub","sup"],
+    limLow:["munder","e","lim"],limUpp:["mover","e","lim"]};
+  if (Object.hasOwn(rules,node?.localName)) {
+    const [tag,...names] = rules[node.localName];
+    return wordMathTag(tag,...args(...names));
+  }
+  switch (node?.localName) {
+    case "t": return token(node.textContent);
+    case "f": {
+      const frac = wordMathTag("mfrac",...args("num","den"));
+      if (option("fPr","type")==="noBar") frac.setAttribute("linethickness","0");
+      return frac;
+    }
+    case "rad": {
+      const degree = wordMathChild(node,"deg");
+      return degree?.textContent && !["on","1","true"].includes(option("radPr","degHide")) ?
+        wordMathTag("mroot",...args("e","deg")) : wordMathTag("msqrt",base());
+    }
+    case "sPre": return wordMathTag("mmultiscripts",base(),wordMathTag("mprescripts"),...args("sub","sup"));
+    case "d": {
+      const start = option("dPr","begChr") ?? "(";
+      const end = option("dPr","endChr") ?? ")";
+      const separator = option("dPr","sepChr") ?? "|";
+      const inner = children.flatMap((part,index)=>index?[wordMathTag("mo",separator),wordMathPreview(part)]:[wordMathPreview(part)]);
+      return wordMathTag("mrow",wordMathTag("mo",start),...inner,wordMathTag("mo",end));
+    }
+    case "nary": {
+      const operator = wordMathTag("mo",option("naryPr","chr")??"∫");
+      const below = wordMathChild(node,"sub")?.textContent && !["1","on","true"].includes(option("naryPr","subHide"));
+      const above = wordMathChild(node,"sup")?.textContent && !["1","on","true"].includes(option("naryPr","supHide"));
+      const inline = option("naryPr","limLoc")==="subSup";
+      const main = below && above ? wordMathTag(inline?"msubsup":"munderover",operator,...args("sub","sup")) :
+        below ? wordMathTag(inline?"msub":"munder",operator,args("sub")[0]) :
+        above ? wordMathTag(inline?"msup":"mover",operator,args("sup")[0]) : operator;
+      return wordMathTag("mrow",main,base());
+    }
+    case "m": return wordMathTag("mtable",...children.filter(row=>row.localName==="mr").map(wordMathPreview));
+    case "mr": return wordMathTag("mtr",...children.map(cell=>wordMathTag("mtd",wordMathPreview(cell))));
+    case "eqArr": return wordMathTag("mtable",...children.map(row=>wordMathTag("mtr",wordMathTag("mtd",wordMathPreview(row)))));
+    case "acc": return wordMathTag("mover",base(),wordMathTag("mo",option("accPr","chr")??"̂"));
+    case "bar": return wordMathTag(option("barPr","pos")==="bot"?"munder":"mover",base(),wordMathTag("mo","¯"));
+    case "groupChr": return wordMathTag(option("groupChrPr","pos")==="top"?"mover":"munder",base(),
+      wordMathTag("mo",option("groupChrPr","chr")??"⏟"));
+    case "phant": return ["1","on","true"].includes(option("phantPr","show")) ? base() : wordMathTag("mphantom",base());
+    default: return wordMathTag("mrow",...children.map(wordMathPreview));
+  }
+}
+
+function wordDrawEquation(node,host) {
+  if (node.namespaceURI!==wordMathNS) return false;
+  if (node.localName==="oMathPara") {
+    for (const equation of node.getElementsByTagNameNS(wordMathNS,"oMath")) wordDrawEquation(equation,host);
+    return true;
+  }
+  if (node.localName!=="oMath") return false;
+  const wrapper = document.createElement("span");
+  wrapper.dataset.wordPreview = "";
+  wrapper.contentEditable = "false";
+  const preview = wordMathTag("math",wordMathPreview(node));
+  preview.setAttribute("aria-label","Формула");
+  if (node.parentElement?.localName==="oMathPara") preview.setAttribute("display","block");
+  wrapper.append(preview);
+  host.append(wrapper);
+  return true;
+}
+
+function wordEquations(paragraph) {
+  return Array.from(paragraph?.getElementsByTagNameNS(wordMathNS,"oMath")??[]).filter(equation=>{
+    for (let parent=equation.parentElement;parent;parent=parent.parentElement) {
+      if (parent.namespaceURI===yr && parent.localName==="p") return parent===paragraph;
+    }
+    return false;
+  });
+}
+
+function wordEquationText(equation) {
+  return Array.from(equation.getElementsByTagNameNS(wordMathNS,"t")).filter(part=>!wordLockedControlAncestor(part));
+}
+
+async function wordUpdateEquation(context,values,position) {
+  const equation = wordEquations(wordBodyParagraphs(context.xml)[position.paragraph])[position.equation];
+  if (!equation) throw Error("Формулу не знайдено.");
+  wordRequireEditableControlContent(equation);
+  if (values.latex.trim()) {
+    wordRequireRemovableControls(equation,"Формула містить захищене поле форми.");
+    const children = WordLib.latexToMath(values.latex.trim());
+    const file = new kc({sections:[{children:[new Ge({children:[new WordLib.Math({children})]})]}]});
+    const archive = await Qc.default.loadAsync(await co.toBlob(file));
+    const generated = (await wordPart(archive,tu)).getElementsByTagNameNS(wordMathNS,"oMath")[0];
+    if (!generated?.childElementCount) throw Error("Додайте формулу LaTeX.");
+    const replacement = context.xml.importNode(generated,true);
+    equation.replaceChildren(...Array.from(replacement.children));
+    return;
+  }
+  for (const [index,part] of wordEquationText(equation).entries()) {
+    const text = values["term"+index];
+    if (text==null || text===part.textContent) continue;
+    part.textContent = text;
+    part.setAttributeNS(Lg,"xml:space","preserve");
+  }
+}
+
 function wordDrawRunImages(node,host,model) {
   for (const ref of node.getElementsByTagNameNS(wordDrawingNS,"blip")) {
     const svg = ref.getElementsByTagNameNS(wordDrawingSvgNS,"svgBlip")[0];
@@ -7555,6 +7769,24 @@ function wordDrawRunImages(node,host,model) {
       if (pixels>0 && Number.isSafeInteger(pixels)) image[dimension] = pixels;
     }
     host.append(image);
+  }
+  for (const shape of node.getElementsByTagNameNS(wordShapeNS,"wsp")) {
+    const {top,frame,fill,line,text,preset,metadata} = wordShapeDetails(shape);
+    if (!top || !frame || !["rect","roundRect","ellipse","triangle","diamond"].includes(preset)) continue;
+    const preview = document.createElement("span");
+    preview.dataset.wordPreview = "";
+    preview.contentEditable = "false";
+    preview.setAttribute("role","img");
+    preview.setAttribute("aria-label",metadata?.getAttribute("descr") || "Фігура");
+    const color = wordShapeColor(fill)?.getAttribute("val");
+    const outline = wordShapeColor(line)?.getAttribute("val");
+    const radius = {ellipse:"50%",roundRect:"12%"}[preset];
+    const clip = {triangle:"polygon(50% 0,100% 100%,0 100%)",diamond:"polygon(50% 0,100% 50%,50% 100%,0 50%)"}[preset];
+    Object.assign(preview.style,{display:"inline-grid",placeItems:"center",verticalAlign:"middle",overflow:"hidden",
+      width:Number(frame.getAttribute("cx"))/9525+"px",height:Number(frame.getAttribute("cy"))/9525+"px",maxWidth:"100%",
+      background:color?"#"+color:"transparent",border:outline?"1px solid #"+outline:"",borderRadius:radius??"",clipPath:clip??""});
+    preview.textContent = text.map(part=>part.textContent).join("");
+    host.append(preview);
   }
 }
 
@@ -7710,7 +7942,7 @@ async function wordPreview(paper, model, active) {
     const preferred = commentButtons.get(root);
     if (!preferred || (root===id && preferred.id!==root)) commentButtons.set(root,{node,id});
   }
-  const embeddedFiles = [["drawing","Об’єкт"],["object","Вбудований файл"],["oMath","Формула"],["pict","Графічний об’єкт"]];
+  const embeddedFiles = [["drawing","Об’єкт"],["object","Вбудований файл"],["pict","Графічний об’єкт"]];
   for (const [element,source] of rendered) {
     if (!active()) return;
     const images = element.querySelectorAll("img[data-word-media]");
@@ -7742,6 +7974,32 @@ async function wordPreview(paper, model, active) {
       button.dataset.wordAttachment = index;
       button.contentEditable = "false";
       button.textContent = "Завантажити вкладення"+(attachments.length===1?"":" "+(index+1));
+      element.append(button);
+    }
+    const equations = wordEquations(source);
+    for (const [index,equation] of equations.entries()) {
+      if (wordLockedControlAncestor(equation)) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.wordPreview = "";
+      button.dataset.wordEquation = index;
+      button.contentEditable = "false";
+      button.textContent = "Редагувати формулу"+(equations.length>1?" "+(index+1):"");
+      element.append(button);
+    }
+    const shapes = wordShapeTargets(source);
+    for (const [index,shape] of shapes.entries()) {
+      if (wordLockedControlAncestor(shape) || !wordShapeSettings(shape).length) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.wordPreview = "";
+      button.dataset.wordShape = index;
+      button.contentEditable = "false";
+      const {metadata} = wordShapeDetails(shape);
+      const title = metadata?.getAttribute("descr") || metadata?.getAttribute("name");
+      button.textContent = (shape.namespaceURI===wordCanvasNS?"Властивості полотна":
+        shape.namespaceURI===wordGroupNS?"Властивості групи":"Властивості фігури")+
+        (title?" · "+title:shapes.length>1?" "+(index+1):"");
       element.append(button);
     }
     for (const [kind,label] of Object.entries(wordAnnotationLabels)) {
@@ -8105,6 +8363,17 @@ function ou(model, options) {
   }
   paper.addEventListener("pointerdown",rememberControl,{signal});
   paper.addEventListener("click",event=>{
+    const button = event.target.closest("button[data-word-shape]");
+    if (!button || pendingChange) return;
+    const position = {
+      paragraph:Number(button.closest("[data-word-index]").dataset.wordIndex),
+      shape:Number(button.dataset.wordShape)
+    };
+    const shape = wordShapeTargets(wordBodyParagraphs(model.imported.xml)[position.paragraph])[position.shape];
+    if (!shape) return;
+    trigger({name:"Властивості фігури",fields:wordShapeSettings(shape),apply:(context,values)=>wordUpdateShape(context,values,position)});
+  },{signal});
+  paper.addEventListener("click",event=>{
     const button = event.target.closest("button[data-word-attachment]");
     if (!button || pendingChange) return;
     const index = Number(button.closest("[data-word-index]").dataset.wordIndex);
@@ -8112,6 +8381,19 @@ function ou(model, options) {
     void wordDownloadEmbedded(model.imported,index,Number(button.dataset.wordAttachment))
       .catch(error=>{ if (!signal.aborted) notify(error.message,true); })
       .finally(()=>{ button.disabled = false; });
+  },{signal});
+  paper.addEventListener("click",event=>{
+    const button = event.target.closest("button[data-word-equation]");
+    if (!button || pendingChange) return;
+    const position = {
+      paragraph:Number(button.closest("[data-word-index]").dataset.wordIndex),
+      equation:Number(button.dataset.wordEquation)
+    };
+    const equation = wordEquations(wordBodyParagraphs(model.imported.xml)[position.paragraph])[position.equation];
+    if (!equation) return;
+    const fields = wordEquationText(equation).map((part,index)=>wordField.text("term"+index,"Фрагмент "+(index+1),part.textContent));
+    fields.push(wordField.multiline("latex","Замінити формулою LaTeX"));
+    trigger({name:"Редагувати формулу",fields,apply:(context,values)=>wordUpdateEquation(context,values,position)});
   },{signal});
   paper.addEventListener("click",event=>{
     const button = event.target.closest("button[data-word-annotation]");
