@@ -5083,25 +5083,28 @@ function wordAnnotationTextNodes(paragraph) {
     !wordLockedControlAncestor(node)));
 }
 
+function wordAnnotationFields(paragraphs) {
+  return paragraphs.flatMap((paragraph,index)=>{
+    if (wordLockedControlAncestor(paragraph)) return [];
+    const nodes = wordAnnotationTextNodes(paragraph);
+    const title = paragraphs.length===1 ? "Текст" : "Абзац "+(index+1);
+    return (nodes.length ? nodes : [null]).map((node,part)=>{
+      const name = "paragraph"+index+(part ? "part"+part : "");
+      const label = title+(nodes.length>1 ? " · фрагмент "+(part+1) : "");
+      return {paragraph,node,name,label};
+    });
+  });
+}
+
 async function wordUpdateAnnotation(context,values,kind,id) {
   const {path,xml,paragraphs} = await wordOpenAnnotation(context.zip,kind,id);
-  for (const [index,paragraph] of paragraphs.entries()) {
-    const text = values["paragraph"+index];
-    if (text==null || wordLockedControlAncestor(paragraph)) continue;
-    const nodes = wordAnnotationTextNodes(paragraph);
-    if (text===nodes.map(node=>node.textContent).join("")) continue;
-    if (!nodes.length) {
-      paragraph.append(wordText(paragraph,text));
-      continue;
-    }
-    const characters = Array.from(text);
-    let offset = 0;
-    for (const [position,node] of nodes.entries()) {
-      const end = position===nodes.length-1 ? characters.length : offset+Array.from(node.textContent).length;
-      node.textContent = characters.slice(offset,end).join("");
+  for (const {paragraph,node,name} of wordAnnotationFields(paragraphs)) {
+    const text = values[name];
+    if (text==null || text===(node?.textContent??"")) continue;
+    if (node) {
+      node.textContent = text;
       node.setAttributeNS(Lg,"xml:space","preserve");
-      offset = end;
-    }
+    } else paragraph.append(wordText(paragraph,text));
   }
   wordStore(context.zip,path,xml);
 }
@@ -7449,10 +7452,7 @@ function ou(model, options) {
     const imported = model.imported;
     void wordOpenAnnotation(imported.zip,kind,id).then(({paragraphs})=>{
       if (signal.aborted || model.imported!==imported || !button.isConnected) return;
-      const fields = paragraphs.flatMap((paragraph,index)=>wordLockedControlAncestor(paragraph) ? [] : [
-        wordField.text("paragraph"+index,paragraphs.length===1 ? "Текст" : "Абзац "+(index+1),
-          wordAnnotationTextNodes(paragraph).map(node=>node.textContent).join(""))
-      ]);
+      const fields = wordAnnotationFields(paragraphs).map(({node,name,label})=>wordField.text(name,label,node?.textContent??""));
       if (!fields.length) throw Error("Текст цієї примітки захищено.");
       trigger({name:wordAnnotationLabels[kind],fields,apply:(context,values)=>wordUpdateAnnotation(context,values,kind,id)});
     }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
