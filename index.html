@@ -3192,7 +3192,7 @@ function $g(t, o) {
         container.setAttribute("role","group");
         container.setAttribute("aria-label",an(wordFind(wordFind(node,"sdtPr"),"alias")) || "Поле Word");
         for (const child of node.children) draw(child,container);
-        if (!container.textContent.trim() && !container.querySelector("img,[data-control],[data-word-sdt]")) {
+        if (!container.textContent.trim() && !container.querySelector('img,[data-control],[data-word-sdt],[data-word-preview="inline"]')) {
           container.dataset.wordEmptyControl = "";
         }
         parent.append(container);
@@ -3217,7 +3217,7 @@ function $g(t, o) {
     }
     for (let h of i) draw(h, r);
     return (
-      r.textContent.trim() || r.querySelector("[data-control], [data-word-sdt], img[data-word-media], br[data-word-page-line]") || (r.textContent = "Вбудований елемент Word"),
+      r.textContent.trim() || r.querySelector('[data-control], [data-word-sdt], [data-word-preview="inline"], img[data-word-media], br[data-word-page-line]') || (r.textContent = "Вбудований елемент Word"),
       !r.querySelector("[data-control]") && r.classList.add("omitted"),
       r
     );
