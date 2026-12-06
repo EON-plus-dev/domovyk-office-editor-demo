@@ -116,6 +116,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .style-select:hover { background: #f3f4fa; }
 .workspace { flex: 1; min-height: 0; overflow: auto; }
 .workspace.word-workspace { padding: 30px 24px 44px; background: radial-gradient(ellipse at 48% 0, #f8f9fd, #eef1f8 90%); }
+.paper [data-word-sdt] > :disabled { pointer-events: none; }
 .paper-wrap { width: min(100%, 769px); margin: 0 auto; }
 .paper-caption { display: flex; align-items: center; justify-content: space-between; color: #6a7691; font-size: 10.5px; font-weight: 700; margin: 0 0 9px 2px; }
 .paper {
@@ -2962,6 +2963,11 @@ function $g(t, o) {
           wordDrawRunImages(node,parent,o);
           return;
         }
+        const container = document.createElement("span");
+        container.dataset.wordSdt = o.contentControls.get(node);
+        for (const child of node.children) draw(child,container);
+        parent.append(container);
+        return;
       }
       if (node.localName === "r") {
         const a = document.createElement("span");
@@ -3067,7 +3073,12 @@ function* wordRenderContent(t,o,u){
     lists.length = 0;
     if (s.localName==="sdt") {
       const content = wordFind(s,"sdtContent");
-      if (content) yield* wordRenderContent(content,o,u);
+      if (content) {
+        const container = document.createElement("div");
+        container.dataset.wordSdt = u.contentControls.get(s);
+        yield* wordRenderContent(content,container,u);
+        o.append(container);
+      }
       continue;
     }
     if (s.localName!=="tbl") continue;
@@ -3244,6 +3255,7 @@ async function iu(t) {
       xml: s,
       paragraphs: [],
       controls: [],
+      contentControls: new Map(Array.from(s.getElementsByTagNameNS(yr,"sdt"),(node,index)=>[node,index])),
       indices: new Map(
         wordBodyParagraphs(s).map((paragraph, index) => [paragraph, index]),
       ),
@@ -3379,6 +3391,12 @@ const wordStyles = {
 };
 
 const word14NS = "http://schemas.microsoft.com/office/word/2010/wordml";
+const wordControlLocks = {
+  unlocked:"Дозволити зміни",
+  sdtLocked:"Захистити поле від видалення",
+  contentLocked:"Захистити вміст",
+  sdtContentLocked:"Захистити поле й вміст"
+};
 
 function wordControlValue(element) {
   if (element.type==="checkbox") return element.checked?"1":"0";
@@ -3433,7 +3451,8 @@ function wordRenderControl(node,model) {
     }));
     if (items.length) {
       field = document.createElement("select");
-      let selected = items.find(item=>item.label===text || item.value===text);
+      let selected = items.find(item=>item.value===an(type,"lastValue")) ??
+        items.find(item=>item.label===text || item.value===text);
       if (!selected) {
         selected = {value:text,label:text};
         items.unshift(selected);
@@ -3463,7 +3482,15 @@ function wordRenderControl(node,model) {
   record.original = wordControlValue(field);
   wordReflectControl(field,record);
   model.controls.push(record);
-  return field;
+  const container = document.createElement("span");
+  container.dataset.wordSdt = model.contentControls.get(node);
+  if (field.disabled || field.contentEditable==="false") {
+    container.tabIndex = 0;
+    container.setAttribute("role","group");
+    container.setAttribute("aria-label",label);
+  }
+  container.append(field);
+  return container;
 }
 
 function wordNumberLabel(value,format) {
@@ -3776,6 +3803,40 @@ function wordFormatSelection(paragraph, selection, operation) {
       if (start===end || (piece.end>start && piece.start<end)) operation(wordChild(piece.run,"rPr"));
     }
   }
+}
+
+async function wordFormattingRecorder({zip,xml}) {
+  const file = zip.file("word/settings.xml");
+  const tracking = file && wordFind(wordXml(await file.async("string")).documentElement,"trackRevisions");
+  if (!tracking || ["0","false","off"].includes(an(tracking))) return (properties,apply)=>apply(properties);
+  let id = 0;
+  for (const node of xml.getElementsByTagNameNS(yr,"*")) {
+    if (node.localName.endsWith("Change") || ["ins","del","cellIns","cellDel","cellMerge"].includes(node.localName)) {
+      id = Math.max(id,Number(an(node,"id"))||0);
+    }
+  }
+  const date = new Date().toISOString();
+  function snapshot(properties) {
+    const previous = properties.cloneNode(true);
+    if (previous.localName==="pPr") {
+      wordFind(previous,"rPr")?.remove();
+      wordFind(previous,"sectPr")?.remove();
+    }
+    return previous;
+  }
+  return (properties,apply)=>{
+    const key = properties.localName+"Change";
+    if (wordFind(properties,key)) return apply(properties);
+    const previous = snapshot(properties);
+    apply(properties);
+    if (snapshot(properties).isEqualNode(previous)) return;
+    wordChild(properties,key,{id:++id,author:"Домовик:офіс",date}).append(previous);
+  };
+}
+
+async function wordRunFormat(context,apply) {
+  const record = await wordFormattingRecorder(context);
+  wordFormatSelection(context.paragraph,context.selection,properties=>record(properties,apply));
 }
 
 function wordInsertRuns(paragraph, selection, ...nodes) {
@@ -4261,10 +4322,40 @@ async function wordComment(context,values) {
   }
 }
 
-function wordReleaseRevisions({xml},accept) {
+const wordRevisionProperties = {
+  rPrChange:"rPr", pPrChange:"pPr", sectPrChange:"sectPr",
+  tblPrChange:"tblPr", tblPrExChange:"tblPrEx", trPrChange:"trPr", tcPrChange:"tcPr",
+  tblGridChange:"tblGrid"
+};
+
+function wordReleasePartRevisions(xml,accept) {
+  let changed = false;
+  for (const [kind,key] of Object.entries(wordRevisionProperties)) {
+    for (const change of Array.from(xml.getElementsByTagNameNS(yr,kind))) {
+      const current = change.parentElement;
+      if (current?.namespaceURI!==yr || current.localName!==key) continue;
+      const previous = wordFind(change,key);
+      if (!accept && !previous) continue;
+      if (!accept) {
+        const keep = key==="pPr" ? ["rPr","sectPr"] : key==="trPr" ? ["ins","del"] :
+          key==="tcPr" ? ["cellIns","cellDel","cellMerge"] : [];
+        for (const child of Array.from(current.children)) {
+          if (child!==change && child.namespaceURI===yr && !keep.includes(child.localName)) child.remove();
+        }
+        const anchor = Array.from(current.children).find(child=>child===change ||
+          (child.namespaceURI===yr && keep.includes(child.localName)));
+        for (const child of Array.from(previous.children)) {
+          if (child.namespaceURI===yr && (keep.includes(child.localName) || child.localName.endsWith("Change"))) continue;
+          current.insertBefore(child,anchor);
+        }
+      }
+      change.remove();
+      changed = true;
+    }
+  }
   for (const kind of ["ins","del"]) {
     for (const node of Array.from(xml.getElementsByTagNameNS(yr,kind))) {
-      if (!Array.from(node.children).some(child=>child.localName==="r")) continue;
+      if (!node.isConnected || !Array.from(node.children).some(child=>child.namespaceURI===yr && child.localName==="r")) continue;
       if (accept===(kind==="ins")) {
         for (const text of Array.from(node.getElementsByTagNameNS(yr,"delText"))) {
           const replacement = wordElement(node,"t",{},[text.textContent]);
@@ -4273,7 +4364,22 @@ function wordReleaseRevisions({xml},accept) {
         }
         node.replaceWith(...node.children);
       } else node.remove();
+      changed = true;
     }
+  }
+  return changed;
+}
+
+async function wordReleaseRevisions({xml,zip},accept) {
+  wordReleasePartRevisions(xml,accept);
+  const contentTypes = await wordPart(zip,"[Content_Types].xml");
+  for (const override of contentTypes.documentElement.children) {
+    const type = override.getAttribute("ContentType");
+    if (!/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.(?:header|footer|footnotes|endnotes|comments)\+xml$/.test(type)) continue;
+    const path = wordResolvePart(tu,override.getAttribute("PartName"));
+    if (!zip.file(path)) continue;
+    const part = await wordPart(zip,path);
+    if (wordReleasePartRevisions(part,accept)) wordStore(zip,path,part);
   }
 }
 
@@ -4322,12 +4428,17 @@ function wordFindReplace({xml},values) {
   if (!changed) throw Error("Текст не знайдено.");
 }
 
-function wordParagraphStyle({paragraph},style) {
-  wordChild(wordChild(paragraph,"pPr"),"pStyle",{val:style});
+async function wordParagraphFormatChange(context,apply) {
+  const record = await wordFormattingRecorder(context);
+  record(wordChild(context.paragraph,"pPr"),apply);
+}
+
+function wordParagraphStyle(context,style) {
+  return wordParagraphFormatChange(context,prop=>wordChild(prop,"pStyle",{val:style}));
 }
 
 function wordTextStyle(context,values) {
-  wordFormatSelection(context.paragraph,context.selection,prop=>{
+  return wordRunFormat(context,prop=>{
     for (const [field,key] of Object.entries({
       bold:"b",italic:"i",strike:"strike",doubleStrike:"dstrike",caps:"caps",smallCaps:"smallCaps",
       shadow:"shadow",outline:"outline",hidden:"vanish",rightToLeft:"rtl",emboss:"emboss",imprint:"imprint",noProof:"noProof"
@@ -4350,8 +4461,11 @@ function wordTextStyle(context,values) {
   });
 }
 
-function wordParagraphFormat({paragraph},values) {
-  const prop = wordChild(paragraph,"pPr");
+function wordParagraphFormat(context,values) {
+  return wordParagraphFormatChange(context,prop=>wordSetParagraphFormat(prop,values));
+}
+
+function wordSetParagraphFormat(prop,values) {
   if (values.alignment) wordChild(prop,"jc",{val:values.alignment});
   const convert = (keys,scale)=>Object.fromEntries(keys.filter(key=>values[key]!=="").map(key=>[key,Math.round(Number(values[key])*scale)]));
   const spacing = convert(["before","after"],20);
@@ -4591,6 +4705,24 @@ function wordControl({paragraph,selection,xml},values) {
   }
   const content = wordElement(paragraph,"sdtContent",{},[wordText(paragraph,value)]);
   wordInsertRuns(paragraph,selection,wordElement(paragraph,"sdt",{},[properties,content]));
+}
+
+function wordUpdateControl({xml},values) {
+  const control = xml.getElementsByTagNameNS(yr,"sdt")[values.control];
+  if (!control) throw Error("Виберіть поле форми в документі.");
+  const properties = wordChild(control,"sdtPr");
+  if (values.remove) {
+    if (["sdtLocked","sdtContentLocked"].includes(an(wordFind(properties,"lock")))) {
+      throw Error("Зніміть захист поля від видалення.");
+    }
+    const content = wordFind(control,"sdtContent");
+    control.replaceWith(...Array.from(content?.children??[]));
+    return;
+  }
+  for (const [key,value] of [["alias",values.title.trim()],["tag",values.tag.trim()],["lock",values.lock]]) {
+    if (value && value!=="unlocked") wordChild(properties,key,{val:value});
+    else wordFind(properties,key)?.remove();
+  }
 }
 
 async function wordSaveStyle(context,values) {
@@ -5737,7 +5869,7 @@ function wordGroups() {
   const {text,number,color,choice,check,multiline} = wordField;
   const opt = (group,name,apply)=>build(name,group,apply);
   const restyle = (label,key,properties)=>{
-    return change(label,ctx=>wordFormatSelection(ctx.paragraph,ctx.selection,p=>{
+    return change(label,ctx=>wordRunFormat(ctx,p=>{
       const current = wordFind(p,key);
       const toggle = current && !["none","0","false"].includes(an(current));
       wordChild(p,key,{val:toggle?key==="u"?"none":"0":properties});
@@ -5782,7 +5914,11 @@ function wordGroups() {
         if (v.font) wordChild(wordChild(run,"rPr"),"rFonts",{ascii:v.font,hAnsi:v.font});
         wordInsertRuns(ctx.paragraph,ctx.selection,run);
       }),
-      opt("control","Поле форми",wordControl)
+      opt("control","Поле форми",wordControl),
+      build("Властивості поля форми",[
+        text("title","Назва поля"),text("tag","Тег поля"),choice("lock","Захист",wordControlLocks),
+        check("remove","Зняти поле, залишивши вміст")
+      ],wordUpdateControl)
     ],[
       change("Розрив сторінки",ctx=>pageBreak(ctx,"page")),change("Розрив колонки",ctx=>pageBreak(ctx,"column")),
       change("М’який перенос",ctx=>pageBreak(ctx,"textWrapping")),
@@ -5796,20 +5932,24 @@ function wordGroups() {
     "Формат":[[
       restyle("Жирний","b","1"),restyle("Курсив","i","1"),restyle("Підкреслення","u","single"),restyle("Закреслення","strike","1"),
       opt("text","Шрифт і ефекти",wordTextStyle),
-      change("Очистити форматування",ctx=>wordFormatSelection(ctx.paragraph,ctx.selection,p=>p.remove()))
+      change("Очистити форматування",ctx=>wordRunFormat(ctx,prop=>{
+        for (const child of Array.from(prop.children)) {
+          if (child.localName!=="rPrChange" || child.namespaceURI!==yr) child.remove();
+        }
+      }))
     ],[
       opt("paragraph","Абзац",wordParagraphFormat),
       build("Застосувати стиль",[choice("style","Стиль",wordStyles),text("custom","Ідентифікатор іншого стилю")],(ctx,v)=>wordParagraphStyle(ctx,v.custom||v.style)),
       opt("style","Створити або змінити стиль",wordSaveStyle),
-      opt("border","Межі абзацу",(ctx,v)=>wordTableBorders(wordChild(ctx.paragraph,"pPr"),"pBdr",v)),
-      opt("tab","Позиція табуляції",({paragraph},v)=>{
-        const tabs = wordChild(wordChild(paragraph,"pPr"),"tabs");
+      opt("border","Межі абзацу",(ctx,v)=>wordParagraphFormatChange(ctx,prop=>wordTableBorders(prop,"pBdr",v))),
+      opt("tab","Позиція табуляції",(ctx,v)=>wordParagraphFormatChange(ctx,prop=>{
+        const tabs = wordChild(prop,"tabs");
         const pos = Math.round(Number(v.position)*566.92913);
         const existing = Array.from(tabs.children).find(node=>Number(an(node,"pos"))===pos);
         const entry = wordElement(tabs,"tab",{val:v.align,pos,leader:v.leader});
         if (existing) existing.replaceWith(entry);
         else tabs.append(entry);
-      })
+      }))
     ],[
       opt("list","Маркери й нумерація",wordList),
       change("Зняти нумерацію",({paragraph})=>wordFind(wordFind(paragraph,"pPr"),"numPr")?.remove())
@@ -5878,8 +6018,8 @@ function wordGroups() {
       opt("revision","Вставити як виправлення",(ctx,v)=>wordRevision(ctx,v,"ins")),
       build("Позначити видалення",fields.revision.slice(0,1),(ctx,v)=>wordRevision(ctx,v,"del"))
     ],[
-      change("Прийняти всі текстові виправлення",ctx=>wordReleaseRevisions(ctx,true)),
-      change("Відхилити всі текстові виправлення",ctx=>wordReleaseRevisions(ctx,false)),
+      change("Прийняти всі зміни тексту й форматування",ctx=>wordReleaseRevisions(ctx,true)),
+      change("Відхилити всі зміни тексту й форматування",ctx=>wordReleaseRevisions(ctx,false)),
       build("Дозволена область редагування",[text("user","Користувач (порожнє поле — усі)")],wordEditableRange)
     ]],
     "Вигляд":[[
@@ -6201,6 +6341,7 @@ function ou(model, options) {
   let scale = model.scale || 100;
   let generation = 0;
   let selectedBlock = 0;
+  let selectedControl = null;
   let textChangedSinceCommand = false;
   const history = model.wordHistory ??= {undo:[],redo:[]};
   const pictureSelection = wordPictureSelection(shell,paper,signal,(image,factor)=>{
@@ -6242,6 +6383,7 @@ function ou(model, options) {
 
   function render(focus = false) {
     const display = ++generation;
+    selectedControl = null;
     pictureSelection.select(null);
     tableSelection.clear();
     paper.innerHTML = model.html;
@@ -6410,10 +6552,25 @@ function ou(model, options) {
       const pageModel = model.imported?.xml;
       const openSelection = selection;
       const openBlock = selectedBlock;
+      const openControl = selectedControl;
+      const updatingControl = command.apply===wordUpdateControl;
+      const control = updatingControl && openControl!==null &&
+        model.imported?.xml.getElementsByTagNameNS(yr,"sdt")[openControl];
+      if (updatingControl && !control) {
+        notify("Виберіть поле форми в документі.",true);
+        return;
+      }
+      const properties = control && wordFind(control,"sdtPr");
+      const controlFields = {
+        title:an(wordFind(properties,"alias"))??"",
+        tag:an(wordFind(properties,"tag"))??"",
+        lock:an(wordFind(properties,"lock"))??"unlocked"
+      };
       const page = isPageCommand && pageModel
         ? wordPageFields(wordSection(wordBodyParagraphs(pageModel)[openSelection?.index??openBlock],hr(pageModel,"body"),false))
         : {};
       const fields = command.fields.map(field=>{
+        if (updatingControl && Object.hasOwn(controlFields,field.name)) return {...field,value:controlFields[field.name]};
         if (command.name==="Посилання" && field.name==="text") return {...field,value:selection?.text||""};
         if (command.ui && field.name==="scale") return {...field,value:scale};
         if (isPageCommand && Object.hasOwn(page,field.name)) {
@@ -6425,6 +6582,7 @@ function ou(model, options) {
       panel = wordPanel(shell,{...command,fields},async values=>{
         selection = openSelection;
         selectedBlock = openBlock;
+        if (updatingControl) values.control = openControl;
         if (isPageCommand) {
           for (const field of fields) if (String(field.value??"")===values[field.name]) values[field.name] = "";
         }
@@ -6452,13 +6610,19 @@ function ou(model, options) {
   styleChoice.addEventListener("change",()=>void perform({apply:ctx=>wordParagraphStyle(ctx,styleChoice.value)}).catch(error=>notify(error.message,true)));
   quick.append(styleChoice);
   for (const [icon,alignment,label] of [["left","left","Ліворуч"],["center","center","По центру"],["right","right","Праворуч"]]) {
-    const button = Dr(icon,label,()=>void perform({apply:({paragraph})=>wordChild(wordChild(paragraph,"pPr"),"jc",{val:alignment})}).catch(error=>notify(error.message,true)));
+    const button = Dr(icon,label,()=>void perform({apply:ctx=>wordParagraphFormatChange(ctx,prop=>wordChild(prop,"jc",{val:alignment}))}).catch(error=>notify(error.message,true)));
     button.addEventListener("mousedown",event=>event.preventDefault());
     quick.append(button);
   }
 
   document.addEventListener("selectionchange",remember,{signal});
+  function rememberControl(event) {
+    const control = event.target.closest("[data-word-sdt]");
+    selectedControl = control ? Number(control.dataset.wordSdt) : null;
+  }
+  paper.addEventListener("pointerdown",rememberControl,{signal});
   paper.addEventListener("focusin",event=>{
+    if (event.target!==paper) rememberControl(event);
     const block = event.target.closest("[data-word-index]");
     if (block) selectedBlock = Number(block.dataset.wordIndex);
   },{signal});
