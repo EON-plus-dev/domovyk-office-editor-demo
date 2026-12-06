@@ -3867,15 +3867,7 @@ async function wordFormattingRecorder({zip,xml}) {
     const before = properties.cloneNode(true);
     apply(properties);
     // A later rejection must undo the recorded formatting and keep this edit.
-    const names = new Set([...before.children,...properties.children]
-      .filter(node=>node.namespaceURI===yr && node!==revision && node.localName!==revision.localName)
-      .map(node=>node.localName));
-    for (const name of names) {
-      const current = wordFind(properties,name);
-      if (current?.isEqualNode(wordFind(before,name)??null) || (!current && !wordFind(before,name))) continue;
-      if (current) wordChild(previous,name).replaceWith(current.cloneNode(true));
-      else wordFind(previous,name)?.remove();
-    }
+    wordReapplyFormatting(before,properties,previous);
   };
   let id = 0;
   for (const node of xml.getElementsByTagNameNS(yr,"*")) {
@@ -3897,6 +3889,47 @@ async function wordFormattingRecorder({zip,xml}) {
     if (snapshot(properties).isEqualNode(previous)) return;
     wordChild(properties,key,{id:++id,author:"Домовик:офіс",date}).append(previous);
   };
+}
+
+function wordReapplyFormatting(before,after,previous) {
+  for (const attribute of before?.attributes??[]) {
+    if (!after.hasAttributeNS(attribute.namespaceURI,attribute.localName)) {
+      previous.removeAttributeNS(attribute.namespaceURI,attribute.localName);
+    }
+  }
+  for (const attribute of after.attributes) {
+    if (before?.getAttributeNS(attribute.namespaceURI,attribute.localName)!==attribute.value) {
+      previous.setAttributeNS(attribute.namespaceURI,attribute.name,attribute.value);
+    }
+  }
+  const grouped = node=>Array.from(node?.children??[]).reduce((groups,child)=>{
+    const key = `${child.namespaceURI}:${child.localName}`;
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(child);
+    return groups;
+  },new Map());
+  const oldGroups = grouped(before);
+  const newGroups = grouped(after);
+  const originalGroups = grouped(previous);
+  for (const key of new Set([...oldGroups.keys(),...newGroups.keys()])) {
+    const former = oldGroups.get(key)??[];
+    const current = newGroups.get(key)??[];
+    if (former.length===current.length && current.every((node,index)=>node.isEqualNode(former[index]))) continue;
+    const original = originalGroups.get(key)??[];
+    if (former.length<=1 && current.length===1 && original.length===1 &&
+        Array.from(current[0].childNodes).every(node=>node.nodeType===Node.ELEMENT_NODE)) {
+      wordReapplyFormatting(former[0],current[0],original[0]);
+      continue;
+    }
+    const anchor = original.at(-1)?.nextSibling;
+    for (const node of original) node.remove();
+    for (const node of current) {
+      const copy = node.cloneNode(true);
+      if (anchor) previous.insertBefore(copy,anchor);
+      else if (node.namespaceURI===yr && current.length===1) wordChild(previous,node.localName).replaceWith(copy);
+      else previous.append(copy);
+    }
+  }
 }
 
 async function wordRunFormat(context,apply) {
