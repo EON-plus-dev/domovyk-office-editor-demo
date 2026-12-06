@@ -4432,16 +4432,6 @@ function wordReleaseTableRevisions(xml,accept) {
   for (const table of affected) {
     if (table.localName==="tbl" && !table.getElementsByTagNameNS(yr,"tr").length) table.replaceWith(wordElement(table,"p"));
   }
-  for (const marker of Array.from(xml.getElementsByTagNameNS(yr,"cellMerge"))) {
-    const properties = marker.parentElement;
-    if (properties?.namespaceURI!==yr || properties.localName!=="tcPr" || properties.parentElement?.localName!=="tc") continue;
-    wordRequireEditableControlContent(marker);
-    const mode = an(marker,accept ? "vMerge" : "vMergeOrig");
-    if (mode==="cont") wordChild(properties,"vMerge",{val:"continue"});
-    else wordFind(properties,"vMerge")?.remove();
-    marker.remove();
-    changed = true;
-  }
   return changed;
 }
 
