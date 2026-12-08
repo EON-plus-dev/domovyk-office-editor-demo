@@ -8828,7 +8828,7 @@ function ou(model, options) {
   },{signal});
   shell.addEventListener("keydown",event=>{
     if (!(event.ctrlKey||event.metaKey) || event.altKey) return;
-    const key = event.key.toLowerCase();
+    const key = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : event.code.replace(/^Key/,"").toLowerCase();
     const inPaper = paper.contains(event.target);
     if (inPaper && ["b","i","u"].includes(key)) {
       event.preventDefault();
@@ -9528,7 +9528,7 @@ async function performStructure(kind){if(structureBusy)return;closePanel();range
   j.addEventListener("contextmenu",()=>{dragStart=null;});
   j.addEventListener("keydown",event=> {
     if (C || !event.target.matches("td")) return;
-    const key = event.key.toLowerCase();
+    const key = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : event.code.replace(/^Key/,"").toLowerCase();
     if ((event.ctrlKey || event.metaKey) && ["z","y","b","i","u","c","x"].includes(key)) {
       event.preventDefault();
       if (key === "z" || key === "y") restore(key === "y" || event.shiftKey);
