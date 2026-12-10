@@ -343,6 +343,25 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-picture-selection [data-corner="ne"]{left:100%;top:0;cursor:nesw-resize;}
 .word-picture-selection [data-corner="sw"]{left:0;top:100%;cursor:nesw-resize;}
 .word-picture-selection [data-corner="se"]{left:100%;top:100%;cursor:nwse-resize;}
+.word-picture-selection .word-object-tools{position:absolute;left:0;top:calc(100% + 10px);display:flex;align-items:center;gap:6px;padding:4px 6px;background:#fff;border:1px solid #d5dae6;border-radius:6px;box-shadow:0 4px 14px #13214a1f;pointer-events:auto;white-space:nowrap;font-size:12px;color:#273148;}
+.word-picture-selection .word-object-tools label{display:flex;align-items:center;gap:4px;}
+.word-picture-selection .word-object-tools select{font:inherit;padding:2px 4px;}
+.word-picture-selection .word-object-tools button{position:static;width:auto;height:auto;padding:2px 8px;border:1px solid #d5dae6;border-radius:4px;transform:none;font:inherit;cursor:pointer;}
+.paper [data-word-picture-path]{cursor:pointer;touch-action:none;}
+.paper [data-word-picture-path].word-object-moving{opacity:.45;}
+.paper [data-word-wrap="square"],.paper [data-word-wrap="tight"],.paper [data-word-wrap="through"]{float:left;display:block;margin:0 12px 6px 0;}
+.paper [data-word-wrap="topBottom"]{display:block;margin:6px 0;}
+.paper [data-word-wrap="behind"],.paper [data-word-wrap="front"]{position:absolute;margin:0;}
+.paper [data-word-wrap="behind"]{z-index:-1;}
+.paper [data-word-wrap="front"]{z-index:2;}
+.paper [data-word-index]:has([data-word-wrap="behind"]){isolation:isolate;}
+.paper.imported-docx{position:relative;}
+.paper [data-word-story]{position:absolute;color:#6a7691;font-size:12px;line-height:1.4;pointer-events:none;}
+.paper [data-word-story="header"]{border-bottom:1px dashed #dde2ec;}
+.paper [data-word-story="footer"]{border-top:1px dashed #dde2ec;}
+.excel-panel .word-advanced-fields{grid-column:1/-1;}
+.excel-panel .word-advanced-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.excel-panel .word-advanced-fields>summary{cursor:pointer;font-weight:600;margin-bottom:8px;}
 @media(max-width:600px){.word-command-panel{max-height:64vh;} .word-ribbon-group{grid-auto-columns:127px;grid-template-rows:repeat(2,40px);} .excel-ribbon-group{grid-auto-columns:132px;}}
 </style>
 </head>
@@ -5547,7 +5566,7 @@ function wordNamedFields() {
     page:[choice("orientation","Орієнтація",wordKeep(["portrait","landscape"])),number("width","Ширина, см","",5,55,"0.01"),number("height","Висота, см","",5,55,"0.01"),...Object.entries({top:"Верхнє",bottom:"Нижнє",left:"Ліве",right:"Праве",header:"Відступ колонтитула вгорі",footer:"Відступ колонтитула внизу",gutter:"Поле на палітурку"}).map(([key,title])=>number(key,title+", см","",0,25,"0.01"))],
     columns:[number("count","Кількість колонок","2",1,12),number("gap","Проміжок, см","1.25",0,20,"0.01"),check("rule","Лінія між колонками"),text("custom","Окремі ширини в см через кому")],
     section:[choice("type","Початок секції",["nextPage","continuous","evenPage","oddPage","nextColumn"]),choice("valign","Вирівнювання сторінки",{top:"Зверху",center:"По центру",bottom:"Знизу",both:"За висотою"}),check("bidi","Розмітка справа наліво"),check("noEndnote","Не друкувати кінцеві примітки цієї секції")],
-    pageNumber:[number("start","Початковий номер","1",0,999999),choice("format","Формат",["decimal","upperRoman","lowerRoman","upperLetter","lowerLetter"])],
+    pageNumber:[choice("position","Де показувати",{footer:"Внизу сторінки",header:"Угорі сторінки"}),choice("alignment","Вирівнювання",{center:"По центру",left:"Ліворуч",right:"Праворуч"}),choice("format","Формат",["decimal","upperRoman","lowerRoman","upperLetter","lowerLetter"]),number("start","Початковий номер","1",0,999999)],
     lines:[number("step","Позначати кожен рядок із кроком","1",1,100),number("start","Перший номер","1",0,999999),number("distance","Відступ, см","0.5",0,20,"0.1"),choice("restart","Поновлення",{newPage:"Кожна сторінка",newSection:"Кожна секція",continuous:"Наскрізне"})],
     story:[choice("variant","Сторінки",variant),multiline("text","Текст"),choice("alignment","Вирівнювання",align),check("page","Вставити номер сторінки")],
     link:[text("target","URL або #назва_закладки"),text("text","Текст посилання"),text("tooltip","Підказка")],
@@ -5567,7 +5586,7 @@ function wordNamedFields() {
     style:[text("id","Ідентифікатор стилю"),text("name","Назва стилю"),choice("type","Тип",{paragraph:"Стиль абзацу",character:"Символьний стиль",table:"Стиль таблиці"}),text("based","Батьківський стиль","Normal"),text("font","Шрифт"),number("size","Розмір, пт","",1,200,"0.5"),color("color","Колір","#222222"),check("bold","Жирний"),check("italic","Курсив"),choice("alignment","Вирівнювання",align)],
     template:[multiline("values","Підстановки у форматі ключ=текст"),text("open","Відкривальні дужки","{{"),text("close","Закривальні дужки","}}"),check("styles","Залишити оформлення шаблону",true),check("trim","Дозволити пробіли біля ключа",true),check("pages","Оцінити номери сторінок")],
     html:[multiline("html","Вихідний HTML"),choice("placement","Куди вставити",{blocks:"Окремі блоки",inline:"У поточний абзац"}),multiline("stylesheet","Додаткові стилі CSS"),multiline("styleMap","Відповідність селекторів стилям Word (JSON)"),text("baseUrl","Базова адреса для посилань"),number("maxImageWidth","Максимальна ширина рисунка, пікселі","",1),multiline("images","Зображення за адресами з HTML (JSON)"),choice("notes","Розташування приміток",{footnotes:"Внизу сторінки",endnotes:"Наприкінці документа"}),text("author","Автор виправлень HTML"),text("date","Дата виправлень (ISO 8601)")],
-    shape:[choice("type","Фігура",{rectangle:"Прямокутник",roundedRectangle:"Заокруглений прямокутник",ellipse:"Еліпс",triangle:"Трикутник",diamond:"Ромб",line:"Лінія",rightArrow:"Стрілка",star5:"П’ятикутна зірка",hexagon:"Шестикутник",flowChartProcess:"Блок процесу"}),...dimensions,color("fill","Заливка","#C4B5FD"),color("line","Контур","#4338CA"),text("text","Напис"),text("alt","Альтернативний опис"),text("preset","Інший ідентифікатор фігури OOXML"),multiline("options","Додаткові параметри фігури (JSON)")],
+    shape:[choice("type","Фігура",{rectangle:"Прямокутник",roundedRectangle:"Заокруглений прямокутник",ellipse:"Еліпс",triangle:"Трикутник",diamond:"Ромб",line:"Лінія",rightArrow:"Стрілка",star5:"П’ятикутна зірка",hexagon:"Шестикутник",flowChartProcess:"Блок процесу"}),...dimensions,color("fill","Заливка","#C4B5FD"),color("line","Контур","#4338CA"),{...text("text","Напис"),hint:"Текст усередині фігури. Можна залишити порожнім."},{...text("alt","Альтернативний опис"),hint:"Для програм читання з екрана. Необов’язково.",advanced:true},{...text("preset","Інший ідентифікатор фігури OOXML"),hint:"Лише якщо потрібна фігура, якої немає в списку, наприклад cloud. Інакше залиште порожнім.",advanced:true},{...multiline("options","Додаткові параметри фігури (JSON)"),hint:"Для розробників. Зазвичай залишайте порожнім.",advanced:true}],
     shapeGroup:[choice("kind","Тип",{group:"Група",canvas:"Полотно"}),multiline("children","Фігури та з’єднувачі (JSON)",JSON.stringify([{id:"a",type:"rectangle",transformation:{width:108,height:38},text:"Початок",fill:"C4B5FD"},{id:"b",type:"ellipse",transformation:{width:108,height:38,offset:{left:155}},text:"Кінець",fill:"C4B5FD"},{type:"connector",from:"a",to:"b",line:{endArrow:"triangle"}}],null,2)),multiline("options","Додаткові параметри групи (JSON)")],
     watermark:[choice("action","Дія",{set:"Встановити або замінити",remove:"Видалити"}),choice("variant","Колонтитул",["default","first","even"]),choice("kind","Тип",{text:"Текст",image:"Зображення"}),text("text","Напис","ЧЕРНЕТКА"),text("font","Шрифт водяного знака"),number("fontSize","Розмір шрифту, пт","",1,500),check("bold","Жирний"),check("italics","Курсив"),file("image","Файл зображення","image/png,image/jpeg,image/gif,image/bmp"),text("title","Опис зображення"),check("washout","Освітлити зображення",true),color("color","Колір","#71717A"),number("opacity","Непрозорість, %","30",0,100),choice("layout","Напрям",{diagonal:"Навскіс",horizontal:"Горизонтально"}),number("rotation","Поворот, градуси","",0,359),number("textWidth","Ширина напису, пт","",1,2000),number("textHeight","Висота напису, пт","",1,2000),...dimensions],
     chart:[choice("type","Тип",{column:"Стовпчаста",bar:"Смугова",line:"Лінійна",area:"З областями",pie:"Кругова",doughnut:"Кільцева",radar:"Пелюсткова",scatter:"Точкова",bubble:"Бульбашкова",pieOfPie:"Вторинна кругова",barOfPie:"Кругова зі смугою",stock:"Біржова"}),text("title","Назва діаграми"),text("categories","Категорії через кому","Січень, Лютий, Березень"),check("dates","Категорії є датами у форматі РРРР-ММ-ДД"),multiline("series","Ряди у форматі назва=1,2,3","Сума=10,15,12"),...dimensions,multiline("options","Власні параметри та дані діаграми (JSON)")],
@@ -7646,7 +7665,21 @@ function wordTableSelection(paper,workspace,signal) {
       wordCopyTableCells(event,range.table,range);
     }
   },{signal});
-  return {clear,selected:()=>range};
+  function copy(table) {
+    if (!range || range.table!==table) {
+      const grid = wordTableGrid(table);
+      const cells = new Set(Array.from(grid.values()).filter(box=>!box.cell.hasAttribute("data-word-grid-gap")));
+      if (!cells.size) return false;
+      const boxes = Array.from(cells);
+      range = {cells,grid,table,anchor:boxes[0].cell,top:Math.min(...boxes.map(box=>box.top)),bottom:Math.max(...boxes.map(box=>box.bottom)),
+        left:Math.min(...boxes.map(box=>box.left)),right:Math.max(...boxes.map(box=>box.right))};
+      mark(new Set(boxes.map(box=>box.cell)));
+    }
+    paper.focus({preventScroll:true});
+    document.getSelection().removeAllRanges();
+    return document.execCommand("copy");
+  }
+  return {clear,copy,selected:()=>range};
 }
 
 function wordClipboardMarker(paragraph,offset,anchor,marker) {
@@ -8109,6 +8142,7 @@ const ribbonIcons = {
   mergeRight:'M3 5h18v14H3zM7 12h10m-3-3 3 3-3 3',
   splitCell:'M3 5h18v14H3zm9 0v14M6 12h3m6 0h3',
   removeTable:'M3 4h18v16H3zM3 9h18M9 4v5m6-5v5m-6 3 6 5m0-5-6 5',
+  copyTable:'M8 8h13v13H8zM8 13h13M13 8v13M3 16V3h13',
   contents:'M5 3h14v18H5zm3 5h8m-8 4h8m-8 4h5',
   note:'M4 5h16M4 9h12M4 13h7m3 2 2-1v6m-2 0h4',
   endnote:'M4 5h16M4 9h12M4 13h7m1 3h7m-3-3 3 3-3 3',
@@ -8141,7 +8175,8 @@ function wordGroups() {
       wordChild(p,key,{val:toggle?key==="u"?"none":"0":properties});
     }),icon);
   };
-  const pageBreak = ({paragraph,selection},kind)=>wordInsertRuns(paragraph,selection,wordElement(paragraph,"r",{},[wordElement(paragraph,"br",{type:kind})]));
+  const pageBreak = (context,kind)=>kind==="page" ? wordPageBreak(context) :
+    wordInsertRuns(context.paragraph,context.selection,wordElement(context.paragraph,"r",{},[wordElement(context.paragraph,"br",{type:kind})]));
   const align = ["left","center","right","both"];
   const borders = fields.border;
   return {
@@ -8233,7 +8268,7 @@ function wordGroups() {
         } else wordAttributes(cols,{equalWidth:"1"});
       }),
       opt("lines","Номери рядків",({section},v)=>wordChild(section,"lnNumType",{countBy:v.step,start:v.start,distance:Math.round(Number(v.distance)*566.92913),restart:v.restart})),
-      opt("pageNumber","Нумерація сторінок",({section},v)=>wordChild(section,"pgNumType",{start:v.start,fmt:v.format}))
+      opt("pageNumber","Нумерація сторінок",wordPageNumbers)
     ],[
       opt("story","Верхній колонтитул",(ctx,v)=>wordStory(ctx,v,"header"),"header"),opt("story","Нижній колонтитул",(ctx,v)=>wordStory(ctx,v,"footer"),"footer"),
       build("Рамка сторінки",[...borders,choice("display","Сторінки",{allPages:"Усі",firstPage:"Перша",notFirstPage:"Крім першої"}),choice("from","Відлік від",{page:"Краю сторінки",text:"Краю тексту"})],(ctx,v)=>{
@@ -8242,7 +8277,10 @@ function wordGroups() {
       },"border"),
       opt("theme","Тема документа",wordDocumentTheme),
       opt("fonts","Вбудувати шрифти",wordEmbedFont),
-      build("Колір сторінки",[color("color","Колір","#FFFFFF")],({xml},v)=>wordAttributes(wordChild(xml.documentElement,"background"),{color:wordColor(v.color)}),"color"),
+      build("Колір сторінки",[color("color","Колір","#FFFFFF")],async(ctx,v)=>{
+        wordAttributes(wordChild(ctx.xml.documentElement,"background"),{color:wordColor(v.color)});
+        await wordSettings(ctx,settings=>wordChild(settings,"displayBackgroundShape"));
+      },"color"),
       opt("watermark","Водяний знак",wordWatermark)
     ]],
     "Таблиця":[[
@@ -8253,7 +8291,8 @@ function wordGroups() {
       ...[["Додати рядок вище","rowBefore","rowAbove"],["Додати рядок нижче","rowAfter","rowBelow"],["Видалити рядок","removeRow","removeRow"],["Додати стовпець ліворуч","columnBefore","columnBefore"],["Додати стовпець праворуч","columnAfter","columnAfter"],["Видалити стовпець","removeColumn","removeColumn"]].map(([label,key,icon])=>change(label,ctx=>wordTableChange(ctx,key),icon)),
       {name:"Об’єднати виділені клітинки",icon:"mergeCells",action:"mergeTableSelection"},
       change("Об’єднати з клітинкою праворуч",ctx=>wordTableMerge(ctx,false),"mergeRight"),change("Роз’єднати клітинку",ctx=>wordTableMerge(ctx,true),"splitCell"),
-      change("Видалити таблицю",ctx=>wordTableChange(ctx,"removeTable"),"removeTable")
+      change("Видалити таблицю",ctx=>wordTableChange(ctx,"removeTable"),"removeTable"),
+      {name:"Копіювати таблицю",icon:"copyTable",action:"copyTable"}
     ]],
     "Посилання":[[
       opt("contents","Автоматичний зміст",(ctx,v)=>{
@@ -8335,7 +8374,19 @@ function wordPanel(host, command, submit, dismiss) {
       hint.textContent = field.hint;
       label.append(hint);
     }
-    area.append(label);
+    if (field.advanced) {
+      let advanced = area.querySelector(".word-advanced-grid");
+      if (!advanced) {
+        const details = document.createElement("details");
+        details.className = "word-advanced-fields";
+        details.innerHTML = "<summary>Розширені параметри</summary>";
+        advanced = document.createElement("div");
+        advanced.className = "word-advanced-grid";
+        details.append(advanced);
+        area.append(details);
+      }
+      advanced.append(label);
+    } else area.append(label);
   }
   form.addEventListener("submit",async event=>{
     event.preventDefault();
@@ -8514,15 +8565,11 @@ function wordDrawRunImages(node,host,model) {
     image.dataset.wordPreview = "";
     image.dataset.wordMedia = file;
     if (layout?.localName==="inline") image.dataset.wordInlineImage = "";
+    else if (layout) image.dataset.wordWrap = wordDrawingWrap(layout);
     const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
     wordSetPictureExtent(image,extent);
     if (layout && !wordLockedControlAncestor(layout) && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
-      const path = [];
-      for (let part=layout;part?.parentElement;part=part.parentElement) {
-        if (part.namespaceURI===yr && part.localName==="p") break;
-        path.unshift(Array.from(part.parentElement.children).indexOf(part));
-      }
-      image.dataset.wordPicturePath = path.join(".");
+      image.dataset.wordPicturePath = wordDrawingPath(layout);
       image.tabIndex = 0;
       image.draggable = false;
     }
@@ -8546,7 +8593,7 @@ function wordDrawRunImages(node,host,model) {
   }
   for (const shape of node.getElementsByTagNameNS(wordShapeNS,"wsp")) {
     const {top,frame,transform,fill,line,text,preset,metadata} = wordShapeDetails(shape);
-    if (!top || !frame || !["rect","roundRect","ellipse","triangle","diamond"].includes(preset)) continue;
+    if (!top || !frame || !Object.hasOwn(wordShapeClips,preset)) continue;
     const preview = document.createElement("span");
     preview.dataset.wordPreview = "inline";
     preview.contentEditable = "false";
@@ -8555,14 +8602,125 @@ function wordDrawRunImages(node,host,model) {
     const color = wordShapeColor(fill)?.getAttribute("val");
     const outline = wordShapeColor(line)?.getAttribute("val");
     const radius = {ellipse:"50%",roundRect:"12%"}[preset];
-    const clip = {triangle:"polygon(50% 0,100% 100%,0 100%)",diamond:"polygon(50% 0,100% 50%,50% 100%,0 50%)"}[preset];
+    const clip = wordShapeClips[preset];
+    const height = Number(frame.getAttribute("cy"))/9525;
     Object.assign(preview.style,{display:"inline-grid",placeItems:"center",verticalAlign:"middle",overflow:"hidden",
-      width:Number(frame.getAttribute("cx"))/9525+"px",height:Number(frame.getAttribute("cy"))/9525+"px",maxWidth:"100%",
-      background:color?"#"+color:"transparent",border:outline?"1px solid #"+outline:"",borderRadius:radius??"",clipPath:clip??"",
+      width:Number(frame.getAttribute("cx"))/9525+"px",height:Math.max(preset==="line"?2:1,height)+"px",maxWidth:"100%",
+      background:color?"#"+color:"transparent",border:outline?"1px solid #"+outline:"",borderRadius:radius??"",clipPath:clip,
       rotate:Number(transform?.getAttribute("rot")??0)/60000+"deg"});
+    if (preset==="line") Object.assign(preview.style,{border:"",background:height<4?"#"+(outline??"4338CA"):
+      "linear-gradient(to top right,transparent calc(50% - 1px),#"+(outline??"4338CA")+" calc(50% - 1px),#"+(outline??"4338CA")+" calc(50% + 1px),transparent calc(50% + 1px))"});
     preview.textContent = text.map(part=>part.textContent).join("");
+    const layout = wordPictureLayout(shape);
+    if (layout?.localName==="anchor") preview.dataset.wordWrap = wordDrawingWrap(layout);
+    if (layout && !wordLockedControlAncestor(layout)) {
+      preview.dataset.wordPicturePath = wordDrawingPath(layout);
+      preview.tabIndex = 0;
+    }
     host.append(preview);
   }
+}
+
+const wordShapeClips = {rect:"",flowChartProcess:"",roundRect:"",ellipse:"",line:"",
+  triangle:"polygon(50% 0,100% 100%,0 100%)",diamond:"polygon(50% 0,100% 50%,50% 100%,0 50%)",
+  hexagon:"polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)",
+  rightArrow:"polygon(0 30%,60% 30%,60% 0,100% 50%,60% 100%,60% 70%,0 70%)",
+  star5:"polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)"};
+
+const wordWrapModes = {inline:"У тексті",square:"Навколо рамки",tight:"За контуром",through:"Наскрізне",topBottom:"Зверху і знизу",behind:"За текстом",front:"Перед текстом"};
+
+function wordDrawingPath(layout) {
+  const path = [];
+  for (let part=layout;part?.parentElement;part=part.parentElement) {
+    if (part.namespaceURI===yr && part.localName==="p") break;
+    path.unshift(Array.from(part.parentElement.children).indexOf(part));
+  }
+  return path.join(".");
+}
+
+function wordDrawingWrap(layout) {
+  if (layout.localName==="inline") return "inline";
+  const wrap = Array.from(layout.children).find(node=>node.namespaceURI===wordDrawingLayoutNS && node.localName.startsWith("wrap"));
+  const mode = {wrapSquare:"square",wrapTight:"tight",wrapThrough:"through",wrapTopAndBottom:"topBottom"}[wrap?.localName];
+  return mode ?? (["1","true","on"].includes(layout.getAttribute("behindDoc")) ? "behind" : "front");
+}
+
+function wordDrawingAt(paragraph,path) {
+  const layout = String(path).split(".").reduce((part,index)=>part?.children[index],paragraph);
+  if (!layout || layout.namespaceURI!==wordDrawingLayoutNS || !["inline","anchor"].includes(layout.localName)) throw Error("Об’єкт більше не доступний. Клацніть його ще раз.");
+  wordRequireEditableControlContent(layout);
+  return layout;
+}
+
+function wordDrawingContainer(paragraph,layout) {
+  let container = layout.parentElement;
+  for (let node=container;node && node!==paragraph;node=node.parentElement) if (node.localName==="AlternateContent") container = node;
+  return container;
+}
+
+function wordDropEmptyRun(run) {
+  if (run?.namespaceURI===yr && run.localName==="r" && !Array.from(run.children).some(node=>!(node.namespaceURI===yr && node.localName==="rPr"))) run.remove();
+}
+
+function wordRemoveDrawing(paragraph,path) {
+  const container = wordDrawingContainer(paragraph,wordDrawingAt(paragraph,path));
+  const run = container.parentElement;
+  container.remove();
+  wordDropEmptyRun(run);
+}
+
+function wordMoveDrawing(context,from,path) {
+  const source = wordBodyParagraphs(context.xml)[from];
+  if (!source) throw Error("Об’єкт більше не доступний. Клацніть його ще раз.");
+  const layout = wordDrawingAt(source,path);
+  const container = wordDrawingContainer(source,layout);
+  const run = container.parentElement;
+  const properties = run?.namespaceURI===yr && run.localName==="r" ? wordFind(run,"rPr") : null;
+  const moved = wordElement(context.paragraph,"r",{},properties?[properties.cloneNode(true)]:[]);
+  moved.append(container);
+  wordDropEmptyRun(run);
+  wordInsertRuns(context.paragraph,context.selection,moved);
+  return {focusDrawing:{index:wordBodyParagraphs(context.xml).indexOf(context.paragraph),path:wordDrawingPath(layout)}};
+}
+
+function wordSetDrawingWrap(paragraph,path,mode) {
+  if (!Object.hasOwn(wordWrapModes,mode)) throw Error("Невідомий спосіб обтікання.");
+  const layout = wordDrawingAt(paragraph,path);
+  if (wordDrawingWrap(layout)===mode) return;
+  const doc = layout.ownerDocument;
+  const prefix = layout.prefix ? layout.prefix+":" : "";
+  const make = (name,attributes={},children=[])=>{
+    const node = doc.createElementNS(wordDrawingLayoutNS,prefix+name);
+    for (const [key,value] of Object.entries(attributes)) node.setAttribute(key,String(value));
+    node.append(...children);
+    return node;
+  };
+  const part = name=>Array.from(layout.children).find(node=>node.namespaceURI===wordDrawingLayoutNS && node.localName===name);
+  const extent = part("extent");
+  const graphic = Array.from(layout.children).find(node=>node.namespaceURI===wordDrawingNS && node.localName==="graphic");
+  const docPr = part("docPr");
+  if (!extent || !graphic || !docPr) throw Error("Цей об’єкт не підтримує зміну обтікання.");
+  const tail = [docPr,part("cNvGraphicFramePr"),graphic].filter(Boolean);
+  if (mode==="inline") {
+    layout.replaceWith(make("inline",{distT:0,distB:0,distL:0,distR:0},[extent,part("effectExtent"),...tail].filter(Boolean)));
+    return;
+  }
+  const polygon = ()=>make("wrapPolygon",{edited:0},[make("start",{x:0,y:0}),...[[0,21600],[21600,21600],[21600,0],[0,0]].map(([x,y])=>make("lineTo",{x,y}))]);
+  const wrap = {square:()=>make("wrapSquare",{wrapText:"bothSides"}),tight:()=>make("wrapTight",{wrapText:"bothSides"},[polygon()]),
+    through:()=>make("wrapThrough",{wrapText:"bothSides"},[polygon()]),topBottom:()=>make("wrapTopAndBottom"),
+    behind:()=>make("wrapNone"),front:()=>make("wrapNone")}[mode]();
+  if (layout.localName==="anchor") {
+    const current = Array.from(layout.children).find(node=>node.namespaceURI===wordDrawingLayoutNS && node.localName.startsWith("wrap"));
+    if (current) current.replaceWith(wrap);
+    else (part("effectExtent") ?? extent).after(wrap);
+    layout.setAttribute("behindDoc",mode==="behind"?"1":"0");
+    return;
+  }
+  const heights = Array.from(doc.getElementsByTagNameNS(wordDrawingLayoutNS,"anchor"),node=>Number(node.getAttribute("relativeHeight"))||0);
+  const relativeHeight = Math.max(251658240,...heights)+1024;
+  layout.replaceWith(make("anchor",{distT:0,distB:0,distL:114300,distR:114300,simplePos:0,relativeHeight,behindDoc:mode==="behind"?1:0,locked:0,layoutInCell:1,allowOverlap:1},[
+    make("simplePos",{x:0,y:0}),make("positionH",{relativeFrom:"column"},[make("posOffset",{},["0"])]),
+    make("positionV",{relativeFrom:"paragraph"},[make("posOffset",{},["0"])]),extent,part("effectExtent"),wrap,...tail].filter(Boolean)));
 }
 
 function wordResizeDrawing(paragraph,path,factor) {
@@ -8581,7 +8739,7 @@ function wordResizeDrawing(paragraph,path,factor) {
   return extent;
 }
 
-function wordPictureSelection(shell,paper,signal,resize) {
+function wordPictureSelection(shell,paper,signal,actions) {
   const frame = document.createElement("div");
   frame.className = "word-picture-selection";
   frame.hidden = true;
@@ -8596,10 +8754,20 @@ function wordPictureSelection(shell,paper,signal,resize) {
     handle.title = "Перетягніть або скористайтеся стрілками";
     frame.append(handle);
   }
-  shell.append(frame);
   const handles = Array.from(frame.children);
+  const tools = document.createElement("div");
+  tools.className = "word-object-tools";
+  tools.setAttribute("role","toolbar");
+  tools.setAttribute("aria-label","Дії з об’єктом");
+  tools.innerHTML = '<label>Обтікання <select data-object-wrap></select></label><button type="button" data-object-delete>Видалити</button>';
+  const wrapChoice = tools.querySelector("[data-object-wrap]");
+  for (const [value,name] of Object.entries(wordWrapModes)) wrapChoice.append(new Option(name,value));
+  frame.append(tools);
+  shell.append(frame);
   let selected = null;
   let drag = null;
+  let move = null;
+  const objectSelector = "[data-word-picture-path]";
 
   function draw() {
     if (!selected?.isConnected) { frame.hidden = true; return; }
@@ -8611,6 +8779,7 @@ function wordPictureSelection(shell,paper,signal,resize) {
     frame.style.top = top - origin.top + (vertical<0 ? height*(1-factor) : 0) + "px";
     frame.style.width = width*factor + "px";
     frame.style.height = height*factor + "px";
+    frame.style.transform = move?.active ? "translate("+move.dx+"px,"+move.dy+"px)" : "";
   }
 
   const observer = new ResizeObserver(draw);
@@ -8618,7 +8787,12 @@ function wordPictureSelection(shell,paper,signal,resize) {
     observer.disconnect();
     selected = image;
     drag = null;
-    if (image) observer.observe(image);
+    if (move) { move.target.classList.remove("word-object-moving"); move = null; }
+    if (image) {
+      observer.observe(image);
+      wrapChoice.value = image.dataset.wordWrap || "inline";
+      frame.setAttribute("aria-label",image.tagName==="IMG"?"Рисунок":"Фігура");
+    }
     draw();
   }
 
@@ -8631,23 +8805,68 @@ function wordPictureSelection(shell,paper,signal,resize) {
 
   function commit(factor) {
     if (Math.abs(factor-1)<=0.001) return;
-    const visibleScale = Math.min(1,selected.clientWidth/Number(selected.getAttribute("width")));
-    resize(selected,factor*visibleScale);
+    const natural = Number(selected.getAttribute("width"));
+    const visibleScale = natural>0 ? Math.min(1,selected.clientWidth/natural) : 1;
+    actions.resize(selected,factor*visibleScale);
+  }
+
+  function caretAt(x,y) {
+    const position = document.caretPositionFromPoint?.(x,y);
+    if (position) {
+      const range = document.createRange();
+      range.setStart(position.offsetNode,position.offset);
+      range.collapse(true);
+      return range;
+    }
+    return document.caretRangeFromPoint?.(x,y) ?? null;
   }
 
   paper.addEventListener("click",event=>{
-    if (!event.target.matches("img[data-word-picture-path]") || event.ctrlKey || event.metaKey) return;
+    const target = event.target.closest(objectSelector);
+    if (!target || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    event.target.focus({preventScroll:true});
-    select(event.target);
+    target.focus({preventScroll:true});
+    select(target);
   },{signal});
   paper.addEventListener("focusin",event=>{
-    if (event.target.matches("img[data-word-picture-path]")) select(event.target);
+    const target = event.target.closest?.(objectSelector);
+    if (target) select(target);
     else if (selected) select(null);
   },{signal});
   paper.addEventListener("pointerdown",event=>{
-    if (selected && event.target!==selected) select(null);
+    const target = event.target.closest(objectSelector);
+    if (selected && target!==selected) select(null);
+    if (!target || event.button!==0 || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    target.focus({preventScroll:true});
+    if (selected!==target) select(target);
+    move = {id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,active:false,target};
+    target.setPointerCapture(event.pointerId);
   },{signal});
+  paper.addEventListener("pointermove",event=>{
+    if (!move || move.id!==event.pointerId) return;
+    move.dx = event.clientX-move.x;
+    move.dy = event.clientY-move.y;
+    if (!move.active && Math.hypot(move.dx,move.dy)<5) return;
+    move.active = true;
+    move.target.classList.add("word-object-moving");
+    draw();
+  },{signal});
+  const finishMove = (event,drop)=>{
+    if (!move || move.id!==event.pointerId) return;
+    const {active,target} = move;
+    target.classList.remove("word-object-moving");
+    move = null;
+    draw();
+    if (!active || !drop) return;
+    const hidden = target.style.visibility;
+    target.style.visibility = "hidden";
+    const range = caretAt(event.clientX,event.clientY);
+    target.style.visibility = hidden;
+    actions.move(target,range);
+  };
+  paper.addEventListener("pointerup",event=>finishMove(event,true),{signal});
+  paper.addEventListener("pointercancel",event=>finishMove(event,false),{signal});
   shell.addEventListener("keydown",event=>{
     if (!selected) return;
     if (event.key==="Tab") {
@@ -8662,14 +8881,21 @@ function wordPictureSelection(shell,paper,signal,resize) {
       }
       return;
     }
+    if ((event.key==="Delete" || event.key==="Backspace") && (event.target===selected || handles.includes(event.target))) {
+      event.preventDefault();
+      actions.remove(selected);
+      return;
+    }
     if (event.key!=="Escape") return;
     event.preventDefault();
     const image = selected;
     if (frame.contains(document.activeElement)) image.focus({preventScroll:true});
     select(null);
   },{signal});
+  wrapChoice.addEventListener("change",()=>{ if (selected) actions.wrap(selected,wrapChoice.value); },{signal});
+  tools.querySelector("[data-object-delete]").addEventListener("click",()=>{ if (selected) actions.remove(selected); },{signal});
   frame.addEventListener("keydown",event=>{
-    if (!selected || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
+    if (!selected || !handles.includes(event.target) || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     commit(clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
   },{signal});
@@ -8700,6 +8926,52 @@ function wordPictureSelection(shell,paper,signal,resize) {
   window.addEventListener("resize",draw,{signal});
   signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
   return {select,draw};
+}
+
+function wordPageColor(xml) {
+  const color = an(wordFind(xml?.documentElement,"background"),"color");
+  return /^[\da-f]{6}$/i.test(color??"") ? "#"+color : "";
+}
+
+async function wordStoryPreview(paper, model, active) {
+  const {zip,xml,page} = model.imported;
+  const body = wordFind(xml.documentElement,"body");
+  const sections = [wordFind(body,"sectPr"),...Array.from(xml.getElementsByTagNameNS(yr,"sectPr"))].filter(node=>node && node.parentElement?.localName!=="sectPrChange");
+  const rels = zip.file("word/_rels/document.xml.rels") ? await wordPart(zip,"word/_rels/document.xml.rels") : null;
+  for (const kind of ["header","footer"]) {
+    const reference = sections.map(section=>Array.from(section.children).find(node=>node.localName===kind+"Reference" && (an(node,"type")??"default")==="default")).find(Boolean);
+    const relation = reference && Array.from(rels?.documentElement.children??[]).find(node=>node.getAttribute("Id")===reference.getAttributeNS(wordRelationshipNS,"id"));
+    const target = relation && relation.getAttribute("TargetMode")!=="External" ? relation.getAttribute("Target") : null;
+    let path = null;
+    try { path = target ? wordResolvePart(tu,target) : null; } catch {}
+    if (!path || !zip.file(path)) continue;
+    const story = await wordPart(zip,path);
+    if (!active()) return;
+    const band = document.createElement("div");
+    band.dataset.wordPreview = "";
+    band.dataset.wordStory = kind;
+    band.setAttribute("aria-label",kind==="header"?"Верхній колонтитул":"Нижній колонтитул");
+    for (const paragraph of Array.from(story.documentElement.children).filter(node=>node.namespaceURI===yr && node.localName==="p")) {
+      const line = document.createElement("div");
+      const parts = [];
+      for (const node of paragraph.getElementsByTagNameNS(yr,"*")) {
+        if (node.localName==="t") parts.push(node.textContent);
+        else if (node.localName==="tab") parts.push("\t");
+      }
+      line.textContent = parts.join("") || "\u00a0";
+      line.style.whiteSpace = "pre-wrap";
+      line.style.textAlign = {left:"left",start:"left",center:"center",right:"right",end:"right",both:"justify"}[an(wordFind(wordFind(paragraph,"pPr"),"jc"),"val")] ?? "";
+      band.append(line);
+    }
+    if (!band.textContent.trim()) continue;
+    const side = value=>Number.isFinite(value)&&value>=0?Math.min(value/15,160):68;
+    band.style.left = side(page.left)+"px";
+    band.style.right = side(page.right)+"px";
+    if (kind==="header") band.style.top = Math.min(Number.isFinite(page.header)?page.header/15:24,Math.max(0,side(page.top)-24))+"px";
+    else band.style.bottom = Math.min(Number.isFinite(page.footer)?page.footer/15:24,Math.max(0,side(page.bottom)-24))+"px";
+    paper.querySelector('[data-word-story="'+kind+'"]')?.remove();
+    paper.append(band);
+  }
 }
 
 async function wordPreview(paper, model, active) {
@@ -8804,6 +9076,52 @@ async function wordPreview(paper, model, active) {
   }
 }
 
+function wordPageBreak(context) {
+  const {paragraph,xml} = context;
+  wordUiParagraphSplit(context);
+  const next = paragraph.nextElementSibling;
+  const section = wordFind(wordFind(paragraph,"pPr"),"sectPr");
+  if (section) wordChild(next,"pPr").append(section);
+  next.before(wordElement(paragraph,"p",{},[wordElement(paragraph,"r",{},[wordElement(paragraph,"br",{type:"page"})])]));
+  return {focusParagraph:wordBodyParagraphs(xml).indexOf(next)};
+}
+
+function wordPageNumberParagraph(paragraph) {
+  const fields = Array.from(paragraph.getElementsByTagNameNS(yr,"fldSimple")).filter(node=>/^\s*PAGE\b/i.test(node.getAttributeNS(yr,"instr")??""));
+  const codes = Array.from(paragraph.getElementsByTagNameNS(yr,"instrText")).filter(node=>/^\s*PAGE\b/i.test(node.textContent));
+  if (!fields.length && !codes.length) return false;
+  const text = Array.from(paragraph.getElementsByTagNameNS(yr,"t"),node=>node.textContent).join("").trim();
+  return /^[\dIVXLCDMivxlcdmA-Za-z]{0,6}$/.test(text);
+}
+
+function wordPageLabel(number,format) {
+  if (/Roman$/.test(format) && number>0 && number<4000) {
+    let rest = number, result = "";
+    for (const [value,symbol] of [[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]]) {
+      while (rest>=value) { result += symbol; rest -= value; }
+    }
+    return format==="lowerRoman" ? result.toLowerCase() : result;
+  }
+  if (/Letter$/.test(format) && number>0) {
+    const letter = String.fromCharCode(65+(number-1)%26).repeat(Math.floor((number-1)/26)+1);
+    return format==="lowerLetter" ? letter.toLowerCase() : letter;
+  }
+  return String(number);
+}
+
+async function wordPageNumbers(context,values) {
+  const start = wordInt(values.start,0,999999);
+  wordChild(context.section,"pgNumType",{start,fmt:values.format});
+  await wordStory(context,{variant:"default",alignment:values.alignment,text:"",page:true},values.position==="header"?"header":"footer",(xml,paragraph)=>{
+    for (const old of Array.from(xml.documentElement.children).filter(node=>node.namespaceURI===yr && node.localName==="p" && wordPageNumberParagraph(node))) old.remove();
+    const field = paragraph.getElementsByTagNameNS(yr,"fldSimple")[0];
+    field?.setAttributeNS(yr,"w:dirty","1");
+    const cached = field?.getElementsByTagNameNS(yr,"t")[0];
+    if (cached) cached.textContent = wordPageLabel(start,values.format);
+    xml.documentElement.append(paragraph);
+  });
+}
+
 function wordUiParagraphSplit(context) {
   const {paragraph,selection} = context;
   const flag = wordElement(paragraph,"bookmarkEnd",{id:"0"});
@@ -8854,17 +9172,50 @@ function ou(model, options) {
   let selectedControl = null;
   let textChangedSinceCommand = false;
   const history = model.wordHistory ??= {undo:[],redo:[]};
-  const pictureSelection = wordPictureSelection(shell,paper,signal,(image,factor)=>{
+  function objectAction(image,action) {
     if (pendingChange) {
       notify("Дочекайтеся завершення попередньої дії.",true);
       return;
     }
     const block = image.closest("[data-word-index]");
     if (!block) return;
-    const index = Number(block.dataset.wordIndex);
-    const path = image.dataset.wordPicturePath;
-    void perform({resizePicture:image,apply:({xml})=>wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor)})
-      .catch(error=>{ if (!signal.aborted) notify(error.message,true); });
+    void action(Number(block.dataset.wordIndex),image.dataset.wordPicturePath)
+      ?.catch(error=>{ if (!signal.aborted) notify(error.message,true); });
+  }
+  function focusDrawing({index,path}) {
+    const object = paper.querySelector('[data-word-index="'+index+'"] [data-word-picture-path="'+path+'"]');
+    if (!object) return;
+    object.focus({preventScroll:true});
+    pictureSelection.select(object);
+  }
+  const pictureSelection = wordPictureSelection(shell,paper,signal,{
+    resize:(image,factor)=>objectAction(image,(index,path)=>perform({resizePicture:image.tagName==="IMG"?image:null,
+      apply:({xml})=>{
+        const extent = wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor);
+        return image.tagName==="IMG" ? extent : {focusDrawing:{index,path}};
+      }})),
+    wrap:(image,mode)=>objectAction(image,(index,path)=>perform({apply:({xml})=>{
+      wordSetDrawingWrap(wordBodyParagraphs(xml)[index],path,mode);
+      return {focusDrawing:{index,path}};
+    }})),
+    remove:image=>objectAction(image,(index,path)=>{
+      selectedBlock = index;
+      selection = null;
+      return perform({apply:({xml})=>{
+        wordRemoveDrawing(wordBodyParagraphs(xml)[index],path);
+      }}).then(()=>notify("Об’єкт видалено."));
+    }),
+    move:(image,range)=>objectAction(image,(index,path)=>{
+      const node = range?.startContainer.nodeType===Node.ELEMENT_NODE ? range.startContainer : range?.startContainer.parentElement;
+      const target = range && node?.closest("[data-word-index]") && !node.closest("[data-word-picture-path]") ? wordToolbarSelection(paper,true,range) : null;
+      if (!target) {
+        notify("Відпустіть об’єкт у тексті документа.",true);
+        return;
+      }
+      selection = {...target,end:target.start,text:""};
+      selectedBlock = target.index;
+      return perform({apply:context=>wordMoveDrawing(context,index,path)});
+    })
   });
   const tableSelection = wordTableSelection(paper,workspace,signal);
 
@@ -8915,7 +9266,10 @@ function ou(model, options) {
         paper.style.setProperty("padding-"+side,Number.isFinite(value)&&value>=0?Math.min(value/15,160)+"px":"");
       }
       wordPreview(paper,model,()=>!signal.aborted && generation===display).catch(()=>{});
+      wordStoryPreview(paper,model,()=>!signal.aborted && generation===display).catch(()=>{});
+      paper.style.backgroundColor = wordPageColor(model.imported.xml);
     } else {
+      paper.style.backgroundColor = "";
       paper.contentEditable = "true";
       paper.setAttribute("role","textbox");
       paper.setAttribute("aria-label","Текст документа");
@@ -8998,7 +9352,24 @@ function ou(model, options) {
       if (command.resizePicture) {
         wordSetPictureExtent(command.resizePicture,outcome);
         pictureSelection.draw();
-      } else render(!panel);
+      } else {
+        render(!panel && !outcome?.focusDrawing);
+        if (outcome?.focusDrawing) focusDrawing(outcome.focusDrawing);
+        if (Number.isInteger(outcome?.focusParagraph)) {
+          const block = paper.querySelector('[data-word-index="'+outcome.focusParagraph+'"]');
+          const editor = block?.isContentEditable ? block.closest('[contenteditable="true"]') ?? block : block?.querySelector("[contenteditable]");
+          if (editor) {
+            editor.focus({preventScroll:true});
+            const caret = document.createRange();
+            caret.selectNodeContents(editor);
+            caret.collapse(true);
+            document.getSelection().removeAllRanges();
+            document.getSelection().addRange(caret);
+            selectedBlock = outcome.focusParagraph;
+            editor.scrollIntoView({block:"nearest"});
+          }
+        }
+      }
     });
   }
 
@@ -9030,6 +9401,21 @@ function ou(model, options) {
     }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
   }
 
+  function selectDocument() {
+    const blocks = paper.querySelectorAll("[data-word-index]");
+    const range = document.createRange();
+    if (model.imported && blocks.length) {
+      range.setStartBefore(blocks[0]);
+      range.setEndAfter(blocks[blocks.length-1]);
+    } else range.selectNodeContents(paper);
+    pictureSelection.select(null);
+    tableSelection.clear();
+    if (model.imported && document.activeElement!==paper) paper.focus({preventScroll:true});
+    const chosen = document.getSelection();
+    chosen.removeAllRanges();
+    chosen.addRange(range);
+  }
+
   function trigger(command) {
     remember();
     closePanel();
@@ -9055,11 +9441,17 @@ function ou(model, options) {
       return;
     }
     if (command.action==="selectAll") {
-      const range = document.createRange();
-      range.selectNodeContents(paper);
-      const chosen = document.getSelection();
-      chosen.removeAllRanges();
-      chosen.addRange(range);
+      selectDocument();
+      return;
+    }
+    if (command.action==="copyTable") {
+      const table = tableSelection.selected()?.table ?? paper.querySelector('[data-word-index="'+selectedBlock+'"]')?.closest("table");
+      if (!table || !paper.contains(table)) {
+        notify("Поставте курсор у таблицю, яку треба скопіювати.",true);
+        return;
+      }
+      const copied = tableSelection.copy(table);
+      notify(copied ? "Таблицю скопійовано. Вставте її в документ, Word або Excel." : "Браузер не дозволив скопіювати. Виділіть клітинки мишею й натисніть Ctrl+C.",!copied);
       return;
     }
     if (command.action==="inspect") {
@@ -9339,6 +9731,9 @@ function ou(model, options) {
     if (inPaper && ["b","i","u"].includes(key)) {
       event.preventDefault();
       trigger(quickCommand({b:"Жирний",i:"Курсив",u:"Підкреслення"}[key]));
+    } else if (key==="a" && !event.shiftKey && inPaper) {
+      event.preventDefault();
+      selectDocument();
     } else if ((key==="z" || key==="y") && (inPaper || event.target.closest(".word-picture-selection"))) {
       event.preventDefault();
       void moveHistory(key==="y"||event.shiftKey?"redo":"undo");
