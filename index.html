@@ -1824,10 +1824,20 @@ async function excelCheckRoundTrip(original, regenerated) {
   // content instead of treating generated sheet IDs as stable.
   const modeled = /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:app|core)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme\d+\.xml|worksheets\/(?:sheet\d+\.xml|_rels\/sheet\d+\.xml\.rels)|tables\/table\d+\.xml|drawings\/(?:drawing\d+\.xml|_rels\/drawing\d+\.xml\.rels|vmlDrawing\d+\.vml)|comments\d+\.xml|media\/[^/]+))$/;
   const unsupported = [];
+  // Some exporters (1C) write header and footer VML without any shapes.
+  // Dropping such a placeholder and its empty relationships loses nothing.
+  const emptyParts = new Set();
+  for (const [path, part] of Object.entries(zip.files)) {
+    if (part.dir || !/^xl\/drawings\/vmlDrawingHF\d*\.vml$/.test(path)) continue;
+    if (/<(?:v:)?(?:shape|rect|roundrect|oval|line|polyline|arc|curve|image|group)[\s/>]/.test(await part.async("string"))) continue;
+    const relations = path.replace(/([^/]+)$/,"_rels/$1.rels");
+    if (zip.file(relations) && De(await tr(zip,relations),"Relationship").length) continue;
+    emptyParts.add(path).add(relations);
+  }
   for (const [path, part] of Object.entries(zip.files)) {
     if (part.dir) continue;
     if (!modeled.test(path) && !output.file(path)) {
-      unsupported.push(path);
+      if (!emptyParts.has(path)) unsupported.push(path);
       continue;
     }
     if (!/\.(?:xml|rels)$/.test(path) || path.startsWith("xl/theme/")) continue;
@@ -1839,7 +1849,16 @@ async function excelCheckRoundTrip(original, regenerated) {
       if (element.localName === "calcPr") {
         const comparable = element.cloneNode(true);
         comparable.removeAttribute("calcId");
+        // The editor sets fullCalcOnLoad itself so Excel recalculates edited formulas.
+        comparable.removeAttribute("fullCalcOnLoad");
         if (comparable.getAttribute("calcMode") === "auto") comparable.removeAttribute("calcMode");
+        return excelXmlSignature(comparable);
+      }
+      if (element.localName === "workbookPr") {
+        const comparable = element.cloneNode(true);
+        const date1904 = comparable.getAttribute("date1904");
+        if (["0","false"].includes(date1904)) comparable.removeAttribute("date1904");
+        else if (date1904 === "true") comparable.setAttribute("date1904","1");
         return excelXmlSignature(comparable);
       }
       if (element.localName === "definedName") {
@@ -1863,7 +1882,21 @@ async function excelCheckRoundTrip(original, regenerated) {
       ? Array.from((await tr(output,path)).getElementsByTagName("*"))
       : [];
     const equivalent = new Set(generated.filter(element => checkRoundTrip.has(element.localName)).map(signature));
+    // A comments part without comments only lists authors; nothing is lost.
+    const noComments = metadata.some(element => element.localName === "commentList") &&
+      !metadata.some(element => element.localName === "comment");
+    const relationTargets = new Map();
+    if (metadata.some(element => element.localName === "legacyDrawingHF")) {
+      const relations = path.replace(/([^/]+)$/,"_rels/$1.rels");
+      for (const link of zip.file(relations) ? De(await tr(zip,relations),"Relationship") : []) {
+        if (link.getAttribute("TargetMode") !== "External") relationTargets.set(link.getAttribute("Id"),wordResolvePart(path,link.getAttribute("Target")));
+      }
+    }
     const unsafe = metadata.find(element => {
+      if (noComments && ["authors","author","commentList"].includes(element.localName)) return false;
+      if (element.localName === "legacyDrawingHF" &&
+          emptyParts.has(relationTargets.get(element.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id")))) return false;
+      if (element.localName === "workbookProtection" && !element.attributes.length && !element.children.length) return false;
       if (element.localName === "hyperlink" && element.hasAttribute("location")) return true;
       if (element.localName === "definedName" && element.hasAttribute("localSheetId") &&
           !["_xlnm.Print_Area","_xlnm.Print_Titles"].includes(element.getAttribute("name"))) return true;
@@ -2901,12 +2934,36 @@ async function excelCsvExport(sheet,title,{dateFormat,includeEmptyRows,formatter
 // ExcelJS 4.4 uses the 1900 serials for validation even in a 1904 workbook.
 const excelDateSystemOffset = 1462;
 
+const excelModeledWorkbookAttribute = {workbookPr:"date1904", calcPr:"fullCalcOnLoad"};
+
+function excelRestoreWorkbookAttributes(bookXml,saved) {
+  for (const [name,attributes] of Object.entries(saved ?? {})) {
+    const element = attributes && pe(bookXml,name);
+    if (!element) continue;
+    const modeled = excelModeledWorkbookAttribute[name];
+    for (const item of [...element.attributes]) {
+      if (item.localName !== modeled && item.namespaceURI !== "http://www.w3.org/2000/xmlns/") element.removeAttributeNode(item);
+    }
+    for (const [namespace,qualifiedName,value] of attributes) {
+      if (qualifiedName !== modeled) element.setAttributeNS(namespace,qualifiedName,value);
+    }
+  }
+}
+
 async function excelLoadWorkbook(book,buffer) {
   const zip = await Ri.default.loadAsync(buffer);
   const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo),book.xlsx.load(buffer)]);
   const paths = Jg(bookXml,relations);
   const calc = pe(bookXml,"calcPr")?.getAttribute("fullCalcOnLoad");
   if (calc != null) book.calcProperties.fullCalcOnLoad = ["1","true"].includes(calc);
+  // ExcelJS models only date1904 and fullCalcOnLoad here. Keep the other
+  // workbookPr and calcPr attributes so the next write does not drop them.
+  book.excelWorkbookAttributes = Object.fromEntries(Object.keys(excelModeledWorkbookAttribute).map(name => {
+    const element = pe(bookXml,name);
+    return [name, element ? [...element.attributes]
+      .filter(item => item.namespaceURI !== "http://www.w3.org/2000/xmlns/")
+      .map(item => [item.namespaceURI,item.name,item.value]) : null];
+  }));
   for (const sheet of book.worksheets) {
     const sheetXml = await tr(zip,paths.get(sheet.name));
     if (book.properties.date1904) {
@@ -2960,9 +3017,13 @@ async function excelWriteWorkbook(book) {
   const dateValidationSheets = book.properties.date1904 ? book.worksheets.filter(sheet =>
     Object.values(sheet.dataValidations.model).some(rule=>rule.type === "date")
   ) : [];
-  if (!dateValidationSheets.length) return bytes;
+  if (!dateValidationSheets.length && !book.excelWorkbookAttributes) return bytes;
   const zip = await Ri.default.loadAsync(bytes);
   const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo)]);
+  if (book.excelWorkbookAttributes) {
+    excelRestoreWorkbookAttributes(bookXml,book.excelWorkbookAttributes);
+    cn(zip,Mi,bookXml);
+  }
   const paths = Jg(bookXml,relations);
   for (const sheet of dateValidationSheets) {
     const path = paths.get(sheet.name);
