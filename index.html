@@ -5737,7 +5737,7 @@ function wordControl({paragraph,selection,xml},values) {
 
 function wordUpdateControl({xml},values) {
   const control = xml.getElementsByTagNameNS(yr,"sdt")[values.control];
-  if (!control) throw Error("Виберіть поле форми в документі.");
+  if (!control) throw Error("Спочатку клацніть поле форми.");
   wordRequireEditableControlContent(control);
   const properties = wordChild(control,"sdtPr");
   if (values.remove) {
@@ -9077,7 +9077,7 @@ function ou(model, options) {
       const control = updatingControl && openControl!==null &&
         model.imported?.xml.getElementsByTagNameNS(yr,"sdt")[openControl];
       if (updatingControl && !control) {
-        notify("Виберіть поле форми в документі.",true);
+        notify("Спочатку клацніть поле форми.",true);
         return;
       }
       const properties = control && wordFind(control,"sdtPr");
