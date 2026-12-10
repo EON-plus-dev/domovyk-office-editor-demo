@@ -1554,15 +1554,39 @@ const excelCommands = {
           const source = sheet.findRow(row);
           if (!source?.hasValues) throw Error("Рядок для копіювання порожній.");
           const move = {axis:"row",row:row+1,lastRow:insert ? undefined : row+copies,delta:copies};
-          if (sheet.model.merges.some(ref=>excelAffectedRange(ref,{...move,row}))) {
-            throw Error("Дублювання перетинає об’єднані клітинки.");
+          // Copy the row's own horizontal merges and move merges below it,
+          // as the grid's row insertion does. Refuse only merges that cross
+          // the copied row's border or would be overwritten.
+          const merges = sheet.model.merges.map(ref=>({ref,...excelRange(ref,Infinity)}));
+          const crossing = merges.find(({first,last})=>first.row<=row && last.row>row || first.row<row && last.row>=row);
+          if (crossing) {
+            throw Error(`Рядок ${row} входить до вертикального об’єднання ${crossing.ref}. Спочатку роз’єднайте його.`);
+          }
+          const overwritten = !insert && merges.find(({first,last})=>first.row<=row+copies && last.row>row);
+          if (overwritten) {
+            throw Error(`Дублювання без вставлення перезапише об’єднання ${overwritten.ref}. Увімкніть вставлення рядків або спочатку роз’єднайте його.`);
           }
           const target = {first:{row,col:1},last:{row:insert ? row : row+copies,col:16384}};
           excelCheckFormulaRange(sheet,target);
           excelIndex(Math.max(row+copies,sheet.rowCount+(insert ? copies : 0)),1048576);
           excelCheckShift(book,sheet,move);
           const formulas = insert && excelPlanShiftFormulas(book,sheet,move);
+          const shifted = [];
+          for (const {ref,first,last} of merges) {
+            const offset = insert && first.row > row ? copies : 0;
+            shifted.push([first.row+offset,first.col,last.row+offset,last.col]);
+            if (first.row === row) {
+              for (let copy=1; copy<=copies; copy++) shifted.push([row+copy,first.col,row+copy,last.col]);
+            }
+            sheet.unMergeCells(ref);
+          }
           sheet.duplicateRow(row,copies,!!insert);
+          for (const [top,left,bottom,right] of shifted) {
+            for (let r=top; r<=bottom; r++) {
+              for (let c=left; c<=right; c++) if (r!==top || c!==left) sheet.getCell(r,c).value = null;
+            }
+            sheet.mergeCells(top,left,bottom,right);
+          }
           if (formulas) excelApplyShiftFormulas(book,formulas);
           source.eachCell(cell=>{
             if (!cell.formula) return;
@@ -2906,6 +2930,11 @@ async function excelCsvExport(sheet,title,{dateFormat,includeEmptyRows,formatter
   sheet.eachRow((row,number) => {
     const values = [];
     row.eachCell((cell,col) => {
+      // A merged range keeps its value only in the top-left cell, as in Excel's CSV.
+      if (cell.isMerged && cell.master !== cell) {
+        values[col] = "";
+        return;
+      }
       let value = cell.value;
       if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
         // ExcelJS's row.values drops falsy cached formula results.
