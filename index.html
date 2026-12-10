@@ -319,6 +319,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-command-panel .excel-panel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;}
 .word-command-panel label:has(textarea){grid-column:1/-1;}
 .word-command-panel label:not(.word-option-check){display:grid;gap:3px;}
+.word-command-panel .word-field-hint{font-weight:400;color:#5b6475;}
 .word-command-panel label input:not([type=checkbox]),.word-command-panel label select,.word-command-panel textarea{min-width:0;width:100%;}
 .word-command-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #dfe4ed;}
 .word-command-panel [data-result]{flex:1;min-width:120px;color:#8f2f43;}
@@ -1554,15 +1555,39 @@ const excelCommands = {
           const source = sheet.findRow(row);
           if (!source?.hasValues) throw Error("Рядок для копіювання порожній.");
           const move = {axis:"row",row:row+1,lastRow:insert ? undefined : row+copies,delta:copies};
-          if (sheet.model.merges.some(ref=>excelAffectedRange(ref,{...move,row}))) {
-            throw Error("Дублювання перетинає об’єднані клітинки.");
+          // Copy the row's own horizontal merges and move merges below it,
+          // as the grid's row insertion does. Refuse only merges that cross
+          // the copied row's border or would be overwritten.
+          const merges = sheet.model.merges.map(ref=>({ref,...excelRange(ref,Infinity)}));
+          const crossing = merges.find(({first,last})=>first.row<=row && last.row>row || first.row<row && last.row>=row);
+          if (crossing) {
+            throw Error(`Рядок ${row} входить до вертикального об’єднання ${crossing.ref}. Спочатку роз’єднайте його.`);
+          }
+          const overwritten = !insert && merges.find(({first,last})=>first.row<=row+copies && last.row>row);
+          if (overwritten) {
+            throw Error(`Дублювання без вставлення перезапише об’єднання ${overwritten.ref}. Увімкніть вставлення рядків або спочатку роз’єднайте його.`);
           }
           const target = {first:{row,col:1},last:{row:insert ? row : row+copies,col:16384}};
           excelCheckFormulaRange(sheet,target);
           excelIndex(Math.max(row+copies,sheet.rowCount+(insert ? copies : 0)),1048576);
           excelCheckShift(book,sheet,move);
           const formulas = insert && excelPlanShiftFormulas(book,sheet,move);
+          const shifted = [];
+          for (const {ref,first,last} of merges) {
+            const offset = insert && first.row > row ? copies : 0;
+            shifted.push([first.row+offset,first.col,last.row+offset,last.col]);
+            if (first.row === row) {
+              for (let copy=1; copy<=copies; copy++) shifted.push([row+copy,first.col,row+copy,last.col]);
+            }
+            sheet.unMergeCells(ref);
+          }
           sheet.duplicateRow(row,copies,!!insert);
+          for (const [top,left,bottom,right] of shifted) {
+            for (let r=top; r<=bottom; r++) {
+              for (let c=left; c<=right; c++) if (r!==top || c!==left) sheet.getCell(r,c).value = null;
+            }
+            sheet.mergeCells(top,left,bottom,right);
+          }
           if (formulas) excelApplyShiftFormulas(book,formulas);
           source.eachCell(cell=>{
             if (!cell.formula) return;
@@ -1824,10 +1849,20 @@ async function excelCheckRoundTrip(original, regenerated) {
   // content instead of treating generated sheet IDs as stable.
   const modeled = /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:app|core)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme\d+\.xml|worksheets\/(?:sheet\d+\.xml|_rels\/sheet\d+\.xml\.rels)|tables\/table\d+\.xml|drawings\/(?:drawing\d+\.xml|_rels\/drawing\d+\.xml\.rels|vmlDrawing\d+\.vml)|comments\d+\.xml|media\/[^/]+))$/;
   const unsupported = [];
+  // Some exporters (1C) write header and footer VML without any shapes.
+  // Dropping such a placeholder and its empty relationships loses nothing.
+  const emptyParts = new Set();
+  for (const [path, part] of Object.entries(zip.files)) {
+    if (part.dir || !/^xl\/drawings\/vmlDrawingHF\d*\.vml$/.test(path)) continue;
+    if (/<(?:v:)?(?:shape|rect|roundrect|oval|line|polyline|arc|curve|image|group)[\s/>]/.test(await part.async("string"))) continue;
+    const relations = path.replace(/([^/]+)$/,"_rels/$1.rels");
+    if (zip.file(relations) && De(await tr(zip,relations),"Relationship").length) continue;
+    emptyParts.add(path).add(relations);
+  }
   for (const [path, part] of Object.entries(zip.files)) {
     if (part.dir) continue;
     if (!modeled.test(path) && !output.file(path)) {
-      unsupported.push(path);
+      if (!emptyParts.has(path)) unsupported.push(path);
       continue;
     }
     if (!/\.(?:xml|rels)$/.test(path) || path.startsWith("xl/theme/")) continue;
@@ -1839,7 +1874,16 @@ async function excelCheckRoundTrip(original, regenerated) {
       if (element.localName === "calcPr") {
         const comparable = element.cloneNode(true);
         comparable.removeAttribute("calcId");
+        // The editor sets fullCalcOnLoad itself so Excel recalculates edited formulas.
+        comparable.removeAttribute("fullCalcOnLoad");
         if (comparable.getAttribute("calcMode") === "auto") comparable.removeAttribute("calcMode");
+        return excelXmlSignature(comparable);
+      }
+      if (element.localName === "workbookPr") {
+        const comparable = element.cloneNode(true);
+        const date1904 = comparable.getAttribute("date1904");
+        if (["0","false"].includes(date1904)) comparable.removeAttribute("date1904");
+        else if (date1904 === "true") comparable.setAttribute("date1904","1");
         return excelXmlSignature(comparable);
       }
       if (element.localName === "definedName") {
@@ -1863,7 +1907,21 @@ async function excelCheckRoundTrip(original, regenerated) {
       ? Array.from((await tr(output,path)).getElementsByTagName("*"))
       : [];
     const equivalent = new Set(generated.filter(element => checkRoundTrip.has(element.localName)).map(signature));
+    // A comments part without comments only lists authors; nothing is lost.
+    const noComments = metadata.some(element => element.localName === "commentList") &&
+      !metadata.some(element => element.localName === "comment");
+    const relationTargets = new Map();
+    if (metadata.some(element => element.localName === "legacyDrawingHF")) {
+      const relations = path.replace(/([^/]+)$/,"_rels/$1.rels");
+      for (const link of zip.file(relations) ? De(await tr(zip,relations),"Relationship") : []) {
+        if (link.getAttribute("TargetMode") !== "External") relationTargets.set(link.getAttribute("Id"),wordResolvePart(path,link.getAttribute("Target")));
+      }
+    }
     const unsafe = metadata.find(element => {
+      if (noComments && ["authors","author","commentList"].includes(element.localName)) return false;
+      if (element.localName === "legacyDrawingHF" &&
+          emptyParts.has(relationTargets.get(element.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id")))) return false;
+      if (element.localName === "workbookProtection" && !element.attributes.length && !element.children.length) return false;
       if (element.localName === "hyperlink" && element.hasAttribute("location")) return true;
       if (element.localName === "definedName" && element.hasAttribute("localSheetId") &&
           !["_xlnm.Print_Area","_xlnm.Print_Titles"].includes(element.getAttribute("name"))) return true;
@@ -2710,6 +2768,28 @@ function excelCsvTypedValue(value,type) {
   return type(value);
 }
 
+function excelConfirm(message,action) {
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "excel-command";
+    dialog.setAttribute("aria-label",message);
+    dialog.innerHTML = `<h2></h2><p>Цю дію можна скасувати через Ctrl+Z.</p>
+      <div class="excel-command-actions">
+        <button class="button secondary" type="button" data-cancel>Скасувати</button>
+        <button class="button primary" type="button" data-confirm></button>
+      </div>`;
+    dialog.querySelector("h2").textContent = message;
+    dialog.querySelector("[data-confirm]").textContent = action;
+    let confirmed = false;
+    dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
+    dialog.querySelector("[data-confirm]").onclick = () => { confirmed = true; dialog.close(); };
+    dialog.onclose = () => { dialog.remove(); resolve(confirmed); };
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-cancel]").focus();
+  });
+}
+
 function excelCsvImportPanel(input,initialDelimiter) {
   const dialog = document.createElement("dialog");
   dialog.className = "excel-command excel-csv-import";
@@ -2867,12 +2947,284 @@ async function excelCsvImport(buffer) {
   return excelCsvImportPanel(input,suggested);
 }
 
+// Grid-only formula evaluation. The file keeps the formula; Excel or
+// LibreOffice recalculates it on open. Unsupported syntax falls back to the
+// cached result from the file, or #NAME? when there is none.
+class ExcelFormulaUnsupported extends Error {}
+class ExcelFormulaError extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+const excelFormulaStack = new Set();
+let excelFormulaMemo = null;
+
+function excelFormulaTokens2(text) {
+  const tokens = [];
+  const pattern = /\s+|(?<num>(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)|(?<str>"(?:[^"]|"")*")|(?<ref>(?:(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)(?![\p{L}\p{N}_(])|(?<name>[\p{L}_][\p{L}\p{N}_.]*)|(?<op><>|<=|>=|[-+*/^&=<>(),;%])/iuy;
+  let match;
+  while (pattern.lastIndex < text.length) {
+    const start = pattern.lastIndex;
+    if (!(match = pattern.exec(text)) || pattern.lastIndex === start) throw new ExcelFormulaUnsupported();
+    const [type,value] = Object.entries(match.groups).find(([,item]) => item !== undefined) ?? [];
+    if (type) tokens.push({type,value});
+  }
+  return tokens;
+}
+
+function excelFormulaParse(text) {
+  const tokens = excelFormulaTokens2(text);
+  let index = 0;
+  const peek = () => tokens[index];
+  const isOp = (...ops) => peek()?.type === "op" && ops.includes(peek().value);
+  const expect = op => {
+    if (!isOp(op)) throw new ExcelFormulaUnsupported();
+    index++;
+  };
+  const binary = (next,ops) => () => {
+    let node = next();
+    while (isOp(...ops)) node = {op:tokens[index++].value,left:node,right:next()};
+    return node;
+  };
+  const primary = () => {
+    const token = tokens[index++];
+    if (!token) throw new ExcelFormulaUnsupported();
+    if (token.type === "num") return {value:Number(token.value)};
+    if (token.type === "str") return {value:token.value.slice(1,-1).replaceAll('""','"')};
+    if (token.type === "ref") return {ref:token.value};
+    if (token.type === "name") {
+      const name = token.value.toUpperCase();
+      if (!isOp("(")) {
+        if (name === "TRUE" || name === "FALSE") return {value:name === "TRUE"};
+        throw new ExcelFormulaUnsupported();
+      }
+      index++;
+      const args = [];
+      if (!isOp(")")) {
+        do {
+          args.push(isOp(",",";",")") ? {value:null} : comparison());
+        } while (isOp(",",";") && ++index);
+      }
+      expect(")");
+      return {call:name,args};
+    }
+    if (token.value === "(") {
+      const node = comparison();
+      expect(")");
+      return node;
+    }
+    throw new ExcelFormulaUnsupported();
+  };
+  const postfix = () => {
+    let node = primary();
+    while (isOp("%")) { index++; node = {op:"%",left:node}; }
+    return node;
+  };
+  const unary = () => isOp("-","+") ? {op:"u"+tokens[index++].value,left:unary()} : postfix();
+  const power = binary(unary,["^"]);
+  const product = binary(power,["*","/"]);
+  const sum = binary(product,["+","-"]);
+  const concat = binary(sum,["&"]);
+  const comparison = binary(concat,["=","<>","<","<=",">",">="]);
+  const tree = comparison();
+  if (index !== tokens.length) throw new ExcelFormulaUnsupported();
+  return tree;
+}
+
+function excelFormulaCellValue(cell) {
+  if (!cell || cell.isMerged && cell.master !== cell) return null;
+  let value = Ai(cell);
+  if (value instanceof Date) return du(value,!!cell.worksheet?.workbook?.properties?.date1904);
+  if (value?.error) throw new ExcelFormulaError(value.error);
+  if (value?.richText) return value.richText.map(part => part.text).join("");
+  if (value && typeof value === "object") return value.text ?? null;
+  return value ?? null;
+}
+
+function excelFormulaRange(sheet,ref) {
+  const match = ref.match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?(.+)$/u);
+  const owner = match[1]?.replaceAll("''","'") ?? match[2];
+  const target = owner ? (sheet.workbook ?? sheet._workbook)?.getWorksheet(owner) : sheet;
+  if (!target) throw new ExcelFormulaError("#REF!");
+  const [firstText,lastText = firstText] = match[3].replaceAll("$","").split(":");
+  const first = ze(firstText), last = ze(lastText);
+  if (!first || !last) throw new ExcelFormulaError("#REF!");
+  const top = Math.min(first.row,last.row), bottom = Math.max(first.row,last.row);
+  const left = Math.min(first.col,last.col), right = Math.max(first.col,last.col);
+  const values = [];
+  for (let row = top; row <= Math.min(bottom,target.rowCount); row++) {
+    for (let col = left; col <= Math.min(right,target.columnCount); col++) {
+      values.push(excelFormulaCellValue(target.findCell(row,col)));
+    }
+  }
+  return {range:true,values,single:top === bottom && left === right};
+}
+
+function excelFormulaScalar(value) {
+  if (value?.range) {
+    if (!value.single) throw new ExcelFormulaError("#VALUE!");
+    return value.values[0] ?? null;
+  }
+  return value;
+}
+
+function excelFormulaNumber(value) {
+  value = excelFormulaScalar(value);
+  if (value == null) return 0;
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "number") return value;
+  const number = String(value).trim() === "" ? NaN : Number(String(value).replace(",","."));
+  if (!Number.isFinite(number)) throw new ExcelFormulaError("#VALUE!");
+  return number;
+}
+
+function excelFormulaText(value) {
+  value = excelFormulaScalar(value);
+  if (value == null) return "";
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  return String(value);
+}
+
+function excelFormulaCompare(left,right) {
+  left = excelFormulaScalar(left); right = excelFormulaScalar(right);
+  const rank = value => typeof value === "number" ? 0 : typeof value === "string" ? 1 : 2;
+  if (left == null) left = typeof right === "string" ? "" : typeof right === "boolean" ? false : 0;
+  if (right == null) right = typeof left === "string" ? "" : typeof left === "boolean" ? false : 0;
+  if (rank(left) !== rank(right)) return rank(left) - rank(right);
+  if (typeof left === "string") return left.localeCompare(right,undefined,{sensitivity:"accent"});
+  return Number(left) - Number(right);
+}
+
+function excelFormulaNumbers(args,evaluate,countOnly = false) {
+  const numbers = [];
+  for (const arg of args) {
+    let value;
+    try { value = evaluate(arg); }
+    catch (error) {
+      if (countOnly && error instanceof ExcelFormulaError) continue;
+      throw error;
+    }
+    if (value?.range) {
+      for (const item of value.values) if (typeof item === "number") numbers.push(item);
+    } else if (countOnly) {
+      if (typeof value === "number" || typeof value === "boolean" ||
+          typeof value === "string" && Number.isFinite(Number(value)) && value.trim()) numbers.push(1);
+    } else if (value != null) {
+      numbers.push(excelFormulaNumber(value));
+    }
+  }
+  return numbers;
+}
+
+function excelFormulaRound(value,digits) {
+  const sign = value < 0 ? -1 : 1;
+  const places = Math.trunc(digits);
+  let result = Number(`${Math.round(Number(`${Math.abs(value)}e${places}`))}e${-places}`);
+  if (!Number.isFinite(result)) result = Math.round(Math.abs(value)*10**places)/10**places;
+  return sign*result;
+}
+
+function excelFormulaEvaluate(node,sheet) {
+  const evaluate = item => excelFormulaEvaluate(item,sheet);
+  if ("value" in node) return node.value;
+  if (node.ref) return excelFormulaRange(sheet,node.ref);
+  if (node.call) {
+    const args = node.args;
+    switch (node.call) {
+      case "SUM": return excelFormulaNumbers(args,evaluate).reduce((total,item) => total+item,0);
+      case "AVERAGE": {
+        const numbers = excelFormulaNumbers(args,evaluate);
+        if (!numbers.length) throw new ExcelFormulaError("#DIV/0!");
+        return numbers.reduce((total,item) => total+item,0)/numbers.length;
+      }
+      case "MIN": case "MAX": {
+        const numbers = excelFormulaNumbers(args,evaluate);
+        return numbers.length ? Math[node.call.toLowerCase()](...numbers) : 0;
+      }
+      case "COUNT": return excelFormulaNumbers(args,evaluate,true).length;
+      case "ROUND":
+        if (args.length !== 2) throw new ExcelFormulaUnsupported();
+        return excelFormulaRound(excelFormulaNumber(evaluate(args[0])),excelFormulaNumber(evaluate(args[1])));
+      case "IF": {
+        if (args.length < 2 || args.length > 3) throw new ExcelFormulaUnsupported();
+        let condition = excelFormulaScalar(evaluate(args[0]));
+        if (typeof condition === "string") {
+          if (!/^(true|false)$/i.test(condition)) throw new ExcelFormulaError("#VALUE!");
+          condition = /^true$/i.test(condition);
+        }
+        if (condition ? true : false) return evaluate(args[1]);
+        return args.length === 3 ? evaluate(args[2]) : false;
+      }
+      default: throw new ExcelFormulaUnsupported();
+    }
+  }
+  const left = () => evaluate(node.left), right = () => evaluate(node.right);
+  switch (node.op) {
+    case "u-": return -excelFormulaNumber(left());
+    case "u+": return excelFormulaScalar(left());
+    case "%": return excelFormulaNumber(left())/100;
+    case "&": return excelFormulaText(left())+excelFormulaText(right());
+    case "+": return excelFormulaNumber(left())+excelFormulaNumber(right());
+    case "-": return excelFormulaNumber(left())-excelFormulaNumber(right());
+    case "*": return excelFormulaNumber(left())*excelFormulaNumber(right());
+    case "/": {
+      const divisor = excelFormulaNumber(right());
+      const dividend = excelFormulaNumber(left());
+      if (divisor === 0) throw new ExcelFormulaError("#DIV/0!");
+      return dividend/divisor;
+    }
+    case "^": return excelFormulaNumber(left())**excelFormulaNumber(right());
+    default: {
+      const order = excelFormulaCompare(left(),right());
+      return {"=":order === 0,"<>":order !== 0,"<":order < 0,"<=":order <= 0,">":order > 0,">=":order >= 0}[node.op];
+    }
+  }
+}
+
+function excelFormulaInvalidate() {
+  excelFormulaMemo = null;
+}
+
+function excelFormulaResult(cell) {
+  const cached = cell.result ?? null;
+  const sheet = cell.worksheet;
+  const formula = cell.formula;
+  if (!sheet || !formula) return cached;
+  const key = `${sheet.id}!${cell.address}`;
+  if (!excelFormulaMemo) {
+    excelFormulaMemo = new Map();
+    queueMicrotask(excelFormulaInvalidate);
+  }
+  if (excelFormulaMemo.has(key)) return excelFormulaMemo.get(key);
+  if (excelFormulaStack.has(key)) return {error:"#REF!"};
+  excelFormulaStack.add(key);
+  let result;
+  try {
+    result = excelFormulaScalar(excelFormulaEvaluate(excelFormulaParse(formula),sheet));
+    if (result == null) result = 0;
+    if (typeof result === "number") {
+      result = Number.isFinite(result) ? Number(result.toPrecision(15)) : {error:"#NUM!"};
+    }
+  } catch (error) {
+    if (error instanceof ExcelFormulaError) result = {error:error.code};
+    else if (error instanceof ExcelFormulaUnsupported) result = cached ?? {error:"#NAME?"};
+    else throw error;
+  } finally {
+    excelFormulaStack.delete(key);
+  }
+  excelFormulaMemo?.set(key,result);
+  return result;
+}
+
 async function excelCsvExport(sheet,title,{dateFormat,includeEmptyRows,formatterOptions}) {
   const workbook = new Mo.default.Workbook();
   const output = workbook.addWorksheet("CSV");
   sheet.eachRow((row,number) => {
     const values = [];
     row.eachCell((cell,col) => {
+      // A merged range keeps its value only in the top-left cell, as in Excel's CSV.
+      if (cell.isMerged && cell.master !== cell) {
+        values[col] = "";
+        return;
+      }
       let value = cell.value;
       if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
         // ExcelJS's row.values drops falsy cached formula results.
@@ -2901,12 +3253,36 @@ async function excelCsvExport(sheet,title,{dateFormat,includeEmptyRows,formatter
 // ExcelJS 4.4 uses the 1900 serials for validation even in a 1904 workbook.
 const excelDateSystemOffset = 1462;
 
+const excelModeledWorkbookAttribute = {workbookPr:"date1904", calcPr:"fullCalcOnLoad"};
+
+function excelRestoreWorkbookAttributes(bookXml,saved) {
+  for (const [name,attributes] of Object.entries(saved ?? {})) {
+    const element = attributes && pe(bookXml,name);
+    if (!element) continue;
+    const modeled = excelModeledWorkbookAttribute[name];
+    for (const item of [...element.attributes]) {
+      if (item.localName !== modeled && item.namespaceURI !== "http://www.w3.org/2000/xmlns/") element.removeAttributeNode(item);
+    }
+    for (const [namespace,qualifiedName,value] of attributes) {
+      if (qualifiedName !== modeled) element.setAttributeNS(namespace,qualifiedName,value);
+    }
+  }
+}
+
 async function excelLoadWorkbook(book,buffer) {
   const zip = await Ri.default.loadAsync(buffer);
   const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo),book.xlsx.load(buffer)]);
   const paths = Jg(bookXml,relations);
   const calc = pe(bookXml,"calcPr")?.getAttribute("fullCalcOnLoad");
   if (calc != null) book.calcProperties.fullCalcOnLoad = ["1","true"].includes(calc);
+  // ExcelJS models only date1904 and fullCalcOnLoad here. Keep the other
+  // workbookPr and calcPr attributes so the next write does not drop them.
+  book.excelWorkbookAttributes = Object.fromEntries(Object.keys(excelModeledWorkbookAttribute).map(name => {
+    const element = pe(bookXml,name);
+    return [name, element ? [...element.attributes]
+      .filter(item => item.namespaceURI !== "http://www.w3.org/2000/xmlns/")
+      .map(item => [item.namespaceURI,item.name,item.value]) : null];
+  }));
   for (const sheet of book.worksheets) {
     const sheetXml = await tr(zip,paths.get(sheet.name));
     if (book.properties.date1904) {
@@ -2960,9 +3336,13 @@ async function excelWriteWorkbook(book) {
   const dateValidationSheets = book.properties.date1904 ? book.worksheets.filter(sheet =>
     Object.values(sheet.dataValidations.model).some(rule=>rule.type === "date")
   ) : [];
-  if (!dateValidationSheets.length) return bytes;
+  if (!dateValidationSheets.length && !book.excelWorkbookAttributes) return bytes;
   const zip = await Ri.default.loadAsync(bytes);
   const [bookXml,relations] = await Promise.all([tr(zip,Mi),tr(zip,Eo)]);
+  if (book.excelWorkbookAttributes) {
+    excelRestoreWorkbookAttributes(bookXml,book.excelWorkbookAttributes);
+    cn(zip,Mi,bookXml);
+  }
   const paths = Jg(bookXml,relations);
   for (const sheet of dateValidationSheets) {
     const path = paths.get(sheet.name);
@@ -4460,25 +4840,76 @@ async function wordTableChange(context, action) {
     wordTableSlot(row)[action==="rowBefore"?"before":"after"](next);
   } else {
     const grid = wordFind(table,"tblGrid");
-    const columns = Array.from(grid?.children ?? []);
-    const simple = columns.length && rows.every(r=>cells(r).length===columns.length &&
-      cells(r).every(c=>!["gridSpan","vMerge","hMerge"].some(key=>wordFind(wordFind(c,"tcPr"),key))));
-    if (!simple) throw Error("Для зміни стовпців потрібна таблиця без об’єднаних клітинок.");
+    const columns = Array.from(grid?.children ?? []).filter(node=>node.localName==="gridCol");
+    if (!columns.length) throw Error("У таблиці немає сітки стовпців.");
+    if (rows.some(r=>cells(r).some(c=>wordFind(wordFind(c,"tcPr"),"hMerge")))) {
+      throw Error("Таблиця містить застаріле горизонтальне об’єднання. Спочатку роз’єднайте його.");
+    }
+    // Work in grid columns: a merged cell (gridSpan) covers several of them,
+    // and vertically merged cells share the same left and right edges.
+    const geometry = wordTablePhysicalRows(table);
+    const current = geometry[rows.indexOf(row)].find(box=>box.cell===cell);
+    const span = box=>box.right-box.left+1;
+    const setSpan = (box,value)=>{
+      wordRequireEditableControlContent(box.cell);
+      const properties = wordChild(box.cell,"tcPr");
+      if (value>1) wordChild(properties,"gridSpan",{val:value});
+      else wordFind(properties,"gridSpan")?.remove();
+      wordFind(properties,"tcW")?.remove();
+    };
+    const rowGrid = (r,key)=>Number(an(wordFind(wordFind(r,"trPr"),key)))||0;
+    const setRowGrid = (r,key,value)=>{
+      if (value>0) wordChild(wordChild(r,"trPr"),key,{val:value});
+      else wordFind(wordFind(r,"trPr"),key)?.remove();
+    };
     if (action==="removeColumn") {
-      if (columns.length===1) remove([table]);
+      const {left,right} = current;
+      const overlap = (from,to)=>Math.max(0,Math.min(to,right)-Math.max(from,left)+1);
+      const removed = [], emptied = [];
+      for (const [i,boxes] of geometry.entries()) {
+        const r = rows[i];
+        const before = rowGrid(r,"gridBefore"), after = rowGrid(r,"gridAfter");
+        const last = boxes.length ? boxes.at(-1).right : before-1;
+        if (before) setRowGrid(r,"gridBefore",before-overlap(0,before-1));
+        if (after) setRowGrid(r,"gridAfter",after-overlap(last+1,last+after));
+        let kept = 0;
+        for (const box of boxes) {
+          const cut = overlap(box.left,box.right);
+          if (cut===span(box)) removed.push(box.cell);
+          else { kept++; if (cut) setSpan(box,span(box)-cut); }
+        }
+        if (!kept) emptied.push(r);
+      }
+      if (emptied.length===rows.length) remove([table]);
       else {
-        remove(rows.map(r=>cells(r)[index]));
-        columns[index].remove();
+        remove(removed);
+        for (const r of emptied) {
+          const slot = wordTableSlot(r);
+          wordRequireRemovableControls(slot,"Таблиця містить захищене поле форми в області видалення.");
+          slot.remove();
+        }
+        for (const column of columns.slice(left,right+1)) column.remove();
       }
     } else {
-      const method = action==="columnBefore"?"before":"after";
-      for (const r of rows) {
-        const c = cells(r)[index];
-        const slot = wordTableSlot(c);
+      const before = action==="columnBefore";
+      const position = before ? current.left : current.right+1;
+      for (const [i,boxes] of geometry.entries()) {
+        const r = rows[i];
+        if (!boxes.length || position<rowGrid(r,"gridBefore")) { setRowGrid(r,"gridBefore",rowGrid(r,"gridBefore")+1); continue; }
+        const spanning = boxes.find(box=>box.left<position && position<=box.right);
+        if (spanning) { setSpan(spanning,span(spanning)+1); continue; }
+        const next = boxes.find(box=>box.left>=position);
+        if (!next && position>boxes.at(-1).right+1) { setRowGrid(r,"gridAfter",rowGrid(r,"gridAfter")+1); continue; }
+        const example = next ?? boxes.at(-1);
+        const slot = wordTableSlot(example.cell);
         wordRequireEditableControlContent(slot.parentElement);
-        slot[method](newCell(c));
+        const added = newCell(example.cell);
+        const properties = wordFind(added,"tcPr");
+        for (const key of ["gridSpan","vMerge","hMerge",...span(example)>1?["tcW"]:[]]) wordFind(properties,key)?.remove();
+        slot[next?"before":"after"](added);
       }
-      columns[index][method](columns[index].cloneNode(true));
+      const source = columns[before ? current.left : current.right];
+      source[before?"before":"after"](source.cloneNode(true));
     }
   }
 }
@@ -5140,7 +5571,7 @@ function wordNamedFields() {
     shapeGroup:[choice("kind","Тип",{group:"Група",canvas:"Полотно"}),multiline("children","Фігури та з’єднувачі (JSON)",JSON.stringify([{id:"a",type:"rectangle",transformation:{width:108,height:38},text:"Початок",fill:"C4B5FD"},{id:"b",type:"ellipse",transformation:{width:108,height:38,offset:{left:155}},text:"Кінець",fill:"C4B5FD"},{type:"connector",from:"a",to:"b",line:{endArrow:"triangle"}}],null,2)),multiline("options","Додаткові параметри групи (JSON)")],
     watermark:[choice("action","Дія",{set:"Встановити або замінити",remove:"Видалити"}),choice("variant","Колонтитул",["default","first","even"]),choice("kind","Тип",{text:"Текст",image:"Зображення"}),text("text","Напис","ЧЕРНЕТКА"),text("font","Шрифт водяного знака"),number("fontSize","Розмір шрифту, пт","",1,500),check("bold","Жирний"),check("italics","Курсив"),file("image","Файл зображення","image/png,image/jpeg,image/gif,image/bmp"),text("title","Опис зображення"),check("washout","Освітлити зображення",true),color("color","Колір","#71717A"),number("opacity","Непрозорість, %","30",0,100),choice("layout","Напрям",{diagonal:"Навскіс",horizontal:"Горизонтально"}),number("rotation","Поворот, градуси","",0,359),number("textWidth","Ширина напису, пт","",1,2000),number("textHeight","Висота напису, пт","",1,2000),...dimensions],
     chart:[choice("type","Тип",{column:"Стовпчаста",bar:"Смугова",line:"Лінійна",area:"З областями",pie:"Кругова",doughnut:"Кільцева",radar:"Пелюсткова",scatter:"Точкова",bubble:"Бульбашкова",pieOfPie:"Вторинна кругова",barOfPie:"Кругова зі смугою",stock:"Біржова"}),text("title","Назва діаграми"),text("categories","Категорії через кому","Січень, Лютий, Березень"),check("dates","Категорії є датами у форматі РРРР-ММ-ДД"),multiline("series","Ряди у форматі назва=1,2,3","Сума=10,15,12"),...dimensions,multiline("options","Власні параметри та дані діаграми (JSON)")],
-    embedded:[file("file","Файл для вбудовування",""),file("preview","Зображення для попереднього перегляду",imageTypes),...dimensions,text("alt","Альтернативний опис"),check("icon","Показувати як піктограму")],
+    embedded:[file("file","Файл для вбудовування",""),file("preview","Зображення для попереднього перегляду (необов’язково)",imageTypes),...dimensions,text("alt","Альтернативний опис"),check("icon","Показувати як піктограму")],
     citation:[choice("action","Дія",{add:"Додати джерело й цитату",edit:"Змінити джерело",cite:"Цитувати наявне джерело"}),text("tag","Ключ джерела"),choice("type","Вид джерела",wordBibliographyKinds),choice("style","Стиль",wordBibliographyStyles),text("title","Назва джерела"),text("author","Прізвище автора"),text("year","Рік"),text("url","Вебадреса"),text("publisher","Видавництво"),text("journalName","Назва журналу"),text("institution","Установа"),text("volume","Том"),text("issue","Номер випуску"),text("standardNumber","ISBN або ISSN"),multiline("details","Додаткові відомості про джерело (JSON)"),text("pages","Цитовані сторінки"),check("addList","Додати список джерел",true)],
   };
 }
@@ -5306,7 +5737,7 @@ function wordControl({paragraph,selection,xml},values) {
 
 function wordUpdateControl({xml},values) {
   const control = xml.getElementsByTagNameNS(yr,"sdt")[values.control];
-  if (!control) throw Error("Виберіть поле форми в документі.");
+  if (!control) throw Error("Спочатку клацніть поле форми.");
   wordRequireEditableControlContent(control);
   const properties = wordChild(control,"sdtPr");
   if (values.remove) {
@@ -5427,7 +5858,37 @@ function wordTableMerge(context,split) {
   if (!split) {
     const next = row[index+1];
     if (!next) throw Error("Праворуч немає клітинки для об’єднання.");
-    return wordMergeTableCells(rows,{top,bottom:top,left,right:next.right});
+    if (horizontal || next.horizontal) throw Error("Спочатку роз’єднайте наявне об’єднання у виділеній області.");
+    if (!vertical && !next.vertical) return wordMergeTableCells(rows,{top,bottom:top,left,right:next.right});
+    // Both cells must belong to vertical merges over the same rows; the merge
+    // then widens in each of those rows and stays vertical.
+    const chain = (start,box)=>{
+      const at = index=>rows[index]?.find(item=>item.left===box.left && item.right===box.right);
+      let first = start;
+      while (first>0 && at(first)?.vertical && an(at(first).vertical)!=="restart") first--;
+      if (!at(first)?.vertical || an(at(first).vertical)!=="restart") return null;
+      const group = [at(first)];
+      for (let index=first+1;at(index)?.vertical && an(at(index).vertical)!=="restart";index++) group.push(at(index));
+      return {first,group};
+    };
+    const mine = vertical && chain(top,row[index]);
+    const theirs = next.vertical && chain(top,next);
+    if (!mine || !theirs || mine.first!==theirs.first || mine.group.length!==theirs.group.length) {
+      throw Error("Клітинки мають різне вертикальне об’єднання. Спочатку роз’єднайте його.");
+    }
+    for (const [offset,box] of mine.group.entries()) {
+      const other = theirs.group[offset];
+      wordRequireEditableControlContent(box.cell);
+      wordRequireRemovableControls(wordTableSlot(other.cell),"Вибраний діапазон містить захищене поле форми.");
+      const properties = wordChild(box.cell,"tcPr");
+      wordChild(properties,"gridSpan",{val:other.right-left+1});
+      wordFind(properties,"tcW")?.remove();
+      const content = Array.from(other.cell.children).filter(node=>node.localName!=="tcPr" &&
+        !(node.localName==="p" && !node.textContent.trim() && !node.getElementsByTagNameNS(yr,"drawing").length));
+      if (offset===0) box.cell.append(...content);
+      wordTableSlot(other.cell).remove();
+    }
+    return;
   }
   if (horizontal || (vertical && an(vertical)!=="restart")) throw Error("Поставте курсор у головну клітинку об’єднання.");
   if (!vertical && left===right) throw Error("Клітинка не об’єднана.");
@@ -6370,9 +6831,36 @@ async function wordEditChartData(context,data,position) {
   return wordPatchArchive(context,{[marker]:patch});
 }
 
+// Standard file icon for an embedded file without its own preview image.
+async function wordFileIcon(name) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 96;
+  canvas.height = 112;
+  const draw = canvas.getContext("2d");
+  draw.fillStyle = "#ffffff";
+  draw.strokeStyle = "#5b6475";
+  draw.lineWidth = 2;
+  draw.beginPath();
+  draw.moveTo(24,4); draw.lineTo(60,4); draw.lineTo(76,20); draw.lineTo(76,76); draw.lineTo(24,76); draw.closePath();
+  draw.fill(); draw.stroke();
+  draw.beginPath(); draw.moveTo(60,4); draw.lineTo(60,20); draw.lineTo(76,20); draw.stroke();
+  const extension = (name.match(/\.([^.]{1,5})$/)?.[1] ?? "").toUpperCase();
+  draw.fillStyle = "#1d4ed8";
+  draw.font = "bold 14px sans-serif";
+  draw.textAlign = "center";
+  draw.fillText(extension || "FILE",50,52);
+  draw.fillStyle = "#1f2937";
+  draw.font = "11px sans-serif";
+  const label = name.length > 16 ? name.slice(0,15)+"…" : name;
+  draw.fillText(label,48,98);
+  const blob = await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  if (!blob) throw Error("Не вдалося створити піктограму файлу.");
+  return {type:"png",data:new Uint8Array(await blob.arrayBuffer())};
+}
+
 async function wordEmbedded(context,values) {
   if (!(values.file instanceof File) || !values.file.size) throw Error("Виберіть готовий файл для вбудовування.");
-  const preview = await wordImageBytes(values.preview);
+  const preview = values.preview instanceof File && values.preview.size ? await wordImageBytes(values.preview) : await wordFileIcon(values.file.name);
   if (preview.type==="svg") throw Error("Для перегляду вкладення виберіть PNG, JPEG, GIF або BMP.");
   const run = new WordLib.EmbeddedFileRun({fileName:values.file.name,data:await values.file.arrayBuffer(),
     preview,transformation:wordPictureTransform(values),altText:values.alt||undefined,displayAsIcon:values.icon});
@@ -7661,8 +8149,8 @@ function wordGroups() {
       {name:"Новий DOCX",icon:"filePlus",action:()=>bb("word")},{name:"Відкрити DOCX…",icon:"folder",action:()=>Fu.click()},{name:"Завантажити DOCX",icon:"download",action:()=>ju.click()}
     ],[
       opt("metadata","Властивості документа",wordMetadata),{name:"Знайти поля шаблону",icon:"templateFields",action:"templateFields"},opt("template","Заповнити шаблон",wordTemplate),
-      build("Заповнити рядки шаблону",[text("key","Ключ групи, наприклад items"),multiline("rows","Рядки (масив JSON)",'[{"name":"Приклад"}]')],wordTemplateRows,"templateRows"),
-      build("Замінити зображення шаблону",[text("key","Ключ в альтернативному описі"),wordField.file("image","Нове зображення","image/*")],(ctx,v)=>wordReplaceDrawing(ctx,v,"image"),"image"),
+      build("Заповнити рядки шаблону",[{...text("key","Ключ групи, наприклад items"),hint:"Рядок таблиці в документі має містити поля на зразок {{items.name}}. Він повториться для кожного об’єкта JSON, а name береться з його властивості."},multiline("rows","Рядки (масив JSON)",'[{"name":"Приклад"}]')],wordTemplateRows,"templateRows"),
+      build("Замінити зображення шаблону",[{...text("key","Ключ в альтернативному описі"),hint:"В альтернативному описі зображення в документі має стояти {{ключ}}, наприклад {{logo}}. Тоді тут укажіть logo."},wordField.file("image","Нове зображення","image/*")],(ctx,v)=>wordReplaceDrawing(ctx,v,"image"),"image"),
       build("Оновити дані діаграми шаблону",[text("key","Ключ в альтернативному описі"),multiline("data","Нові дані (JSON)",'{"categories":["Січень"],"series":[{"name":"Ряд","values":[5]}]}')],(ctx,v)=>wordReplaceDrawing(ctx,v,"chart"),"chart"),
       build("Власна властивість документа",[text("name","Назва властивості"),text("value","Значення"),check("remove","Видалити цю властивість")],wordCustomProperty,"property"),
       opt("protection","Обмежити редагування",wordProtection),
@@ -7699,7 +8187,7 @@ function wordGroups() {
       ],wordUpdateControl,"controlSettings")
     ],[
       change("Розрив сторінки",ctx=>pageBreak(ctx,"page"),"pageBreak"),change("Розрив колонки",ctx=>pageBreak(ctx,"column"),"columnBreak"),
-      change("М’який перенос",ctx=>pageBreak(ctx,"textWrapping"),"lineBreak"),
+      change("М’який перенос",({paragraph,selection})=>wordInsertRuns(paragraph,selection,wordText(paragraph,"\u00AD")),"lineBreak"),
       change("Табуляція",({paragraph,selection})=>wordInsertRuns(paragraph,selection,wordText(paragraph,"\t")),"tab"),
       opt("field","Поле документа",wordFieldInsert)
     ],[
@@ -7841,6 +8329,12 @@ function wordPanel(host, command, submit, dismiss) {
     } else if (field.type==="file") input.accept = field.accept||"";
     else if (field.value!==undefined) input.value = field.value;
     label.append(input);
+    if (field.hint) {
+      const hint = document.createElement("small");
+      hint.className = "word-field-hint";
+      hint.textContent = field.hint;
+      label.append(hint);
+    }
     area.append(label);
   }
   form.addEventListener("submit",async event=>{
@@ -8583,7 +9077,7 @@ function ou(model, options) {
       const control = updatingControl && openControl!==null &&
         model.imported?.xml.getElementsByTagNameNS(yr,"sdt")[openControl];
       if (updatingControl && !control) {
-        notify("Виберіть поле форми в документі.",true);
+        notify("Спочатку клацніть поле форми.",true);
         return;
       }
       const properties = control && wordFind(control,"sdtPr");
@@ -8613,9 +9107,10 @@ function ou(model, options) {
           for (const field of fields) if (String(field.value??"")===values[field.name]) values[field.name] = "";
         }
         await perform(command,values);
+        if (!signal.aborted) notify("Зміну застосовано.");
       },closePanel);
       workspace.classList.add("word-panel-open");
-    } else void perform(command).catch(error=>notify(error.message,true));
+    } else void perform(command).then(()=>{ if (!signal.aborted) notify("Зміну застосовано."); },error=>notify(error.message,true));
   }
 
   const formatGroup = document.createElement("div");
@@ -8866,7 +9361,7 @@ function ou(model, options) {
 }
 
 var Mo=mn(xo(),1);
-function xr(t){let o="";for(;t;)t--,o=String.fromCharCode(65+t%26)+o,t=Math.floor(t/26);return o}function ze(t){let o=t.toUpperCase().trim().match(/^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/);if(!o)return null;let u=[...o[1]].reduce((r,n)=>r*26+n.charCodeAt(0)-64,0),s=Number(o[2]);return s<=1048576&&u<=16384?{row:s,col:u}:null}function Or(t){let[o,u=o]=(t??"").split(":"),s=ze(o),r=ze(u);return!s||!r?null:{top:s.row,left:s.col,bottom:r.row,right:r.col,master:`${xr(s.col)}${s.row}`}}var Ci=mn(cu(),1);var Vg=["FFFFFF","000000","EEECE1","1F497D","4F81BD","C0504D","9BBB59","8064A2","4BACC6","F79646","0000FF","800080"],Gg="000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 800000 008000 000080 808000 800080 008080 C0C0C0 808080 9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF 000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF 00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 003366 339966 003300 333300 993300 993366 333399 333333 000000 FFFFFF".split(" ");function ko(t,o){let u=t?.argb??o?.themeColors[t?.theme]??Vg[t?.theme]??o?.indexedColors[t?.indexed]??Gg[t?.indexed];if(!/^(?:[\da-f]{2})?[\da-f]{6}$/i.test(u??""))return"";let s=Math.max(-1,Math.min(1,Number(t.tint)||0)),r=u.slice(-6);if(!s)return"#"+r;let n=r.match(/../g).map(a=>parseInt(a,16)/255),i=Math.min(...n),l=(Math.max(...n)+i)/2,h=s<0?l*(1+s):l+(1-l)*s,c=l<=.5?Math.min(h,1-h)/(l||1):Math.min(h,1-h)/(1-l||1);return"#"+n.map(a=>Math.round((h+(a-l)*c)*255).toString(16).padStart(2,"0")).join("")}function Ai(t){if(!t)return null;let o=t.value;return o&&typeof o=="object"&&("formula"in o||"sharedFormula"in o)?t.result??null:o}function So(t){return t==null?"":t instanceof Date?t.toISOString().slice(0,10):typeof t=="boolean"?t?"TRUE":"FALSE":typeof t!="object"?String(t):t.text??t.error??t.richText?.map(o=>o.text).join("")??""}function Wr(t){return t.formula?"="+t.formula:So(Ai(t))}function du(t,o){let u=t.getTime()/864e5+(o?24107:25569);return!o&&u<61?u-1:u}function fu(t,o=!1){let u=t.trim();if(t==="")return null;if(u.startsWith("=")&&u.length>1)return{formula:u.slice(1)};if(/^-?(?:0|[1-9]\d*)(?:[.,]\d+)?(?:e[+-]?\d+)?$/i.test(u)){let s=Number(u.replace(",","."));if(Number.isFinite(s))return s}if(/^(true|false)$/i.test(u))return u.toLowerCase()==="true";if(o!==null&&/^\d{4}-\d{2}-\d{2}$/.test(u)){let s=new Date(u+"T00:00:00Z");if(Number.isFinite(s.getTime())&&So(s)===u)return du(s,o)}return t}function Xg(t,o,u){let s=So(t),r=o||(t instanceof Date?"yyyy-mm-dd":"");if(!r||!["number","string"].includes(typeof t)&&!(t instanceof Date))return s;let n=t instanceof Date?du(t,u):t;try{return Ci.default.format(r,n,{date1904:u})}catch{let i=r.replace(/"[^"]*"|\\.|\[[^\]]*\]|([dmy])\.(?=[dmy])/gi,(e,l)=>l?l+'"."':e);if(i!==r&&ln(r))try{return Ci.default.format(i,n,{date1904:u})}catch{}return s}}function ln(t){return!!(t&&Ci.default.is_date(t))}function uu(t,o,u){t.fontWeight=o.bold?"700":"",t.fontStyle=o.italic?"italic":"",t.textDecoration=[o.underline&&"underline",o.strike&&"line-through"].filter(Boolean).join(" "),t.color=ko(o.color,u),t.fontSize=o.size?`${o.size}pt`:"",t.fontFamily=o.name?`${JSON.stringify(o.name)}, Arial, sans-serif`:"",t.verticalAlign={superscript:"super",subscript:"sub"}[o.vertAlign]??""}function qg(t,o){if(!t?.style)return"";let u=ko(t.color,o)||"#252525";if(t.style==="double")return"3px double "+u;let s=t.style==="thick"?3:t.style.startsWith("medium")?2:1,r=/dash/i.test(t.style)?"dashed":t.style==="dotted"?"dotted":"solid";return`${s}px ${r} ${u}`}function Kg(t,o,u){let s=t?.trim().replace(/^=/,"");if(s===void 0)return;if(/^-?\d+(?:\.\d+)?$/.test(s))return Number(s);if(/^"(?:[^"]|"")*"$/.test(s))return s.slice(1,-1).replaceAll('""','"');let r=s.match(/^INDIRECT\("((?:[^"]|"")*)"\)$/i),i=(r?r[1].replaceAll('""','"'):s).match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?(\$?[A-Z]{1,3}\$?\d+)$/i);if(!i||!ze(i[3]))return;let e=i[1]?.replaceAll("''","'")??i[2];return Ai((e?u.getWorksheet(e):o)?.findCell(i[3].replaceAll("$","").toUpperCase())?.master)}function hu(t,o,u,s){if(t==null||u===null||u===void 0)return!1;let r=typeof t=="string"?t.toLowerCase():t,n=typeof u=="string"?u.toLowerCase():u;switch(o){case"equal":case"=":return r===n;case"notEqual":case"<>":return r!==n;case"greaterThan":case">":return r>n;case"greaterThanOrEqual":case">=":return r>=n;case"lessThan":case"<":return r<n;case"lessThanOrEqual":case"<=":return r<=n;case"between":return s!==void 0&&r>=n&&r<=s;case"notBetween":return s!==void 0&&(r<n||r>s);default:return!1}}function pu(t){return(t.conditionalFormattings??[]).flatMap(o=>{let u=o.ref.split(/\s+/).map(Or).filter(Boolean);return o.rules.filter(s=>s.style&&["cellIs","expression"].includes(s.type)).map(s=>({rule:s,ranges:u,expression:s.type==="expression"?s.formulae?.[0]?.match(/^\s*=?\s*(INDIRECT\("(?:[^"]|"")*"\)|\$?[A-Z]{1,3}\$?\d+)\s*(<>|>=|<=|=|<|>)\s*(.+)$/i):null}))}).sort((o,u)=>u.rule.priority-o.rule.priority)}function Zg(t,o,u,s){let r={...t.style},n=ze(t.address);for(let{rule:i,ranges:e,expression:l}of s){if(!e.some(a=>n.row>=a.top&&n.row<=a.bottom&&n.col>=a.left&&n.col<=a.right))continue;let h=a=>Kg(a,o,u.book);if(i.type==="cellIs"?hu(Ai(t),i.operator,h(i.formulae?.[0]),h(i.formulae?.[1])):l&&hu(h(l[1]),l[2],h(l[3]))){for(let a of["font","alignment","border"])i.style[a]&&(r[a]={...r[a],...i.style[a]});for(let a of["fill","numFmt"])i.style[a]&&(r[a]=i.style[a])}}return r}function mu(t,o,u,s,r){let n=Zg(o,u,s,r),i=Ai(o),e=document.createElement("div");e.className="cell-content";let l=Number(t.dataset.height);e.style.maxHeight=`${Math.max(1,l-1)}px`;let h=s.package;uu(e.style,n.font??{},h);let c=n.alignment??{},a=c.horizontal;t.style.textAlign={left:"left",center:"center",centerContinuous:"center",right:"right",justify:"justify",distributed:"justify",fill:"left"}[a]??(typeof i=="number"||i instanceof Date?"right":typeof i=="boolean"||i?.error?"center":"left"),t.style.verticalAlign={top:"top",bottom:"bottom",middle:"middle",justify:"middle",distributed:"middle"}[c.vertical]??"bottom",e.style.whiteSpace=c.wrapText?"pre-wrap":"nowrap",c.wrapText&&(e.style.overflowWrap="anywhere"),e.style.textIndent=c.indent?`${c.indent*9}px`:"";let f=c.shrinkToFit&&!c.wrapText;f&&e.classList.add("cell-shrink"),(c.readingOrder==="rtl"||c.readingOrder==="ltr")&&(e.dir=c.readingOrder),t.style.backgroundColor=n.fill?.pattern==="solid"?ko(n.fill.fgColor??n.fill.bgColor,h):"";for(let p of["top","bottom","left","right"])t.style.setProperty("border-"+p,qg(n.border?.[p],h));if(i?.richText)for(let p of i.richText){let d=document.createElement("span");p.font&&uu(d.style,{...n.font,...p.font},h),d.textContent=p.text,e.append(d)}else e.textContent=Xg(i,n.numFmt,s.book.properties.date1904);if(t.title=e.textContent,t.replaceChildren(e),f&&e.isConnected&&e.clientWidth){let p=parseFloat(getComputedStyle(e).fontSize),d=e.clientWidth/e.scrollWidth;d<1&&(e.style.fontSize=`${Math.max(7,p*d)}px`)}}var Ri=mn(go(),1),wu=mn(xo(),1);var yu="http://schemas.openxmlformats.org/spreadsheetml/2006/main",Oi="http://schemas.openxmlformats.org/officeDocument/2006/relationships";var Yg="http://www.w3.org/XML/1998/namespace",Mi="xl/workbook.xml",Eo="xl/_rels/workbook.xml.rels",gu="[Content_Types].xml",pe=(t,o)=>Array.from(t?.children??[]).find(u=>u.localName===o),De=(t,o)=>Array.from(t?.children??[]).filter(u=>u.localName===o);function se(t,o,u={},s=null){let r=t.prefix?`${t.prefix}:`:"",n=t.ownerDocument.createElementNS(t.namespaceURI,r+o);for(let[i,e]of Object.entries(u))n.setAttribute(i,e);return t.insertBefore(n,s),n}async function tr(t,o){let u=t.file(o);if(!u)throw new Error("Missing XLSX part");let s=new DOMParser().parseFromString(await u.async("string"),"application/xml");if(s.querySelector("parsererror"))throw new Error("Invalid XLSX XML");return s.documentElement}function cn(t,o,u){t.file(o,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+new XMLSerializer().serializeToString(u))}function To(t){if(!t||t.getAttribute("TargetMode")==="External")return null;let o=t.getAttribute("Target");if(!o)return null;let u=new URL(o,"https://xlsx.invalid/"+Mi);return u.origin==="https://xlsx.invalid"?decodeURI(u.pathname.slice(1)):null}function Jg(t,o){let u=new Map(De(o,"Relationship").map(s=>[s.getAttribute("Id"),s]));return new Map(De(pe(t,"sheets"),"sheet").map(s=>[s.getAttribute("name"),To(u.get(s.getAttributeNS(Oi,"id")))]))}async function xu(t){let o=await Ri.default.loadAsync(t),[u,s]=await Promise.all([tr(o,Mi),tr(o,Eo)]),r=f=>De(s,"Relationship").find(p=>p.getAttribute("Type")===Oi+"/"+f),n=To(r("theme")),i=To(r("styles")),l=(n?await tr(o,n):null)?.getElementsByTagNameNS("*","clrScheme")[0],h=["lt1","dk1","lt2","dk2","accent1","accent2","accent3","accent4","accent5","accent6","hlink","folHlink"].map(f=>{let p=pe(l,f)?.firstElementChild;return p?.getAttribute("lastClr")??p?.getAttribute("val")}),c=i?await tr(o,i):null,a=De(pe(pe(c,"colors"),"indexedColors"),"rgbColor").map(f=>f.getAttribute("rgb"));return{buffer:t,stylesPath:i,themeColors:h,indexedColors:a,changes:new Map,layouts:new Map,sheetPaths:Jg(u,s)}}function Bn(t,o,u,s){if(!t.package)return;let{changes:r}=t.package;r.has(o.id)||r.set(o.id,new Map);let n=r.get(o.id),i=n.get(u.address);n.set(u.address,{...i,...s,font:{...i?.font,...s.font}})}function _u(t,o,u){if(!t.package||!(u.merges.length||u.heights.size||u.widths.size))return;let s=t.package.layouts.get(o.id);t.package.layouts.set(o.id,{merges:new Set([...s?.merges??[],...u.merges]),heights:new Map([...s?.heights??[],...u.heights]),widths:new Map([...s?.widths??[],...u.widths])})}function Qg(t,o){for(let s of Array.from(t.children))["f","v","is"].includes(s.localName)&&s.remove();t.removeAttribute("t");let u=pe(t,"extLst")??null;if(o!=null)if(typeof o=="number")se(t,"v",{},u).textContent=String(o);else if(typeof o=="boolean")t.setAttribute("t","b"),se(t,"v",{},u).textContent=o?"1":"0";else if(o instanceof Date)t.setAttribute("t","d"),se(t,"v",{},u).textContent=o.toISOString();else if(typeof o.formula=="string")se(t,"f",{},u).textContent=o.formula;else if(typeof o.error=="string")t.setAttribute("t","e"),se(t,"v",{},u).textContent=o.error;else{t.setAttribute("t","inlineStr");let s=se(se(t,"is",{},u),"t");s.setAttributeNS(Yg,"xml:space","preserve"),s.textContent=String(o)}}function tb(t,o,u,s){let r=pe(t,"fonts"),n=pe(t,"cellXfs"),i=n?.children[o],e=r?.children[Number(i?.getAttribute("fontId")??0)];if(!i||!e)throw new Error("Missing XLSX base font");let l=[o,u.bold,u.italic].join(":");if(s.has(l))return s.get(l);let h=e.cloneNode(!0);for(let[f,p]of[["bold","b"],["italic","i"]]){if(u[f]===void 0)continue;(pe(h,p)??se(h,p)).setAttribute("val",u[f]?"1":"0")}let c=i.cloneNode(!0);c.setAttribute("fontId",r.children.length),c.setAttribute("applyFont","1");let a=n.children.length;return n.append(c),r.append(h),n.setAttribute("count",n.children.length),r.setAttribute("count",r.children.length),s.set(l,a),a}async function eb(t){let o=new wu.default.Workbook,u=o.addWorksheet("Styles"),s=new Map,r=new Map;for(let[l,h]of t.package.changes)for(let[c,a]of h){if(!a.style)continue;let f=t.book.getWorksheet(l).getCell(c).style,p=JSON.stringify(f);if(!r.has(p)){let d=u.getCell(r.size+1,1);d.style=f,d.value=0,r.set(p,d.address)}s.set(`${l}:${c}`,r.get(p))}if(!s.size)return null;let n=await Ri.default.loadAsync(await excelWriteWorkbook(o)),i=await tr(n,"xl/worksheets/sheet1.xml"),e=new Map(De(pe(i,"sheetData"),"row").flatMap(l=>De(l,"c").map(h=>[h.getAttribute("r"),Number(h.getAttribute("s")??0)])));return{styles:await tr(n,"xl/styles.xml"),addresses:s,settings:e,refs:new Map}}function bu(t,o){let u=t.children.length;return t.append(t.ownerDocument.importNode(o,!0)),t.setAttribute("count",t.children.length),u}function rb(t,o,u,s){let{styles:r,addresses:n,settings:i,refs:e}=o,l=i.get(n.get(`${u}:${s}`)),h=`xf:${l}`;if(e.has(h))return e.get(h);let a=pe(r,"cellXfs").children[l].cloneNode(!0);for(let[d,g,m]of[["fontId","fonts","applyFont"],["fillId","fills","applyFill"],["borderId","borders","applyBorder"]]){let w=Number(a.getAttribute(d)??0),_=`${g}:${w}`;e.has(_)||e.set(_,bu(pe(t,g),pe(r,g).children[w])),a.setAttribute(d,e.get(_)),a.setAttribute(m,"1")}let f=Number(a.getAttribute("numFmtId"));if(f>=164){let d=`number:${f}`;if(!e.has(d)){let g=De(pe(r,"numFmts"),"numFmt").find(N=>Number(N.getAttribute("numFmtId"))===f)?.getAttribute("formatCode"),m=pe(t,"numFmts")??se(t,"numFmts",{},t.firstElementChild),w=De(m,"numFmt"),_=w.find(N=>N.getAttribute("formatCode")===g),C=_?Number(_.getAttribute("numFmtId")):w.reduce((N,B)=>Math.max(N,Number(B.getAttribute("numFmtId"))),163)+1;_||se(m,"numFmt",{numFmtId:C,formatCode:g}),m.setAttribute("count",m.children.length),e.set(d,C)}a.setAttribute("numFmtId",e.get(d))}a.setAttribute("applyNumberFormat","1"),a.setAttribute("xfId","0");let p=bu(pe(t,"cellXfs"),a);return e.set(h,p),p}function ku(t,o,u){if(u.has(o))return u.get(o);let s=pe(t,"sheetData"),r=De(s,"row").find(i=>Number(i.getAttribute("r"))>o),n=se(s,"row",{r:o},r);return u.set(o,n),n}function nb(t,o,u){if(o){for(let[s,r]of o.heights){let n=ku(t,s,u);n.setAttribute("ht",r),n.setAttribute("customHeight","1")}if(o.widths.size){let s=pe(t,"cols")??se(t,"cols",{},pe(t,"sheetData"));for(let[r,n]of o.widths){let i=De(s,"col").find(e=>Number(e.getAttribute("max"))>=r);if(!i||Number(i.getAttribute("min"))>r)i=se(s,"col",{min:r,max:r},i);else{let e=Number(i.getAttribute("min")),l=Number(i.getAttribute("max"));if(e<r){let h=i.cloneNode(!0);h.setAttribute("max",r-1),s.insertBefore(h,i)}if(l>r){let h=i.cloneNode(!0);h.setAttribute("min",r+1),s.insertBefore(h,i.nextSibling)}i.setAttribute("min",r),i.setAttribute("max",r)}i.setAttribute("width",n),i.setAttribute("customWidth","1")}}if(o.merges.size){let s=Array.from(t.children).find(n=>["phoneticPr","conditionalFormatting","dataValidations","hyperlinks","printOptions","pageMargins","pageSetup","headerFooter","rowBreaks","colBreaks","customProperties","cellWatches","ignoredErrors","smartTags","drawing","legacyDrawing","legacyDrawingHF","picture","oleObjects","controls","webPublishItems","tableParts","extLst"].includes(n.localName)),r=pe(t,"mergeCells")??se(t,"mergeCells",{},s);for(let n of o.merges)se(r,"mergeCell",{ref:n});r.setAttribute("count",r.children.length)}}}function ib(t,o,u,s,r){let n=ku(t,u.row,s);r.has(n)||r.set(n,new Map(De(n,"c").map(a=>[a.getAttribute("r"),a])));let i=r.get(n);if(i.has(o))return{node:i.get(o),row:n};let e=Array.from(n.children).find(a=>a.localName!=="c"||ze(a.getAttribute("r"))?.col>u.col),l=se(n,"c",{r:o},e);n.removeAttribute("spans"),i.set(o,l);let h=pe(t,"dimension"),c=Or(h?.getAttribute("ref"));if(c){let a=`${xr(Math.min(c.left,u.col))}${Math.min(c.top,u.row)}`,f=`${xr(Math.max(c.right,u.col))}${Math.max(c.bottom,u.row)}`;h.setAttribute("ref",a===f?a:a+":"+f)}return{node:l,row:n}}function vu(t,o,u,s,r,n,i){let e=new Map(De(pe(t,"sheetData"),"row").map(h=>[Number(h.getAttribute("r")),h])),l=new Map;nb(t,i,e);for(let[h,c]of s??[]){let a=ze(h),{node:f,row:p}=ib(t,h,a,e,l);if(c.value){let d=u.getCell(h);Qg(f,d.master===d?d.value:null)}else if(c.expanded!==void 0){let d=pe(f,"f");if(d){for(let g of["t","si","ref"])d.removeAttribute(g);d.textContent=c.expanded}}if(c.style)f.setAttribute("s",rb(o,n,u.id,h));else if(Object.keys(c.font).length){let d=De(pe(t,"cols"),"col").find(m=>Number(m.getAttribute("min"))<=a.col&&Number(m.getAttribute("max"))>=a.col),g=Number(f.getAttribute("s")??p.getAttribute("s")??d?.getAttribute("style")??0);f.setAttribute("s",tb(o,g,c.font,r))}}}function Su(t,o,u){let s=new Set(De(t,"Relationship").map(i=>i.getAttribute("Id"))),r=1;for(;s.has(`rId${r}`);)r++;let n=`rId${r}`;return se(t,"Relationship",{Id:n,Type:Oi+"/"+o,Target:u}),n}function sb(t,o,u,s,r){let n=pe(o,"sheets"),i=new Set(De(n,"sheet").map(p=>Number(p.getAttribute("sheetId")))),e=r.id;for(;i.has(e);)e++;let l=e;for(;t.file(`xl/worksheets/sheet${l}.xml`);)l++;let h=`worksheets/sheet${l}.xml`,c="xl/"+h,a=Su(u,"worksheet",h);se(n,"sheet",{name:r.name,sheetId:e}).setAttributeNS(Oi,"r:id",a),se(s,"Override",{PartName:"/"+c,ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"});let f=document.implementation.createDocument(yu,"worksheet").documentElement;return se(f,"sheetData"),{worksheet:f,partName:c}}function ob(t,o){Su(t,"styles","styles.xml"),se(o,"Override",{PartName:"/xl/styles.xml",ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"});let u=document.implementation.createDocument(yu,"styleSheet").documentElement;se(se(u,"fonts",{count:1}),"font");let s=se(u,"fills",{count:2});for(let n of["none","gray125"])se(se(s,"fill"),"patternFill",{patternType:n});se(se(u,"borders",{count:1}),"border");let r={numFmtId:0,fontId:0,fillId:0,borderId:0};return se(se(u,"cellStyleXfs",{count:1}),"xf",r),se(se(u,"cellXfs",{count:1}),"xf",{...r,xfId:0}),u}async function Eu(t){let o=t.package,u=await Ri.default.loadAsync(o.buffer),s=new Map,r=t.book.worksheets.filter(p=>!o.sheetPaths.has(p.name)),n=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.style||Object.keys(d.font).length)),i=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.value));if(!r.length&&!o.changes.size&&!o.layouts.size)return o.buffer;let e=n?await eb(t):null,l=await tr(u,Mi),h=r.length>0||n&&!o.stylesPath,c=h?await tr(u,Eo):null,a=h?await tr(u,gu):null,f=n?o.stylesPath?await tr(u,o.stylesPath):ob(c,a):null;for(let p of t.book.worksheets){let d=o.changes.get(p.id),g=o.layouts.get(p.id),m=o.sheetPaths.get(p.name);if(o.sheetPaths.has(p.name)){if(!d?.size&&!g)continue;let w=await tr(u,m);vu(w,f,p,d,s,e,g),cn(u,m,w)}else{let{worksheet:w,partName:_}=sb(u,l,c,a,p);(d?.size||g)&&vu(w,f,p,d,s,e,g),cn(u,_,w)}}if(f&&cn(u,o.stylesPath??"xl/styles.xml",f),h&&(cn(u,Eo,c),cn(u,gu,a)),r.length||i){if(i){let p=Array.from(l.children).find(g=>["oleSize","customWorkbookViews","pivotCaches","smartTagPr","smartTagTypes","webPublishing","fileRecoveryPr","webPublishObjects","extLst"].includes(g.localName)),d=pe(l,"calcPr")??se(l,"calcPr",{},p);d.setAttribute("fullCalcOnLoad","1"),d.setAttribute("forceFullCalc","1")}cn(u,Mi,l)}return u.generateAsync({type:"uint8array",compression:"DEFLATE"})}function Vr(t){let o=/^(\d+(?:\.\d+)?)(px|pt|in|cm|mm)?$/i.exec(t?.trim()??"");if(o)return Number(o[1])*({pt:4/3,in:96,cm:96/2.54,mm:96/25.4}[o[2]?.toLowerCase()]??1)}function ab(t){let o=/(?:^|;)\s*mso-number-format\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;]+)/i.exec(t??"");if(o)return o[1].trim().replace(/^(["'])(.*)\1$/s,"$2").replace(/\\([0-9a-f]{1,6})\s?/gi,(u,s)=>{let r=parseInt(s,16);return r<=1114111?String.fromCodePoint(r):""}).replace(/\\([^\da-f])/gi,"$1")}function lb(t){let o=[];for(let r of t.querySelectorAll("style"))for(let[,n,i]of r.textContent.matchAll(/([^{}]+)\{([^{}]*)\}/g)){let e=n.replace(/\/\*[\s\S]*?\*\//g,"").trim();if(!/^[\w.\s,#>+~:*\[\]="'-]+$/.test(e))continue;let l=(e.match(/[.#[:]/g)??[]).length;o.push({selector:e,declarations:i,rank:l})}o.sort((r,n)=>r.rank-n.rank);let u=document.createElement("span").style,s=new WeakMap;return function(n){if(s.has(n))return s.get(n);let e=[...o.filter(h=>{try{return n.matches(h.selector)}catch{return!1}}).map(h=>h.declarations),n.getAttribute("style")].filter(Boolean).join(";");u.cssText=e;let l={};for(let h of["font-family","font-size","font-style","font-weight","text-decoration-line","text-decoration","color","background-color","text-align","vertical-align","white-space","width","height","border-top","border-right","border-bottom","border-left"])l[h]=u.getPropertyValue(h);return l.mask=ab(e),s.set(n,l),l}}function cb(){let t=document.createElement("canvas").getContext("2d"),o=new Map;return function(s){let r=s?.trim();if(!r||r.toLowerCase()==="transparent")return;if(o.has(r))return o.get(r);t.fillStyle="#010203",t.fillStyle=r;let n=t.fillStyle,i=n==="#010203"&&!CSS.supports("color",r)?void 0:n.match(/^#([0-9a-f]{6})$/i)?.[1],e=i?{argb:("FF"+i).toUpperCase()}:void 0;return o.set(r,e),e}}function Tu(t){let o="";for(let u of t.childNodes)u.nodeType===Node.TEXT_NODE?o+=u.data:u.nodeType===Node.ELEMENT_NODE&&(u.tagName==="BR"?o+=`
+function xr(t){let o="";for(;t;)t--,o=String.fromCharCode(65+t%26)+o,t=Math.floor(t/26);return o}function ze(t){let o=t.toUpperCase().trim().match(/^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/);if(!o)return null;let u=[...o[1]].reduce((r,n)=>r*26+n.charCodeAt(0)-64,0),s=Number(o[2]);return s<=1048576&&u<=16384?{row:s,col:u}:null}function Or(t){let[o,u=o]=(t??"").split(":"),s=ze(o),r=ze(u);return!s||!r?null:{top:s.row,left:s.col,bottom:r.row,right:r.col,master:`${xr(s.col)}${s.row}`}}var Ci=mn(cu(),1);var Vg=["FFFFFF","000000","EEECE1","1F497D","4F81BD","C0504D","9BBB59","8064A2","4BACC6","F79646","0000FF","800080"],Gg="000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 800000 008000 000080 808000 800080 008080 C0C0C0 808080 9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF 000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF 00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 003366 339966 003300 333300 993300 993366 333399 333333 000000 FFFFFF".split(" ");function ko(t,o){let u=t?.argb??o?.themeColors[t?.theme]??Vg[t?.theme]??o?.indexedColors[t?.indexed]??Gg[t?.indexed];if(!/^(?:[\da-f]{2})?[\da-f]{6}$/i.test(u??""))return"";let s=Math.max(-1,Math.min(1,Number(t.tint)||0)),r=u.slice(-6);if(!s)return"#"+r;let n=r.match(/../g).map(a=>parseInt(a,16)/255),i=Math.min(...n),l=(Math.max(...n)+i)/2,h=s<0?l*(1+s):l+(1-l)*s,c=l<=.5?Math.min(h,1-h)/(l||1):Math.min(h,1-h)/(1-l||1);return"#"+n.map(a=>Math.round((h+(a-l)*c)*255).toString(16).padStart(2,"0")).join("")}function Ai(t){if(!t)return null;let o=t.value;return o&&typeof o=="object"&&("formula"in o||"sharedFormula"in o)?(o.shareType==="array"?t.result??null:excelFormulaResult(t)):o}function So(t){return t==null?"":t instanceof Date?t.toISOString().slice(0,10):typeof t=="boolean"?t?"TRUE":"FALSE":typeof t!="object"?String(t):t.text??t.error??t.richText?.map(o=>o.text).join("")??""}function Wr(t){return t.formula?"="+t.formula:So(Ai(t))}function du(t,o){let u=t.getTime()/864e5+(o?24107:25569);return!o&&u<61?u-1:u}function fu(t,o=!1){let u=t.trim();if(t==="")return null;if(u.startsWith("=")&&u.length>1)return{formula:u.slice(1)};if(/^-?(?:0|[1-9]\d*)(?:[.,]\d+)?(?:e[+-]?\d+)?$/i.test(u)){let s=Number(u.replace(",","."));if(Number.isFinite(s))return s}if(/^(true|false)$/i.test(u))return u.toLowerCase()==="true";if(o!==null&&/^\d{4}-\d{2}-\d{2}$/.test(u)){let s=new Date(u+"T00:00:00Z");if(Number.isFinite(s.getTime())&&So(s)===u)return du(s,o)}return t}function Xg(t,o,u){let s=So(t),r=o||(t instanceof Date?"yyyy-mm-dd":"");if(!r||!["number","string"].includes(typeof t)&&!(t instanceof Date))return s;let n=t instanceof Date?du(t,u):t;try{return Ci.default.format(r,n,{date1904:u})}catch{let i=r.replace(/"[^"]*"|\\.|\[[^\]]*\]|([dmy])\.(?=[dmy])/gi,(e,l)=>l?l+'"."':e);if(i!==r&&ln(r))try{return Ci.default.format(i,n,{date1904:u})}catch{}return s}}function ln(t){return!!(t&&Ci.default.is_date(t))}function uu(t,o,u){t.fontWeight=o.bold?"700":"",t.fontStyle=o.italic?"italic":"",t.textDecoration=[o.underline&&"underline",o.strike&&"line-through"].filter(Boolean).join(" "),t.color=ko(o.color,u),t.fontSize=o.size?`${o.size}pt`:"",t.fontFamily=o.name?`${JSON.stringify(o.name)}, Arial, sans-serif`:"",t.verticalAlign={superscript:"super",subscript:"sub"}[o.vertAlign]??""}function qg(t,o){if(!t?.style)return"";let u=ko(t.color,o)||"#252525";if(t.style==="double")return"3px double "+u;let s=t.style==="thick"?3:t.style.startsWith("medium")?2:1,r=/dash/i.test(t.style)?"dashed":t.style==="dotted"?"dotted":"solid";return`${s}px ${r} ${u}`}function Kg(t,o,u){let s=t?.trim().replace(/^=/,"");if(s===void 0)return;if(/^-?\d+(?:\.\d+)?$/.test(s))return Number(s);if(/^"(?:[^"]|"")*"$/.test(s))return s.slice(1,-1).replaceAll('""','"');let r=s.match(/^INDIRECT\("((?:[^"]|"")*)"\)$/i),i=(r?r[1].replaceAll('""','"'):s).match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?(\$?[A-Z]{1,3}\$?\d+)$/i);if(!i||!ze(i[3]))return;let e=i[1]?.replaceAll("''","'")??i[2];return Ai((e?u.getWorksheet(e):o)?.findCell(i[3].replaceAll("$","").toUpperCase())?.master)}function hu(t,o,u,s){if(t==null||u===null||u===void 0)return!1;let r=typeof t=="string"?t.toLowerCase():t,n=typeof u=="string"?u.toLowerCase():u;switch(o){case"equal":case"=":return r===n;case"notEqual":case"<>":return r!==n;case"greaterThan":case">":return r>n;case"greaterThanOrEqual":case">=":return r>=n;case"lessThan":case"<":return r<n;case"lessThanOrEqual":case"<=":return r<=n;case"between":return s!==void 0&&r>=n&&r<=s;case"notBetween":return s!==void 0&&(r<n||r>s);default:return!1}}function pu(t){return(t.conditionalFormattings??[]).flatMap(o=>{let u=o.ref.split(/\s+/).map(Or).filter(Boolean);return o.rules.filter(s=>s.style&&["cellIs","expression"].includes(s.type)).map(s=>({rule:s,ranges:u,expression:s.type==="expression"?s.formulae?.[0]?.match(/^\s*=?\s*(INDIRECT\("(?:[^"]|"")*"\)|\$?[A-Z]{1,3}\$?\d+)\s*(<>|>=|<=|=|<|>)\s*(.+)$/i):null}))}).sort((o,u)=>u.rule.priority-o.rule.priority)}function Zg(t,o,u,s){let r={...t.style},n=ze(t.address);for(let{rule:i,ranges:e,expression:l}of s){if(!e.some(a=>n.row>=a.top&&n.row<=a.bottom&&n.col>=a.left&&n.col<=a.right))continue;let h=a=>Kg(a,o,u.book);if(i.type==="cellIs"?hu(Ai(t),i.operator,h(i.formulae?.[0]),h(i.formulae?.[1])):l&&hu(h(l[1]),l[2],h(l[3]))){for(let a of["font","alignment","border"])i.style[a]&&(r[a]={...r[a],...i.style[a]});for(let a of["fill","numFmt"])i.style[a]&&(r[a]=i.style[a])}}return r}function mu(t,o,u,s,r){let n=Zg(o,u,s,r),i=Ai(o),e=document.createElement("div");e.className="cell-content";let l=Number(t.dataset.height);e.style.maxHeight=`${Math.max(1,l-1)}px`;let h=s.package;uu(e.style,n.font??{},h);let c=n.alignment??{},a=c.horizontal;t.style.textAlign={left:"left",center:"center",centerContinuous:"center",right:"right",justify:"justify",distributed:"justify",fill:"left"}[a]??(typeof i=="number"||i instanceof Date?"right":typeof i=="boolean"||i?.error?"center":"left"),t.style.verticalAlign={top:"top",bottom:"bottom",middle:"middle",justify:"middle",distributed:"middle"}[c.vertical]??"bottom",e.style.whiteSpace=c.wrapText?"pre-wrap":"nowrap",c.wrapText&&(e.style.overflowWrap="anywhere"),e.style.textIndent=c.indent?`${c.indent*9}px`:"";let f=c.shrinkToFit&&!c.wrapText;f&&e.classList.add("cell-shrink"),(c.readingOrder==="rtl"||c.readingOrder==="ltr")&&(e.dir=c.readingOrder),t.style.backgroundColor=n.fill?.pattern==="solid"?ko(n.fill.fgColor??n.fill.bgColor,h):"";for(let p of["top","bottom","left","right"])t.style.setProperty("border-"+p,qg(n.border?.[p],h));if(i?.richText)for(let p of i.richText){let d=document.createElement("span");p.font&&uu(d.style,{...n.font,...p.font},h),d.textContent=p.text,e.append(d)}else e.textContent=Xg(i,n.numFmt,s.book.properties.date1904);if(t.title=e.textContent,t.replaceChildren(e),f&&e.isConnected&&e.clientWidth){let p=parseFloat(getComputedStyle(e).fontSize),d=e.clientWidth/e.scrollWidth;d<1&&(e.style.fontSize=`${Math.max(7,p*d)}px`)}}var Ri=mn(go(),1),wu=mn(xo(),1);var yu="http://schemas.openxmlformats.org/spreadsheetml/2006/main",Oi="http://schemas.openxmlformats.org/officeDocument/2006/relationships";var Yg="http://www.w3.org/XML/1998/namespace",Mi="xl/workbook.xml",Eo="xl/_rels/workbook.xml.rels",gu="[Content_Types].xml",pe=(t,o)=>Array.from(t?.children??[]).find(u=>u.localName===o),De=(t,o)=>Array.from(t?.children??[]).filter(u=>u.localName===o);function se(t,o,u={},s=null){let r=t.prefix?`${t.prefix}:`:"",n=t.ownerDocument.createElementNS(t.namespaceURI,r+o);for(let[i,e]of Object.entries(u))n.setAttribute(i,e);return t.insertBefore(n,s),n}async function tr(t,o){let u=t.file(o);if(!u)throw new Error("Missing XLSX part");let s=new DOMParser().parseFromString(await u.async("string"),"application/xml");if(s.querySelector("parsererror"))throw new Error("Invalid XLSX XML");return s.documentElement}function cn(t,o,u){t.file(o,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+new XMLSerializer().serializeToString(u))}function To(t){if(!t||t.getAttribute("TargetMode")==="External")return null;let o=t.getAttribute("Target");if(!o)return null;let u=new URL(o,"https://xlsx.invalid/"+Mi);return u.origin==="https://xlsx.invalid"?decodeURI(u.pathname.slice(1)):null}function Jg(t,o){let u=new Map(De(o,"Relationship").map(s=>[s.getAttribute("Id"),s]));return new Map(De(pe(t,"sheets"),"sheet").map(s=>[s.getAttribute("name"),To(u.get(s.getAttributeNS(Oi,"id")))]))}async function xu(t){let o=await Ri.default.loadAsync(t),[u,s]=await Promise.all([tr(o,Mi),tr(o,Eo)]),r=f=>De(s,"Relationship").find(p=>p.getAttribute("Type")===Oi+"/"+f),n=To(r("theme")),i=To(r("styles")),l=(n?await tr(o,n):null)?.getElementsByTagNameNS("*","clrScheme")[0],h=["lt1","dk1","lt2","dk2","accent1","accent2","accent3","accent4","accent5","accent6","hlink","folHlink"].map(f=>{let p=pe(l,f)?.firstElementChild;return p?.getAttribute("lastClr")??p?.getAttribute("val")}),c=i?await tr(o,i):null,a=De(pe(pe(c,"colors"),"indexedColors"),"rgbColor").map(f=>f.getAttribute("rgb"));return{buffer:t,stylesPath:i,themeColors:h,indexedColors:a,changes:new Map,layouts:new Map,sheetPaths:Jg(u,s)}}function Bn(t,o,u,s){if(!t.package)return;let{changes:r}=t.package;r.has(o.id)||r.set(o.id,new Map);let n=r.get(o.id),i=n.get(u.address);n.set(u.address,{...i,...s,font:{...i?.font,...s.font}})}function _u(t,o,u){if(!t.package||!(u.merges.length||u.heights.size||u.widths.size))return;let s=t.package.layouts.get(o.id);t.package.layouts.set(o.id,{merges:new Set([...s?.merges??[],...u.merges]),heights:new Map([...s?.heights??[],...u.heights]),widths:new Map([...s?.widths??[],...u.widths])})}function Qg(t,o){for(let s of Array.from(t.children))["f","v","is"].includes(s.localName)&&s.remove();t.removeAttribute("t");let u=pe(t,"extLst")??null;if(o!=null)if(typeof o=="number")se(t,"v",{},u).textContent=String(o);else if(typeof o=="boolean")t.setAttribute("t","b"),se(t,"v",{},u).textContent=o?"1":"0";else if(o instanceof Date)t.setAttribute("t","d"),se(t,"v",{},u).textContent=o.toISOString();else if(typeof o.formula=="string")se(t,"f",{},u).textContent=o.formula;else if(typeof o.error=="string")t.setAttribute("t","e"),se(t,"v",{},u).textContent=o.error;else{t.setAttribute("t","inlineStr");let s=se(se(t,"is",{},u),"t");s.setAttributeNS(Yg,"xml:space","preserve"),s.textContent=String(o)}}function tb(t,o,u,s){let r=pe(t,"fonts"),n=pe(t,"cellXfs"),i=n?.children[o],e=r?.children[Number(i?.getAttribute("fontId")??0)];if(!i||!e)throw new Error("Missing XLSX base font");let l=[o,u.bold,u.italic].join(":");if(s.has(l))return s.get(l);let h=e.cloneNode(!0);for(let[f,p]of[["bold","b"],["italic","i"]]){if(u[f]===void 0)continue;(pe(h,p)??se(h,p)).setAttribute("val",u[f]?"1":"0")}let c=i.cloneNode(!0);c.setAttribute("fontId",r.children.length),c.setAttribute("applyFont","1");let a=n.children.length;return n.append(c),r.append(h),n.setAttribute("count",n.children.length),r.setAttribute("count",r.children.length),s.set(l,a),a}async function eb(t){let o=new wu.default.Workbook,u=o.addWorksheet("Styles"),s=new Map,r=new Map;for(let[l,h]of t.package.changes)for(let[c,a]of h){if(!a.style)continue;let f=t.book.getWorksheet(l).getCell(c).style,p=JSON.stringify(f);if(!r.has(p)){let d=u.getCell(r.size+1,1);d.style=f,d.value=0,r.set(p,d.address)}s.set(`${l}:${c}`,r.get(p))}if(!s.size)return null;let n=await Ri.default.loadAsync(await excelWriteWorkbook(o)),i=await tr(n,"xl/worksheets/sheet1.xml"),e=new Map(De(pe(i,"sheetData"),"row").flatMap(l=>De(l,"c").map(h=>[h.getAttribute("r"),Number(h.getAttribute("s")??0)])));return{styles:await tr(n,"xl/styles.xml"),addresses:s,settings:e,refs:new Map}}function bu(t,o){let u=t.children.length;return t.append(t.ownerDocument.importNode(o,!0)),t.setAttribute("count",t.children.length),u}function rb(t,o,u,s){let{styles:r,addresses:n,settings:i,refs:e}=o,l=i.get(n.get(`${u}:${s}`)),h=`xf:${l}`;if(e.has(h))return e.get(h);let a=pe(r,"cellXfs").children[l].cloneNode(!0);for(let[d,g,m]of[["fontId","fonts","applyFont"],["fillId","fills","applyFill"],["borderId","borders","applyBorder"]]){let w=Number(a.getAttribute(d)??0),_=`${g}:${w}`;e.has(_)||e.set(_,bu(pe(t,g),pe(r,g).children[w])),a.setAttribute(d,e.get(_)),a.setAttribute(m,"1")}let f=Number(a.getAttribute("numFmtId"));if(f>=164){let d=`number:${f}`;if(!e.has(d)){let g=De(pe(r,"numFmts"),"numFmt").find(N=>Number(N.getAttribute("numFmtId"))===f)?.getAttribute("formatCode"),m=pe(t,"numFmts")??se(t,"numFmts",{},t.firstElementChild),w=De(m,"numFmt"),_=w.find(N=>N.getAttribute("formatCode")===g),C=_?Number(_.getAttribute("numFmtId")):w.reduce((N,B)=>Math.max(N,Number(B.getAttribute("numFmtId"))),163)+1;_||se(m,"numFmt",{numFmtId:C,formatCode:g}),m.setAttribute("count",m.children.length),e.set(d,C)}a.setAttribute("numFmtId",e.get(d))}a.setAttribute("applyNumberFormat","1"),a.setAttribute("xfId","0");let p=bu(pe(t,"cellXfs"),a);return e.set(h,p),p}function ku(t,o,u){if(u.has(o))return u.get(o);let s=pe(t,"sheetData"),r=De(s,"row").find(i=>Number(i.getAttribute("r"))>o),n=se(s,"row",{r:o},r);return u.set(o,n),n}function nb(t,o,u){if(o){for(let[s,r]of o.heights){let n=ku(t,s,u);n.setAttribute("ht",r),n.setAttribute("customHeight","1")}if(o.widths.size){let s=pe(t,"cols")??se(t,"cols",{},pe(t,"sheetData"));for(let[r,n]of o.widths){let i=De(s,"col").find(e=>Number(e.getAttribute("max"))>=r);if(!i||Number(i.getAttribute("min"))>r)i=se(s,"col",{min:r,max:r},i);else{let e=Number(i.getAttribute("min")),l=Number(i.getAttribute("max"));if(e<r){let h=i.cloneNode(!0);h.setAttribute("max",r-1),s.insertBefore(h,i)}if(l>r){let h=i.cloneNode(!0);h.setAttribute("min",r+1),s.insertBefore(h,i.nextSibling)}i.setAttribute("min",r),i.setAttribute("max",r)}i.setAttribute("width",n),i.setAttribute("customWidth","1")}}if(o.merges.size){let s=Array.from(t.children).find(n=>["phoneticPr","conditionalFormatting","dataValidations","hyperlinks","printOptions","pageMargins","pageSetup","headerFooter","rowBreaks","colBreaks","customProperties","cellWatches","ignoredErrors","smartTags","drawing","legacyDrawing","legacyDrawingHF","picture","oleObjects","controls","webPublishItems","tableParts","extLst"].includes(n.localName)),r=pe(t,"mergeCells")??se(t,"mergeCells",{},s);for(let n of o.merges)se(r,"mergeCell",{ref:n});r.setAttribute("count",r.children.length)}}}function ib(t,o,u,s,r){let n=ku(t,u.row,s);r.has(n)||r.set(n,new Map(De(n,"c").map(a=>[a.getAttribute("r"),a])));let i=r.get(n);if(i.has(o))return{node:i.get(o),row:n};let e=Array.from(n.children).find(a=>a.localName!=="c"||ze(a.getAttribute("r"))?.col>u.col),l=se(n,"c",{r:o},e);n.removeAttribute("spans"),i.set(o,l);let h=pe(t,"dimension"),c=Or(h?.getAttribute("ref"));if(c){let a=`${xr(Math.min(c.left,u.col))}${Math.min(c.top,u.row)}`,f=`${xr(Math.max(c.right,u.col))}${Math.max(c.bottom,u.row)}`;h.setAttribute("ref",a===f?a:a+":"+f)}return{node:l,row:n}}function vu(t,o,u,s,r,n,i){let e=new Map(De(pe(t,"sheetData"),"row").map(h=>[Number(h.getAttribute("r")),h])),l=new Map;nb(t,i,e);for(let[h,c]of s??[]){let a=ze(h),{node:f,row:p}=ib(t,h,a,e,l);if(c.value){let d=u.getCell(h);Qg(f,d.master===d?d.value:null)}else if(c.expanded!==void 0){let d=pe(f,"f");if(d){for(let g of["t","si","ref"])d.removeAttribute(g);d.textContent=c.expanded}}if(c.style)f.setAttribute("s",rb(o,n,u.id,h));else if(Object.keys(c.font).length){let d=De(pe(t,"cols"),"col").find(m=>Number(m.getAttribute("min"))<=a.col&&Number(m.getAttribute("max"))>=a.col),g=Number(f.getAttribute("s")??p.getAttribute("s")??d?.getAttribute("style")??0);f.setAttribute("s",tb(o,g,c.font,r))}}}function Su(t,o,u){let s=new Set(De(t,"Relationship").map(i=>i.getAttribute("Id"))),r=1;for(;s.has(`rId${r}`);)r++;let n=`rId${r}`;return se(t,"Relationship",{Id:n,Type:Oi+"/"+o,Target:u}),n}function sb(t,o,u,s,r){let n=pe(o,"sheets"),i=new Set(De(n,"sheet").map(p=>Number(p.getAttribute("sheetId")))),e=r.id;for(;i.has(e);)e++;let l=e;for(;t.file(`xl/worksheets/sheet${l}.xml`);)l++;let h=`worksheets/sheet${l}.xml`,c="xl/"+h,a=Su(u,"worksheet",h);se(n,"sheet",{name:r.name,sheetId:e}).setAttributeNS(Oi,"r:id",a),se(s,"Override",{PartName:"/"+c,ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"});let f=document.implementation.createDocument(yu,"worksheet").documentElement;return se(f,"sheetData"),{worksheet:f,partName:c}}function ob(t,o){Su(t,"styles","styles.xml"),se(o,"Override",{PartName:"/xl/styles.xml",ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"});let u=document.implementation.createDocument(yu,"styleSheet").documentElement;se(se(u,"fonts",{count:1}),"font");let s=se(u,"fills",{count:2});for(let n of["none","gray125"])se(se(s,"fill"),"patternFill",{patternType:n});se(se(u,"borders",{count:1}),"border");let r={numFmtId:0,fontId:0,fillId:0,borderId:0};return se(se(u,"cellStyleXfs",{count:1}),"xf",r),se(se(u,"cellXfs",{count:1}),"xf",{...r,xfId:0}),u}async function Eu(t){let o=t.package,u=await Ri.default.loadAsync(o.buffer),s=new Map,r=t.book.worksheets.filter(p=>!o.sheetPaths.has(p.name)),n=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.style||Object.keys(d.font).length)),i=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.value));if(!r.length&&!o.changes.size&&!o.layouts.size)return o.buffer;let e=n?await eb(t):null,l=await tr(u,Mi),h=r.length>0||n&&!o.stylesPath,c=h?await tr(u,Eo):null,a=h?await tr(u,gu):null,f=n?o.stylesPath?await tr(u,o.stylesPath):ob(c,a):null;for(let p of t.book.worksheets){let d=o.changes.get(p.id),g=o.layouts.get(p.id),m=o.sheetPaths.get(p.name);if(o.sheetPaths.has(p.name)){if(!d?.size&&!g)continue;let w=await tr(u,m);vu(w,f,p,d,s,e,g),cn(u,m,w)}else{let{worksheet:w,partName:_}=sb(u,l,c,a,p);(d?.size||g)&&vu(w,f,p,d,s,e,g),cn(u,_,w)}}if(f&&cn(u,o.stylesPath??"xl/styles.xml",f),h&&(cn(u,Eo,c),cn(u,gu,a)),r.length||i){if(i){let p=Array.from(l.children).find(g=>["oleSize","customWorkbookViews","pivotCaches","smartTagPr","smartTagTypes","webPublishing","fileRecoveryPr","webPublishObjects","extLst"].includes(g.localName)),d=pe(l,"calcPr")??se(l,"calcPr",{},p);d.setAttribute("fullCalcOnLoad","1"),d.setAttribute("forceFullCalc","1")}cn(u,Mi,l)}return u.generateAsync({type:"uint8array",compression:"DEFLATE"})}function Vr(t){let o=/^(\d+(?:\.\d+)?)(px|pt|in|cm|mm)?$/i.exec(t?.trim()??"");if(o)return Number(o[1])*({pt:4/3,in:96,cm:96/2.54,mm:96/25.4}[o[2]?.toLowerCase()]??1)}function ab(t){let o=/(?:^|;)\s*mso-number-format\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;]+)/i.exec(t??"");if(o)return o[1].trim().replace(/^(["'])(.*)\1$/s,"$2").replace(/\\([0-9a-f]{1,6})\s?/gi,(u,s)=>{let r=parseInt(s,16);return r<=1114111?String.fromCodePoint(r):""}).replace(/\\([^\da-f])/gi,"$1")}function lb(t){let o=[];for(let r of t.querySelectorAll("style"))for(let[,n,i]of r.textContent.matchAll(/([^{}]+)\{([^{}]*)\}/g)){let e=n.replace(/\/\*[\s\S]*?\*\//g,"").trim();if(!/^[\w.\s,#>+~:*\[\]="'-]+$/.test(e))continue;let l=(e.match(/[.#[:]/g)??[]).length;o.push({selector:e,declarations:i,rank:l})}o.sort((r,n)=>r.rank-n.rank);let u=document.createElement("span").style,s=new WeakMap;return function(n){if(s.has(n))return s.get(n);let e=[...o.filter(h=>{try{return n.matches(h.selector)}catch{return!1}}).map(h=>h.declarations),n.getAttribute("style")].filter(Boolean).join(";");u.cssText=e;let l={};for(let h of["font-family","font-size","font-style","font-weight","text-decoration-line","text-decoration","color","background-color","text-align","vertical-align","white-space","width","height","border-top","border-right","border-bottom","border-left"])l[h]=u.getPropertyValue(h);return l.mask=ab(e),s.set(n,l),l}}function cb(){let t=document.createElement("canvas").getContext("2d"),o=new Map;return function(s){let r=s?.trim();if(!r||r.toLowerCase()==="transparent")return;if(o.has(r))return o.get(r);t.fillStyle="#010203",t.fillStyle=r;let n=t.fillStyle,i=n==="#010203"&&!CSS.supports("color",r)?void 0:n.match(/^#([0-9a-f]{6})$/i)?.[1],e=i?{argb:("FF"+i).toUpperCase()}:void 0;return o.set(r,e),e}}function Tu(t){let o="";for(let u of t.childNodes)u.nodeType===Node.TEXT_NODE?o+=u.data:u.nodeType===Node.ELEMENT_NODE&&(u.tagName==="BR"?o+=`
 `:["STYLE","SCRIPT","IFRAME","TEMPLATE","SVG","OBJECT","TABLE"].includes(u.tagName)||(o+=Tu(u)));return o}function ub(t,o){let u=/^(\S+)\s+(solid|dashed|dotted|double)\s+(.+)$/.exec(t);if(!u)return;let s=Vr(u[1])??1;return s?{style:u[2]==="solid"?s>=3?"thick":s>=2?"medium":"thin":u[2],color:o(u[3])}:void 0}// LibreOffice writes sdnum codes in the locale notation (uk: "# ##0,00"); Excel codes use "#,##0.00".
 const loLocales={1026:"bg",1029:"cs",1030:"da",1031:"de",1032:"el",1035:"fi",1036:"fr",1038:"hu",1040:"it",1043:"nl",1044:"nb",1045:"pl",1046:"pt-BR",1048:"ro",1049:"ru",1050:"hr",1051:"sk",1053:"sv",1055:"tr",1058:"uk",1059:"be",1060:"sl",1061:"et",1062:"lv",1063:"lt",1087:"kk",2055:"de-CH",2070:"pt-PT",3079:"de-AT",3082:"es"};
 function loNumFmt(sdnum){
@@ -8920,7 +9415,7 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
       <input class="formula-input" aria-label="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" placeholder="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" spellcheck="false">
     </div>
     <div class="excel-sheet-body"><div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div></div>
-    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};function v(){_=null,w=new Map,g=fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-27),m=fillAxis(p,mb,16384,k,colPx,O.clientWidth-42);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set;if(axisSelection.type==="row"){for(let col of m){let td=w.get(b(axisSelection.index,col));if(td)cells.add(td)}j.querySelector(`th[data-row="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Рядок ${axisSelection.index}`}else{for(let row of g){let td=w.get(b(row,axisSelection.index));if(td)cells.add(td)}j.querySelector(`th[data-col="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Стовпець ${xr(axisSelection.index)}`}for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();refreshFormats(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),!0}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&G.select()}function E(){R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
+    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};function v(){_=null,w=new Map,g=fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-27),m=fillAxis(p,mb,16384,k,colPx,O.clientWidth-42);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set;if(axisSelection.type==="row"){for(let col of m){let td=w.get(b(axisSelection.index,col));if(td)cells.add(td)}j.querySelector(`th[data-row="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Рядок ${axisSelection.index}`}else{for(let row of g){let td=w.get(b(row,axisSelection.index));if(td)cells.add(td)}j.querySelector(`th[data-col="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Стовпець ${xr(axisSelection.index)}`}for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();refreshFormats(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),scheduleFormulaRefresh(),!0}let formulaRefreshQueued=!1;function scheduleFormulaRefresh(){excelFormulaInvalidate();if(formulaRefreshQueued)return;formulaRefreshQueued=!0;queueMicrotask(()=>{formulaRefreshQueued=!1;excelFormulaInvalidate();for(let[key,td]of w){if(td.dataset.address!==key||td.classList.contains("editing"))continue;let at=ze(key),cell=at&&c.findCell(at.row,at.col);cell?.formula&&L(td,cell)}})}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z,atEnd){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&(atEnd?G.setSelectionRange(G.value.length,G.value.length):G.select())}function E(){R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
     refreshHiddenSheets();
     U.replaceChildren(Dr("plus","Додати аркуш",addSheet));
     for (const sheet of h()) {
@@ -9315,7 +9810,7 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
       [["Перейменувати…",()=>showCommand("Керувати аркушем",{},sheet)],
        ["Перемістити…",()=>showCommand("Керувати аркушем",{},sheet)],
        ["Приховати аркуш",()=>runCommand("Керувати аркушем",{name:sheet.name,state:"hidden"})],
-       ["Видалити аркуш…",()=>showCommand("Керувати аркушем",{remove:true},sheet)]],
+       ["Видалити аркуш…",async()=>{if(await excelConfirm(`Видалити аркуш «${sheet.name}»?`,"Видалити"))runCommand("Керувати аркушем",{name:sheet.name,remove:true})}]],
       [["Додати аркуш",addSheet]]
     ],{origin,label:sheet.name});
   }
@@ -9659,12 +10154,12 @@ async function performStructure(kind){if(structureBusy)return;closePanel();range
       selectContext(event);
     }
   });
-  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M()):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=Au(z,!!l.properties.date1904);if(!G)return!1;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
+  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=Au(z,!!l.properties.date1904);if(!G)return!1;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
   x(a.row,a.col);
   F();
   n.textContent = "";
   return {flush:()=>{q(true);E();popup.hide();closePanel();}};
-}function makeStructureSample(){let b=Ro(),s=b.worksheets[0];s.name="Рядки і клітинки";s.getColumn(2).width=23;s.getCell("A1").value="Група";s.mergeCells("A5:A6");s.getCell("A5").value="Разом";for(let r=1;r<=7;r++){let c=s.getCell(r,2);c.value="Значення "+r;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFCCEEFF"}};c.font={bold:true};s.getCell(r,3).value=r*10}return b}var ye=t=>document.getElementById(t),Do=ye("sidebar"),Li=ye("new"),dn=ye("new-menu"),Lo=ye("show-files"),Fu=ye("open"),ju=ye("download"),Pi=ye("file"),Oo=ye("file-list"),dr=ye("title"),Ni=ye("save-state"),$n=ye("toast"),Io=ye("toolbar"),No=ye("workspace"),Fo={word:"docx",sheet:"xlsx"},fn=[{type:"word",name:"\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,html:eu},{type:"sheet",name:"\u0411\u044E\u0434\u0436\u0435\u0442 \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,book:Ro(!0)},{type:"sheet",name:"Рядки і клітинки",sample:!0,book:makeStructureSample()}],je,Po,zn,Lu;function hn(t,o=!1){clearTimeout(Lu),$n.hidden=!1,$n.classList.toggle("error",o);let u=document.createElement("span");u.textContent=t,$n.innerHTML=Pr(o?"alert":"check"),$n.append(u),Lu=setTimeout(()=>{$n.hidden=!0},4700)}function jo(t){dn.hidden=!t,Li.setAttribute("aria-expanded",String(t))}function Un(t){Do.classList.toggle("is-visible",t),Lo.setAttribute("aria-expanded",String(t)),t||jo(!1)}function gb(t){return`${Fo[t.type].toUpperCase()} \xB7 ${t.sample?"\u041F\u0440\u0438\u043A\u043B\u0430\u0434":t.original?"\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u0439 \u0444\u0430\u0439\u043B":"\u041D\u043E\u0432\u0438\u0439 \u0444\u0430\u0439\u043B"}`}function Bu(){Oo.replaceChildren();for(let[t,o]of[["\u0420\u043E\u0431\u043E\u0447\u0456 \u0444\u0430\u0439\u043B\u0438",fn.filter(u=>!u.sample)],["\u041F\u0440\u0438\u043A\u043B\u0430\u0434\u0438",fn.filter(u=>u.sample)]]){if(!o.length)continue;let u=document.createElement("h3");u.className="list-heading",u.textContent=t,Oo.append(u);for(let s of o){let r=document.createElement("button");r.type="button",r.className="file-row",r.setAttribute("aria-current",String(s===je)),r.innerHTML=`<span class="file-icon ${s.type}">${Pr(s.type)}</span><span><strong></strong><small></small></span><span class="file-dot"></span>`,r.querySelector("strong").textContent=s.name,r.querySelector("small").textContent=gb(s),r.querySelector(".file-dot").hidden=s!==je,r.addEventListener("click",()=>{zn||($o(s),Un(!1))}),Oo.append(r)}}}function Bo(){let t=je.dirty?"\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438":je.downloaded?"\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E":"\u0417\u043C\u0456\u043D \u043D\u0435\u043C\u0430\u0454",o=document.createElement("span");o.textContent=t,Ni.innerHTML=Pr(je.dirty?"alert":"check"),Ni.append(o),Ni.classList.toggle("dirty",!!je.dirty),Ni.title=t}function $u(){je.dirty||(je.dirty=!0,Bo())}function $o(t){if(je===t)return;Po?.flush(),Po?.dispose?.(),je=t,dr.value=t.name,ye("format").textContent=Fo[t.type].toUpperCase(),ye("document-meta").textContent=t.type==="word"?"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word":"\u0422\u0430\u0431\u043B\u0438\u0446\u044F Excel",ye("header-file").className=`file-icon header-file ${t.type}`,ye("header-file").innerHTML=Pr(t.type),Io.replaceChildren();let o={toolbar:Io,workspace:No,stats:ye("stats"),hint:ye("hint"),changed:$u,notify:hn};Po=(t.type==="word"?ou:Du)(t,o),No.scrollTop=0,Bo(),Bu()}function Di(t){zn=t,Fu.disabled=ju.disabled=Li.disabled=dr.disabled=t,Io.inert=No.inert=t}function zu(t,o=!1){fn.unshift(t),$o(t),Un(!1),o&&(dr.focus(),dr.select())}function bb(t){if(zn)return;let o=t==="word"?"\u041D\u043E\u0432\u0438\u0439 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442":"\u041D\u043E\u0432\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F",u=o,s=2;for(;fn.some(r=>r.name===u);)u=`${o} ${s++}`;zu(t==="word"?{type:t,name:u,html:"<p><br></p>",dirty:!0}:{type:t,name:u,book:Ro(),dirty:!0},!0)}async function vb(t){let o=t.name.match(/\.(docx|xlsx|csv)$/i);if(!o){hn("\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0444\u0430\u0439\u043B \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 DOCX \u0430\u0431\u043E XLSX.",!0);return}Di(!0);try{let u=t.name.slice(0,-o[0].length)||"\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",s=await t.arrayBuffer(),r=o[1].toLowerCase()==="docx"?{type:"word",name:u,...await iu(s)}:{type:"sheet",name:u,...await (o[1].toLowerCase()==="csv"?excelCsvImport(s):Nu(s))};if(r.cancelled)return;zu({...r,original:!0}),hn("\u0424\u0430\u0439\u043B \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E.")}catch(u){console.error(u),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u043A\u043E\u043F\u0456\u044E.",!0)}finally{Di(!1)}}async function Uu(){
+}function makeStructureSample(){let b=Ro(),s=b.worksheets[0];s.name="Рядки і клітинки";s.getColumn(2).width=23;s.getCell("A1").value="Група";s.mergeCells("A5:A6");s.getCell("A5").value="Разом";for(let r=1;r<=7;r++){let c=s.getCell(r,2);c.value="Значення "+r;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFCCEEFF"}};c.font={bold:true};s.getCell(r,3).value=r*10}return b}var ye=t=>document.getElementById(t),Do=ye("sidebar"),Li=ye("new"),dn=ye("new-menu"),Lo=ye("show-files"),Fu=ye("open"),ju=ye("download"),Pi=ye("file"),Oo=ye("file-list"),dr=ye("title"),Ni=ye("save-state"),$n=ye("toast"),Io=ye("toolbar"),No=ye("workspace"),Fo={word:"docx",sheet:"xlsx"},fn=[{type:"word",name:"\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,html:eu},{type:"sheet",name:"\u0411\u044E\u0434\u0436\u0435\u0442 \u043F\u0440\u043E\u0454\u043A\u0442\u0443",sample:!0,book:Ro(!0)},{type:"sheet",name:"Рядки і клітинки",sample:!0,book:makeStructureSample()}],je,Po,zn,Lu;function hn(t,o=!1){clearTimeout(Lu),$n.hidden=!1,$n.classList.toggle("error",o);let u=document.createElement("span");u.textContent=t,$n.innerHTML=Pr(o?"alert":"check"),$n.append(u),Lu=setTimeout(()=>{$n.hidden=!0},4700)}function jo(t){dn.hidden=!t,Li.setAttribute("aria-expanded",String(t))}function Un(t){Do.classList.toggle("is-visible",t),Lo.setAttribute("aria-expanded",String(t)),t||jo(!1)}function gb(t){return`${Fo[t.type].toUpperCase()} \xB7 ${t.sample?"\u041F\u0440\u0438\u043A\u043B\u0430\u0434":t.original?"\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u0439 \u0444\u0430\u0439\u043B":"\u041D\u043E\u0432\u0438\u0439 \u0444\u0430\u0439\u043B"}`}function Bu(){Oo.replaceChildren();for(let[t,o]of[["\u0420\u043E\u0431\u043E\u0447\u0456 \u0444\u0430\u0439\u043B\u0438",fn.filter(u=>!u.sample)],["\u041F\u0440\u0438\u043A\u043B\u0430\u0434\u0438",fn.filter(u=>u.sample)]]){if(!o.length)continue;let u=document.createElement("h3");u.className="list-heading",u.textContent=t,Oo.append(u);for(let s of o){let r=document.createElement("button");r.type="button",r.className="file-row",r.setAttribute("aria-current",String(s===je)),r.innerHTML=`<span class="file-icon ${s.type}">${Pr(s.type)}</span><span><strong></strong><small></small></span><span class="file-dot"></span>`,r.querySelector("strong").textContent=s.name,r.querySelector("small").textContent=gb(s),r.querySelector(".file-dot").hidden=s!==je,r.addEventListener("click",()=>{zn||($o(s),Un(!1))}),Oo.append(r)}}}function Bo(){let t=je.dirty?"\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438":je.downloaded?"\u041A\u043E\u043F\u0456\u044E \u043F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043B\u0435\u043D\u043E":"\u0417\u043C\u0456\u043D \u043D\u0435\u043C\u0430\u0454",o=document.createElement("span");o.textContent=t,Ni.innerHTML=Pr(je.dirty?"alert":"check"),Ni.append(o),Ni.classList.toggle("dirty",!!je.dirty),Ni.title=t}function $u(){je.dirty||(je.dirty=!0,Bo())}function $o(t){if(je===t)return;Po?.flush(),Po?.dispose?.(),je=t,dr.value=t.name,ye("format").textContent=Fo[t.type].toUpperCase(),ye("document-meta").textContent=t.type==="word"?"\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word":"\u0422\u0430\u0431\u043B\u0438\u0446\u044F Excel",ye("header-file").className=`file-icon header-file ${t.type}`,ye("header-file").innerHTML=Pr(t.type),Io.replaceChildren();let o={toolbar:Io,workspace:No,stats:ye("stats"),hint:ye("hint"),changed:$u,notify:hn};Po=(t.type==="word"?ou:Du)(t,o),No.scrollTop=0,Bo(),Bu()}function Di(t){zn=t,Fu.disabled=ju.disabled=Li.disabled=dr.disabled=t,Io.inert=No.inert=t}function zu(t,o=!1){fn.unshift(t),$o(t),Un(!1),o&&(dr.focus(),dr.select())}function bb(t){if(zn)return;let o=t==="word"?"\u041D\u043E\u0432\u0438\u0439 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442":"\u041D\u043E\u0432\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F",u=o,s=2;for(;fn.some(r=>r.name===u);)u=`${o} ${s++}`;zu(t==="word"?{type:t,name:u,html:"<p><br></p>",dirty:!0}:{type:t,name:u,book:Ro(),dirty:!0},!0)}async function vb(t){let o=t.name.match(/\.(docx|xlsx|csv)$/i);if(!o){hn("\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0444\u0430\u0439\u043B \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 DOCX, XLSX \u0430\u0431\u043E CSV.",!0);return}Di(!0);try{let u=t.name.slice(0,-o[0].length)||"\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",s=await t.arrayBuffer(),r=o[1].toLowerCase()==="docx"?{type:"word",name:u,...await iu(s)}:{type:"sheet",name:u,...await (o[1].toLowerCase()==="csv"?excelCsvImport(s):Nu(s))};if(r.cancelled)return;zu({...r,original:!0}),hn("\u0424\u0430\u0439\u043B \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E.")}catch(u){console.error(u),hn("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u043A\u043E\u043F\u0456\u044E.",!0)}finally{Di(!1)}}async function Uu(){
   if (zn) return;
   const t = je;
   const editor = Po;
