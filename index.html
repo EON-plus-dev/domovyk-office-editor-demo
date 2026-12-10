@@ -329,7 +329,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper.imported-docx :is(h1,h2,h3,h4,h5,h6){letter-spacing:normal;}
 .paper [data-word-page-break]{position:relative;padding-block-start:18px}
 .paper [data-word-page-break]::after{position:absolute;inset:0 0 auto;content:"";border-top:1px dashed #c0c6d6;pointer-events:none}
-.paper [data-word-page-rule]{display:block;height:0;border-top:1px dashed #c0c6d6;pointer-events:none}
+.paper [data-word-page-rule]{display:block;position:relative;height:0;margin:6px 0 24px;border-top:1px dashed #8a93ab;pointer-events:none}
+.paper [data-word-page-rule]::after{content:"Розрив сторінки";position:absolute;left:50%;top:3px;transform:translateX(-50%);font:11px/14px Arial,sans-serif;color:#6b7390;white-space:nowrap}
 .paper .word-numbered{margin:0;padding:0;}
 .paper .word-numbered>li{margin:0;padding:0;}
 .paper .word-numbered>li::marker{content:"";}
