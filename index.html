@@ -4521,25 +4521,76 @@ async function wordTableChange(context, action) {
     wordTableSlot(row)[action==="rowBefore"?"before":"after"](next);
   } else {
     const grid = wordFind(table,"tblGrid");
-    const columns = Array.from(grid?.children ?? []);
-    const simple = columns.length && rows.every(r=>cells(r).length===columns.length &&
-      cells(r).every(c=>!["gridSpan","vMerge","hMerge"].some(key=>wordFind(wordFind(c,"tcPr"),key))));
-    if (!simple) throw Error("Для зміни стовпців потрібна таблиця без об’єднаних клітинок.");
+    const columns = Array.from(grid?.children ?? []).filter(node=>node.localName==="gridCol");
+    if (!columns.length) throw Error("У таблиці немає сітки стовпців.");
+    if (rows.some(r=>cells(r).some(c=>wordFind(wordFind(c,"tcPr"),"hMerge")))) {
+      throw Error("Таблиця містить застаріле горизонтальне об’єднання. Спочатку роз’єднайте його.");
+    }
+    // Work in grid columns: a merged cell (gridSpan) covers several of them,
+    // and vertically merged cells share the same left and right edges.
+    const geometry = wordTablePhysicalRows(table);
+    const current = geometry[rows.indexOf(row)].find(box=>box.cell===cell);
+    const span = box=>box.right-box.left+1;
+    const setSpan = (box,value)=>{
+      wordRequireEditableControlContent(box.cell);
+      const properties = wordChild(box.cell,"tcPr");
+      if (value>1) wordChild(properties,"gridSpan",{val:value});
+      else wordFind(properties,"gridSpan")?.remove();
+      wordFind(properties,"tcW")?.remove();
+    };
+    const rowGrid = (r,key)=>Number(an(wordFind(wordFind(r,"trPr"),key)))||0;
+    const setRowGrid = (r,key,value)=>{
+      if (value>0) wordChild(wordChild(r,"trPr"),key,{val:value});
+      else wordFind(wordFind(r,"trPr"),key)?.remove();
+    };
     if (action==="removeColumn") {
-      if (columns.length===1) remove([table]);
+      const {left,right} = current;
+      const overlap = (from,to)=>Math.max(0,Math.min(to,right)-Math.max(from,left)+1);
+      const removed = [], emptied = [];
+      for (const [i,boxes] of geometry.entries()) {
+        const r = rows[i];
+        const before = rowGrid(r,"gridBefore"), after = rowGrid(r,"gridAfter");
+        const last = boxes.length ? boxes.at(-1).right : before-1;
+        if (before) setRowGrid(r,"gridBefore",before-overlap(0,before-1));
+        if (after) setRowGrid(r,"gridAfter",after-overlap(last+1,last+after));
+        let kept = 0;
+        for (const box of boxes) {
+          const cut = overlap(box.left,box.right);
+          if (cut===span(box)) removed.push(box.cell);
+          else { kept++; if (cut) setSpan(box,span(box)-cut); }
+        }
+        if (!kept) emptied.push(r);
+      }
+      if (emptied.length===rows.length) remove([table]);
       else {
-        remove(rows.map(r=>cells(r)[index]));
-        columns[index].remove();
+        remove(removed);
+        for (const r of emptied) {
+          const slot = wordTableSlot(r);
+          wordRequireRemovableControls(slot,"Таблиця містить захищене поле форми в області видалення.");
+          slot.remove();
+        }
+        for (const column of columns.slice(left,right+1)) column.remove();
       }
     } else {
-      const method = action==="columnBefore"?"before":"after";
-      for (const r of rows) {
-        const c = cells(r)[index];
-        const slot = wordTableSlot(c);
+      const before = action==="columnBefore";
+      const position = before ? current.left : current.right+1;
+      for (const [i,boxes] of geometry.entries()) {
+        const r = rows[i];
+        if (!boxes.length || position<rowGrid(r,"gridBefore")) { setRowGrid(r,"gridBefore",rowGrid(r,"gridBefore")+1); continue; }
+        const spanning = boxes.find(box=>box.left<position && position<=box.right);
+        if (spanning) { setSpan(spanning,span(spanning)+1); continue; }
+        const next = boxes.find(box=>box.left>=position);
+        if (!next && position>boxes.at(-1).right+1) { setRowGrid(r,"gridAfter",rowGrid(r,"gridAfter")+1); continue; }
+        const example = next ?? boxes.at(-1);
+        const slot = wordTableSlot(example.cell);
         wordRequireEditableControlContent(slot.parentElement);
-        slot[method](newCell(c));
+        const added = newCell(example.cell);
+        const properties = wordFind(added,"tcPr");
+        for (const key of ["gridSpan","vMerge","hMerge",...span(example)>1?["tcW"]:[]]) wordFind(properties,key)?.remove();
+        slot[next?"before":"after"](added);
       }
-      columns[index][method](columns[index].cloneNode(true));
+      const source = columns[before ? current.left : current.right];
+      source[before?"before":"after"](source.cloneNode(true));
     }
   }
 }
@@ -5488,7 +5539,37 @@ function wordTableMerge(context,split) {
   if (!split) {
     const next = row[index+1];
     if (!next) throw Error("Праворуч немає клітинки для об’єднання.");
-    return wordMergeTableCells(rows,{top,bottom:top,left,right:next.right});
+    if (horizontal || next.horizontal) throw Error("Спочатку роз’єднайте наявне об’єднання у виділеній області.");
+    if (!vertical && !next.vertical) return wordMergeTableCells(rows,{top,bottom:top,left,right:next.right});
+    // Both cells must belong to vertical merges over the same rows; the merge
+    // then widens in each of those rows and stays vertical.
+    const chain = (start,box)=>{
+      const at = index=>rows[index]?.find(item=>item.left===box.left && item.right===box.right);
+      let first = start;
+      while (first>0 && at(first)?.vertical && an(at(first).vertical)!=="restart") first--;
+      if (!at(first)?.vertical || an(at(first).vertical)!=="restart") return null;
+      const group = [at(first)];
+      for (let index=first+1;at(index)?.vertical && an(at(index).vertical)!=="restart";index++) group.push(at(index));
+      return {first,group};
+    };
+    const mine = vertical && chain(top,row[index]);
+    const theirs = next.vertical && chain(top,next);
+    if (!mine || !theirs || mine.first!==theirs.first || mine.group.length!==theirs.group.length) {
+      throw Error("Клітинки мають різне вертикальне об’єднання. Спочатку роз’єднайте його.");
+    }
+    for (const [offset,box] of mine.group.entries()) {
+      const other = theirs.group[offset];
+      wordRequireEditableControlContent(box.cell);
+      wordRequireRemovableControls(wordTableSlot(other.cell),"Вибраний діапазон містить захищене поле форми.");
+      const properties = wordChild(box.cell,"tcPr");
+      wordChild(properties,"gridSpan",{val:other.right-left+1});
+      wordFind(properties,"tcW")?.remove();
+      const content = Array.from(other.cell.children).filter(node=>node.localName!=="tcPr" &&
+        !(node.localName==="p" && !node.textContent.trim() && !node.getElementsByTagNameNS(yr,"drawing").length));
+      if (offset===0) box.cell.append(...content);
+      wordTableSlot(other.cell).remove();
+    }
+    return;
   }
   if (horizontal || (vertical && an(vertical)!=="restart")) throw Error("Поставте курсор у головну клітинку об’єднання.");
   if (!vertical && left===right) throw Error("Клітинка не об’єднана.");
