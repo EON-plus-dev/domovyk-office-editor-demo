@@ -3533,7 +3533,8 @@ function $g(t, o) {
       if (space>0) r.style.setProperty("padding-"+side,space+"pt");
     }
   }
-  let i = Array.from(t.children).filter((h) => h !== u),
+  // Spell-check markers (w:proofErr) carry no content; they must not split a paragraph into per-run fields.
+  let i = Array.from(t.children).filter((h) => h !== u && !(h.namespaceURI === yr && h.localName === "proofErr")),
     e = i.every(
       (h) =>
         h.namespaceURI === yr &&
