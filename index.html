@@ -4140,7 +4140,7 @@ async function Hg(model,rendered) {
   return wordArchive(zip);
 }
 
-function bo(t,o={}){let u=t.tagName,s=t.classList?.contains("eyebrow")?{bold:!0,color:"5146CE",size:19}:t.classList?.contains("intro")?{color:"57647F",size:25}:{},r=wo(t);return new Ge({...o,heading:jg[u],alignment:ke[t.style?.textAlign?.toUpperCase()],spacing:{after:160},children:(r.length===1&&r[0].lineBreak?[]:r).map(n=>new vr({...s,text:n.text,break:n.lineBreak?1:void 0,bold:n.bold??s.bold,italics:n.italics,underline:n.underline?{}:void 0}))})}function vo(t,o=[],u={index:0},s=0){let r=document.createElement("p");function n(){r.hasChildNodes()&&((r.textContent.trim()||r.querySelector("br"))&&o.push(bo(r)),r=document.createElement("p"))}for(let i of t.childNodes)if(i.nodeType===Node.TEXT_NODE||i instanceof HTMLElement&&!["UL","OL",...Fg].includes(i.tagName))r.append(i.cloneNode(!0));else if(i instanceof HTMLElement&&["UL","OL"].includes(i.tagName)){n();let e=u.index++;for(let l of i.children){let h=Math.min(s,8),c=i.tagName==="UL"?{bullet:{level:h}}:{numbering:{reference:"decimal",level:h,instance:e}};o.push(bo(l,c));for(let a of l.querySelectorAll(":scope > ul, :scope > ol")){let f=document.createElement("div");f.append(a.cloneNode(!0)),vo(f,o,u,s+1)}}}else i instanceof HTMLElement&&(n(),i.querySelector("p,div,h1,h2,h3,ul,ol")?vo(i,o,u,s):o.push(bo(i)));return n(),o}async function su(t){let o=document.createElement("div");if(o.innerHTML=t.html,t.imported)return Hg(t,o);let u=vo(o),s=new kc({title:t.name,styles:{default:{document:{run:{font:"Calibri",size:23,color:"273148"}}}},numbering:{config:[{reference:"decimal",levels:Array.from({length:9},(r,n)=>({level:n,format:Ze.DECIMAL,text:`%${n+1}.`,alignment:ke.START,style:{paragraph:{indent:{left:420+280*n,hanging:280}}}}))}]},sections:[{children:u.length?u:[new Ge("")]}]});return co.toBlob(s)}
+function bo(t,o={}){let u=t.tagName,s=t.classList?.contains("eyebrow")?{bold:!0,color:"5146CE",size:19}:t.classList?.contains("intro")?{color:"57647F",size:25}:{},r=wo(t);return new Ge({...o,heading:jg[u],alignment:ke[t.style?.textAlign?.toUpperCase()],spacing:{after:160},children:(r.length===1&&r[0].lineBreak?[]:r).map(n=>new vr({...s,text:n.text,break:n.lineBreak?1:void 0,bold:n.bold??s.bold,italics:n.italics,underline:n.underline?{}:void 0}))})}function vo(t,o=[],u={index:0},s=0){let r=document.createElement("p");function n(){r.hasChildNodes()&&((r.textContent.trim()||r.querySelector("br"))&&o.push(bo(r)),r=document.createElement("p"))}for(let i of t.childNodes)if(i.nodeType===Node.TEXT_NODE||i instanceof HTMLElement&&!["UL","OL",...Fg].includes(i.tagName))r.append(i.cloneNode(!0));else if(i instanceof HTMLElement&&["UL","OL"].includes(i.tagName)){n();let e=u.index++;for(let l of i.children){let h=Math.min(s,8),c=i.tagName==="UL"?{bullet:{level:h}}:{numbering:{reference:"decimal",level:h,instance:e}};o.push(bo(l,c));for(let a of l.querySelectorAll(":scope > ul, :scope > ol")){let f=document.createElement("div");f.append(a.cloneNode(!0)),vo(f,o,u,s+1)}}}else i instanceof HTMLElement&&(n(),i.querySelector("p,div,h1,h2,h3,ul,ol")?vo(i,o,u,s):o.push(bo(i)));return n(),o}async function su(t){let o=document.createElement("div");if(o.innerHTML=t.html,t.imported)return Hg(t,o);let u=vo(o),s=new kc({title:t.name,styles:{default:{document:{run:{font:"Calibri",size:23,color:"273148"}},heading1:{run:{size:72,bold:!0,color:"202643"},paragraph:{spacing:{after:240}}},heading2:{run:{size:38,bold:!0,color:"242B48"},paragraph:{spacing:{before:440}}},heading3:{run:{size:28,bold:!0,color:"242B48"},paragraph:{spacing:{before:340}}}}},numbering:{config:[{reference:"decimal",levels:Array.from({length:9},(r,n)=>({level:n,format:Ze.DECIMAL,text:`%${n+1}.`,alignment:ke.START,style:{paragraph:{indent:{left:420+280*n,hanging:280}}}}))}]},sections:[{children:u.length?u:[new Ge("")]}]});return co.toBlob(s)}
 const wordRelationshipNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const wordPackageRelNS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const wordMimeNS = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -9207,6 +9207,8 @@ function ou(model, options) {
   let selectedBlock = 0;
   let selectedControl = null;
   let textChangedSinceCommand = false;
+  // The DOCX copy shown before the user started typing, so undo can return past typed text.
+  let typingBaseline = null;
   const history = model.wordHistory ??= {undo:[],redo:[]};
   function objectAction(image,action) {
     if (pendingChange) {
@@ -9381,11 +9383,13 @@ function ou(model, options) {
       const after = await iu(outcome instanceof Blob?outcome:await wordArchive(context.zip));
       if (signal.aborted) return;
       if (model.html!==submittedHtml) throw Error("Текст документа змінився під час дії. Застосуйте команду ще раз.");
+      if (textChangedSinceCommand && typingBaseline && typingBaseline.html!==submittedHtml) history.undo.push(typingBaseline.blob);
       history.undo.push(before);
-      if (history.undo.length>15) history.undo.shift();
+      while (history.undo.length>15) history.undo.shift();
       history.redo.length = 0;
       Object.assign(model,after);
       textChangedSinceCommand = false;
+      typingBaseline = null;
       changed();
       if (command.resizePicture) {
         wordSetPictureExtent(command.resizePicture,outcome);
@@ -9434,6 +9438,7 @@ function ou(model, options) {
       history[direction==="undo"?"redo":"undo"].push(before);
       Object.assign(model,next);
       textChangedSinceCommand = false;
+      typingBaseline = null;
       changed();
       render(true);
     }).catch(error=>{ if (!signal.aborted) notify(error.message,true); });
@@ -9685,7 +9690,10 @@ function ou(model, options) {
       const entry = model.imported?.controls[Number(event.target.dataset.control)];
       wordReflectControl(event.target,entry);
     }
-    if (!textChangedSinceCommand) history.redo.length = 0;
+    if (!textChangedSinceCommand) {
+      history.redo.length = 0;
+      typingBaseline = model.imported?.originalBlob ? {blob:model.imported.originalBlob,html:model.html} : null;
+    }
     textChangedSinceCommand = true;
     flush();
     remember();
@@ -9810,6 +9818,46 @@ function ou(model, options) {
     editor.focus({preventScroll:true});
     current?.removeAllRanges();
     current?.addRange(range);
+  },{signal});
+
+  // Every DOCX paragraph is its own editing host, so a native mouse drag stops at the paragraph
+  // where it started. Carry the selection across paragraphs so they can be copied or replaced.
+  const editableHost = '[contenteditable="true"],[contenteditable="plaintext-only"]';
+  function outerEditable(node) {
+    let host = (node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement)?.closest(editableHost);
+    while (host?.parentElement?.closest(editableHost)) host = host.parentElement.closest(editableHost);
+    return host && paper.contains(host) ? host : null;
+  }
+  let textDrag = null;
+  function extendTextDrag() {
+    if (!textDrag?.focus) return;
+    const {node,offset} = textDrag.focus;
+    if (textDrag.node.isConnected && node.isConnected) document.getSelection().setBaseAndExtent(textDrag.node,textDrag.offset,node,offset);
+  }
+  paper.addEventListener("mousedown",event=>{
+    textDrag = null;
+    if (!model.imported || event.button!==0 || event.detail>1 || event.shiftKey || pendingChange) return;
+    if (event.target.closest('img,button,input,select,textarea,[data-word-picture-path],[contenteditable="false"]')) return;
+    const point = document.caretRangeFromPoint?.(event.clientX,event.clientY);
+    const host = outerEditable(point?.startContainer);
+    if (host && host.contains(event.target)) textDrag = {host,node:point.startContainer,offset:point.startOffset,table:host.closest("table")};
+  },{signal});
+  document.addEventListener("mousemove",event=>{
+    if (!textDrag) return;
+    if (!(event.buttons&1)) { textDrag = null; return; }
+    const point = document.caretRangeFromPoint?.(event.clientX,event.clientY);
+    const host = outerEditable(point?.startContainer);
+    if (!host || (host===textDrag.host && !textDrag.focus)) return;
+    // Dragging between cells of one table selects whole cells instead.
+    if (textDrag.table && host.closest("table")===textDrag.table && host.closest("td,th")!==textDrag.host.closest("td,th")) return;
+    textDrag.focus = {node:point.startContainer,offset:point.startOffset};
+    // The browser re-applies its own clipped selection after this event, so extend it afterwards.
+    requestAnimationFrame(extendTextDrag);
+  },{signal});
+  document.addEventListener("mouseup",()=>{
+    if (!textDrag) return;
+    extendTextDrag();
+    textDrag = null;
   },{signal});
 
   const PAGE_GAP = 18;
@@ -9949,6 +9997,19 @@ function ou(model, options) {
     pageGaps.remove();
   });
   render();
+  if (!model.imported) {
+    // Samples and new files start as HTML; switch them to their DOCX copy right away so the
+    // first edit, paste or undo keeps the look the user already sees.
+    paper.inert = true;
+    paper.setAttribute("aria-busy","true");
+    void trackDocumentChange(async()=>{
+      const converted = await iu(await su(model));
+      if (signal.aborted) return;
+      Object.assign(model,converted);
+      render();
+    }).catch(error=>{ if (!signal.aborted) notify(error.message,true); })
+      .finally(()=>{ paper.inert = false; paper.removeAttribute("aria-busy"); });
+  }
   return {flush,selectAll:selectDocument,pendingChange:()=>pendingChange,dispose(){controller.abort();popup.hide();closePanel();}};
 }
 
