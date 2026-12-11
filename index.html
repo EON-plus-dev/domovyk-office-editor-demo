@@ -325,6 +325,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-command-panel label:has(textarea){grid-column:1/-1;}
 .word-command-panel label:not(.word-option-check){display:grid;gap:3px;}
 .word-command-panel .word-field-hint{font-weight:400;color:#5b6475;}
+.word-command-panel .word-panel-intro{grid-column:1/-1;margin:0;font-size:13px;line-height:1.45;color:#3f4657;}
 .word-command-panel label input:not([type=checkbox]),.word-command-panel label select,.word-command-panel textarea{min-width:0;width:100%;}
 .word-command-panel footer{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #dfe4ed;}
 .word-command-panel [data-result]{flex:1;min-width:120px;color:#8f2f43;}
@@ -5563,7 +5564,7 @@ function wordSetParagraphFormat(prop,values) {
   if (values.outline) wordChild(prop,"outlineLvl",{val:Number(values.outline)-1});
 }
 
-const wordToggle = (name,label)=>wordField.choice(name,label,{"":"Зберегти поточне","1":"Так","0":"Ні"});
+const wordToggle = (name,label)=>wordField.choice(name,label,{"":"Не змінювати","1":"Так","0":"Ні"});
 const wordKeep = (keys)=>({"":"Зберегти поточне",...Object.fromEntries(keys.map(key=>[key,wordOptions[key]??key]))});
 const wordBorderOptions = {none:"Без межі",single:"Одинарна",double:"Подвійна",dashed:"Штрихова",dotted:"Крапки",thick:"Товста",triple:"Потрійна",wave:"Хвиляста",doubleWave:"Подвійна хвиляста",dotDash:"Крапка й штрих",dotDotDash:"Дві крапки й штрих"};
 const wordHighlight = {"":"Зберегти поточне",yellow:"Жовтий",green:"Зелений",cyan:"Блакитний",magenta:"Пурпуровий",blue:"Синій",red:"Червоний",darkBlue:"Темно-синій",darkCyan:"Темно-бірюзовий",darkGreen:"Темно-зелений",darkMagenta:"Темно-пурпуровий",darkRed:"Темно-червоний",darkYellow:"Темно-жовтий",darkGray:"Темно-сірий",lightGray:"Світло-сірий",black:"Чорний",white:"Білий",none:"Без виділення"};
@@ -5596,7 +5597,7 @@ function wordNamedFields() {
     tableProperties:[number("width","Ширина таблиці, %","",1,100),choice("alignment","Вирівнювання",wordKeep(align)),choice("layout","Підбір ширини",{"":"Зберегти поточне",fixed:"Фіксована",autofit:"За вмістом"}),text("style","Ідентифікатор стилю таблиці"),text("caption","Підпис"),text("description","Альтернативний опис"),...borderFields],
     cell:[choice("vertical","Вирівнювання тексту",["top","center","bottom"]),choice("direction","Напрям",{lrTb:"Горизонтально",tbRl:"Вертикально ↱",btLr:"Вертикально ↰"}),color("fill","Колір заливки","#FFFFFF"),number("width","Ширина клітинки, см","",0.1,40,"0.1"),check("nowrap","Без перенесення")],
     row:[number("height","Мінімальна висота, см","",0.1,40,"0.1"),check("exact","Точна висота"),check("repeat","Повторювати як заголовок"),check("nowrap","Не розбивати між сторінками")],
-    metadata:[text("title","Назва"),text("creator","Автор"),text("subject","Тема"),multiline("description","Опис"),text("keywords","Ключові слова"),text("category","Категорія"),text("lastModifiedBy","Дата редакції: автор"),number("revision","Номер редакції","",1,999999)],
+    metadata:[text("title","Назва"),text("creator","Автор"),text("subject","Тема"),multiline("description","Опис"),text("keywords","Ключові слова"),text("category","Категорія"),text("lastModifiedBy","Хто змінив останнім"),number("revision","Номер редакції","",1,999999)],
     fonts:[text("name","Назва сімейства"),file("data","Звичайний шрифт",".ttf,.otf"),file("bold","Жирний",".ttf,.otf"),file("italic","Курсив",".ttf,.otf"),file("boldItalic","Жирний курсив",".ttf,.otf")],
     theme:[text("name","Назва теми"),text("headings","Шрифт заголовків"),text("body","Шрифт основного тексту"),...["accent1","accent2","accent3","accent4","accent5","accent6"].map((key,i)=>text(key,"Акцент "+(i+1)+" (HEX)")),text("dark1","Темний текст (HEX)"),text("light1","Світлий фон (HEX)"),text("hyperlink","Посилання (HEX)"),text("followedHyperlink","Відвідане посилання (HEX)")],
     page:[choice("orientation","Орієнтація",wordKeep(["portrait","landscape"])),number("width","Ширина, см","",5,55,"0.01"),number("height","Висота, см","",5,55,"0.01"),...Object.entries({top:"Верхнє",bottom:"Нижнє",left:"Ліве",right:"Праве",header:"Відступ колонтитула вгорі",footer:"Відступ колонтитула внизу",gutter:"Поле на палітурку"}).map(([key,title])=>number(key,title+", см","",0,25,"0.01"))],
@@ -5620,7 +5621,7 @@ function wordNamedFields() {
     protection:[choice("mode","Режим",{none:"Вимкнути обмеження",readOnly:"Лише читання",comments:"Лише коментарі",trackedChanges:"Лише виправлення",forms:"Лише заповнення форм"}),check("enforce","Примусове обмеження",true),{name:"password",label:"Новий пароль (до 15 символів)",type:"password"}],
     layoutOptions:[wordToggle("track","Записувати виправлення"),wordToggle("hyphen","Автоматичне перенесення слів"),wordToggle("update","Оновлювати поля під час відкриття"),wordToggle("mirror","Дзеркальні поля"),wordToggle("even","Різні парні й непарні колонтитули"),number("zoom","Масштаб, %","",10,500),number("tab","Типова табуляція, см","",0.1,20,"0.01")],
     style:[text("id","Ідентифікатор стилю"),text("name","Назва стилю"),choice("type","Тип",{paragraph:"Стиль абзацу",character:"Символьний стиль",table:"Стиль таблиці"}),text("based","Батьківський стиль","Normal"),text("font","Шрифт"),number("size","Розмір, пт","",1,200,"0.5"),color("color","Колір","#222222"),check("bold","Жирний"),check("italic","Курсив"),choice("alignment","Вирівнювання",align)],
-    template:[multiline("values","Підстановки у форматі ключ=текст"),text("open","Відкривальні дужки","{{"),text("close","Закривальні дужки","}}"),check("styles","Залишити оформлення шаблону",true),check("trim","Дозволити пробіли біля ключа",true),check("pages","Оцінити номери сторінок")],
+    template:[{...multiline("values","Значення полів"),hint:"Кожне поле з нового рядка: назва=текст. Наприклад: клієнт=ТОВ «Сонце»."},{...text("open","Відкривальні дужки","{{"),advanced:true},{...text("close","Закривальні дужки","}}"),advanced:true},{...check("styles","Залишити оформлення поля",true),advanced:true},{...check("trim","Дозволити пробіли біля назви поля",true),advanced:true},{...check("pages","Оцінити номери сторінок"),advanced:true}],
     html:[multiline("html","Вихідний HTML"),choice("placement","Куди вставити",{blocks:"Окремі блоки",inline:"У поточний абзац"}),multiline("stylesheet","Додаткові стилі CSS"),multiline("styleMap","Відповідність селекторів стилям Word (JSON)"),text("baseUrl","Базова адреса для посилань"),number("maxImageWidth","Максимальна ширина рисунка, пікселі","",1),multiline("images","Зображення за адресами з HTML (JSON)"),choice("notes","Розташування приміток",{footnotes:"Внизу сторінки",endnotes:"Наприкінці документа"}),text("author","Автор виправлень HTML"),text("date","Дата виправлень (ISO 8601)")],
     shape:[choice("type","Фігура",{rectangle:"Прямокутник",roundedRectangle:"Заокруглений прямокутник",ellipse:"Еліпс",triangle:"Трикутник",diamond:"Ромб",line:"Лінія",rightArrow:"Стрілка",star5:"П’ятикутна зірка",hexagon:"Шестикутник",flowChartProcess:"Блок процесу"}),...dimensions,color("fill","Заливка","#C4B5FD"),color("line","Контур","#4338CA"),{...text("text","Напис"),hint:"Текст усередині фігури. Можна залишити порожнім."},{...text("alt","Альтернативний опис"),hint:"Для програм читання з екрана. Необов’язково.",advanced:true},{...text("preset","Інший ідентифікатор фігури OOXML"),hint:"Лише якщо потрібна фігура, якої немає в списку, наприклад cloud. Інакше залиште порожнім.",advanced:true},{...multiline("options","Додаткові параметри фігури (JSON)"),hint:"Для розробників. Зазвичай залишайте порожнім.",advanced:true}],
     shapeGroup:[choice("kind","Тип",{group:"Група",canvas:"Полотно"}),multiline("children","Фігури та з’єднувачі (JSON)",JSON.stringify([{id:"a",type:"rectangle",transformation:{width:108,height:38},text:"Початок",fill:"C4B5FD"},{id:"b",type:"ellipse",transformation:{width:108,height:38,offset:{left:155}},text:"Кінець",fill:"C4B5FD"},{type:"connector",from:"a",to:"b",line:{endArrow:"triangle"}}],null,2)),multiline("options","Додаткові параметри групи (JSON)")],
@@ -6271,7 +6272,7 @@ function wordSectionBreak(context,values) {
   if (!breakParagraph.nextElementSibling || breakParagraph.nextElementSibling===section) breakParagraph.after(wordElement(body,"p"));
 }
 
-function wordTemplate(context,values) {
+async function wordTemplate(context,values) {
   const entries = values.values.split("\n").filter(line=>line.trim()).map(line=>{
     const index = line.indexOf("=");
     if (index<=0 || !line.slice(0,index).trim()) throw Error("Запишіть кожну підстановку у форматі ключ=текст.");
@@ -6279,6 +6280,12 @@ function wordTemplate(context,values) {
   });
   if (!entries.length) throw Error("Додайте щонайменше одну підстановку.");
   if (!values.open || !values.close || values.open===values.close) throw Error("Укажіть різні відкривальні та закривальні дужки.");
+  if (values.open==="{{" && values.close==="}}") {
+    const found = await WordLib.patchDetector({data:await context.zip.generateAsync({type:"uint8array"}),trimPlaceholders:values.trim});
+    if (!entries.some(([key])=>found.includes(key))) {
+      throw Error(found.length ? "У документі немає таких полів. Є лише: "+found.map(key=>"{{"+key+"}}").join(", ")+"." : "У документі немає полів {{…}}, тому підставляти нікуди.");
+    }
+  }
   return wordPatchArchive(context,Object.fromEntries(entries),{keepOriginalStyles:values.styles,trimPlaceholders:values.trim,placeholderDelimiters:{start:values.open,end:values.close},pageNumbers:values.pages?WordLib.estimatePageNumbers:undefined});
 }
 
@@ -6301,6 +6308,34 @@ function wordTemplateRows(context,values) {
     });
   }
   return wordPatchArchive(context,{[key]:{type:"tableRows",rows:expand(wordJson(values.rows,"array"))}},{keepOriginalStyles:true,trimPlaceholders:true});
+}
+
+function wordTemplateGuide(kind,keys) {
+  const named = keys=>keys.map(key=>"{{"+key+"}}").join(", ");
+  const plain = keys.filter(key=>!key.includes("."));
+  const lists = {};
+  for (const key of keys.filter(key=>key.includes("."))) {
+    const [list,field] = [key.slice(0,key.indexOf(".")),key.slice(key.indexOf(".")+1)];
+    (lists[list] ??= []).push(field);
+  }
+  const first = Object.keys(lists)[0];
+  const guide = {
+    text:{
+      about:"Шаблон — це документ із полями в подвійних фігурних дужках, наприклад {{клієнт}} або {{дата}}. Ця дія замінює кожне поле текстом, який ви впишете.",
+      found:plain.length && "У документі знайдено: "+named(plain)+". Впишіть значення після знака «=».",
+      missing:keys.length ? "У документі є лише поля для таблиці: "+named(keys)+". Їх заповнює кнопка «Заповнити таблицю списком»." : "У цьому документі полів {{…}} немає, тому підставляти нікуди. Щоб зробити шаблон, напишіть у тексті, наприклад, {{клієнт}} і відкрийте цю панель знову.",
+      prefill:plain.length && {values:plain.map(key=>key+"=").join("\n")}
+    },
+    rows:{
+      about:"Для таблиці в шаблоні. Рядок таблиці з полями на зразок {{items.name}} і {{items.qty}} повториться для кожного запису списку, і поля заповняться його значеннями.",
+      found:first && "У документі знайдено список «"+first+"» з полями: "+named(lists[first].map(field=>first+"."+field))+".",
+      missing:"У цьому документі немає рядка таблиці з полями на зразок {{items.name}}, тому заповнювати нікуди.",
+      prefill:first && {key:first,rows:JSON.stringify([Object.fromEntries(lists[first].map(field=>[field,""]))])}
+    },
+    image:{about:"Для шаблону з картинкою-заготовкою. У її альтернативному описі має бути поле в дужках, наприклад {{logo}}. Ця дія замінює картинку вашим файлом. Щоб просто додати зображення, скористайтеся вкладкою «Вставлення»."},
+    chart:{about:"Для шаблону з діаграмою-заготовкою. У її альтернативному описі має бути поле в дужках, наприклад {{sales}}. Ця дія замінює числа діаграми новими даними."}
+  }[kind];
+  return {description:guide.about+(guide.missing?" "+(guide.found||guide.missing):""),prefill:guide.prefill||undefined};
 }
 
 async function wordReplaceDrawing(context,values,kind) {
@@ -8143,7 +8178,6 @@ function wordEditableRange(context,values) {
 const ribbonIcons = {
   filePlus:'M13 3H5v18h14V9l-6-6v6h6M9 15h6m-3-3v6',
   metadata:'M13 3H5v18h14V9l-6-6v6h6M8 13h8m-8 4h6',
-  templateFields:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M7 9h3l3 6h4m-9 0 3-6',
   template:'M3 5h18v14H3zM3 9h18m-14 3h7m-7 4h10',
   templateRows:'M5 5h14v14H5zM5 9h14m-14 5h7m3 1h6m-3-3v6',
   property:'M3 4h9l9 9-8 8-10-10zM7 8h.1',
@@ -8242,19 +8276,16 @@ function wordGroups() {
     "Файл":[[
       {name:"Новий DOCX",icon:"filePlus",action:()=>bb("word")},{name:"Відкрити DOCX…",icon:"folder",action:()=>Fu.click()},{name:"Завантажити DOCX",icon:"download",action:()=>ju.click()}
     ],[
-      opt("metadata","Властивості документа",wordMetadata),{name:"Знайти поля шаблону",icon:"templateFields",action:"templateFields"},opt("template","Заповнити шаблон",wordTemplate),
-      build("Заповнити рядки шаблону",[{...text("key","Ключ групи, наприклад items"),hint:"Рядок таблиці в документі має містити поля на зразок {{items.name}}. Він повториться для кожного об’єкта JSON, а name береться з його властивості."},multiline("rows","Рядки (масив JSON)",'[{"name":"Приклад"}]')],wordTemplateRows,"templateRows"),
-      build("Замінити зображення шаблону",[{...text("key","Ключ в альтернативному описі"),hint:"В альтернативному описі зображення в документі має стояти {{ключ}}, наприклад {{logo}}. Тоді тут укажіть logo."},wordField.file("image","Нове зображення","image/*")],(ctx,v)=>wordReplaceDrawing(ctx,v,"image"),"image"),
-      build("Оновити дані діаграми шаблону",[text("key","Ключ в альтернативному описі"),multiline("data","Нові дані (JSON)",'{"categories":["Січень"],"series":[{"name":"Ряд","values":[5]}]}')],(ctx,v)=>wordReplaceDrawing(ctx,v,"chart"),"chart"),
-      build("Власна властивість документа",[text("name","Назва властивості"),text("value","Значення"),check("remove","Видалити цю властивість")],wordCustomProperty,"property"),
-      opt("protection","Обмежити редагування",wordProtection),
-      opt("layoutOptions","Параметри документа",(ctx,v)=>wordSettings(ctx,root=>{
+      {...opt("metadata","Властивості документа",wordMetadata),description:"Відомості про файл: назва, автор, тема, ключові слова. У тексті їх не видно. Word показує їх у меню «Файл → Відомості», а пошук файлів може за ними знаходити документ."},
+      {...build("Власна властивість документа",[text("name","Назва властивості"),text("value","Значення"),check("remove","Видалити цю властивість")],wordCustomProperty,"property"),description:"Додаткова службова позначка файлу, наприклад «Номер договору = 15». У тексті її не видно. Word показує її в меню «Файл → Відомості → Властивості → Додаткові властивості»."},
+      {...opt("protection","Обмежити редагування",wordProtection),description:"Записує у файл заборону змін. Коли його відкрити у Word, можна буде лише читати, коментувати або заповнювати форми, залежно від режиму. Пароль знімає обмеження."},
+      {...opt("layoutOptions","Параметри документа",(ctx,v)=>wordSettings(ctx,root=>{
         for (const [source,key] of Object.entries({track:"trackRevisions",hyphen:"autoHyphenation",update:"updateFields",mirror:"mirrorMargins",even:"evenAndOddHeaders"})) {
           if (v[source]!=="") wordChild(root,key,{val:v[source]});
         }
         if (v.zoom!=="") wordChild(root,"zoom",{percent:v.zoom});
         if (v.tab!=="") wordChild(root,"defaultTabStop",{val:Math.round(Number(v.tab)*566.92913)});
-      }))
+      })),description:"Налаштування, які Word зберігає у файлі й застосовує під час відкриття. «Не змінювати» залишає значення, що вже є в документі."}
     ]],
     "Редагування":[[
       {name:"Скасувати",icon:"undo",action:"undo"},{name:"Повторити",icon:"redo",action:"redo"}
@@ -8378,6 +8409,12 @@ function wordGroups() {
         wordBlock(paragraph).after(p);
       },"caption")
     ]],
+    "Шаблон":[[
+      {...opt("template","Заповнити поля {{…}}",wordTemplate),template:"text"},
+      {name:"Заповнити таблицю списком",fields:[{...text("key","Назва списку"),hint:"Частина назви поля до крапки: для {{items.name}} це items."},{...multiline("rows","Записи списку (JSON)",'[{"name":"Приклад"}]'),hint:"Кожен запис у фігурних дужках. Рядок таблиці повториться для кожного запису."}],apply:wordTemplateRows,icon:"templateRows",template:"rows"},
+      {name:"Підставити зображення",fields:[{...text("key","Назва поля"),hint:"Ключ з альтернативного опису картинки-заготовки: для {{logo}} це logo."},wordField.file("image","Нове зображення","image/*")],apply:(ctx,v)=>wordReplaceDrawing(ctx,v,"image"),icon:"image",template:"image"},
+      {name:"Підставити дані діаграми",fields:[{...text("key","Назва поля"),hint:"Ключ з альтернативного опису діаграми-заготовки: для {{sales}} це sales."},multiline("data","Нові дані (JSON)",'{"categories":["Січень"],"series":[{"name":"Ряд","values":[5]}]}')],apply:(ctx,v)=>wordReplaceDrawing(ctx,v,"chart"),icon:"chart",template:"chart"}
+    ]],
     "Рецензування":[[
       opt("comment","Додати коментар",wordComment),
       opt("revision","Вставити як виправлення",(ctx,v)=>wordRevision(ctx,v,"ins")),
@@ -8403,6 +8440,12 @@ function wordPanel(host, command, submit, dismiss) {
   panel.querySelector(".excel-panel-close").onclick = dismiss;
   const form = panel.querySelector("form");
   const area = form.querySelector(".excel-panel-fields");
+  if (command.description) {
+    const intro = document.createElement("p");
+    intro.className = "word-panel-intro";
+    intro.textContent = command.description;
+    area.append(intro);
+  }
   for (const field of command.fields) {
     const label = document.createElement("label");
     label.append(field.label);
@@ -9503,10 +9546,11 @@ function ou(model, options) {
       void perform({apply:ctx=>wordMergeTableCells(wordTablePhysicalRows(wordTableContext(ctx).table),range)}).catch(error=>notify(error.message,true));
       return;
     }
-    if (command.action==="templateFields") {
+    if (command.template && !command.templateKeys) {
+      // Template panels start from the {{fields}} that are already in the document.
       flush();
       void su(model).then(blob=>blob.arrayBuffer()).then(data=>WordLib.patchDetector({data,trimPlaceholders:true})).then(keys=>{
-        if (!signal.aborted) notify(keys.length?"Поля шаблону: "+keys.join(", "):"У документі немає полів шаблону.");
+        if (!signal.aborted) trigger({...command,templateKeys:keys,...wordTemplateGuide(command.template,keys)});
       }).catch(error=>{if (!signal.aborted) notify(error.message,true);});
       return;
     }
@@ -9552,6 +9596,7 @@ function ou(model, options) {
         ? wordPageFields(wordSection(wordBodyParagraphs(pageModel)[openSelection?.index??openBlock],hr(pageModel,"body"),false))
         : {};
       const fields = command.fields.map(field=>{
+        if (command.prefill && Object.hasOwn(command.prefill,field.name)) return {...field,value:command.prefill[field.name]};
         if (updatingControl && Object.hasOwn(controlFields,field.name)) return {...field,value:controlFields[field.name]};
         if (command.name==="Посилання" && field.name==="text") return {...field,value:selection?.text||""};
         if (command.ui && field.name==="scale") return {...field,value:scale};
