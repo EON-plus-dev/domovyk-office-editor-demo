@@ -5845,6 +5845,11 @@ function wordKeepVerticalMerges(table,removedRows) {
   }
 }
 
+// An empty paragraph (no text, no picture) adds nothing when cells are merged; like Word, drop it.
+function wordEmptyCellParagraph(node) {
+  return node.localName==="p" && !node.textContent.trim() && !node.getElementsByTagNameNS(yr,"drawing").length;
+}
+
 function wordMergeTableCells(rows,{top,bottom,left,right}) {
   const selected = rows.slice(top,bottom+1).map(row=>row.filter(box=>box.right>=left && box.left<=right));
   if (selected.length!==bottom-top+1 || selected.some(row=>row[0]?.left!==left || row.at(-1)?.right!==right)) {
@@ -5868,11 +5873,20 @@ function wordMergeTableCells(rows,{top,bottom,left,right}) {
     if (bottom>top) wordChild(props,"vMerge",{val:index===0?"restart":"continue"});
     for (const {cell} of row) {
       if (cell===destination) continue;
-      destination.append(...Array.from(cell.children).filter(node=>node.localName!=="tcPr"));
-      if (cell===first) cell.append(wordElement(cell,"p"));
+      const content = Array.from(cell.children).filter(node=>node.localName!=="tcPr" && !wordEmptyCellParagraph(node));
+      if (content.length) {
+        const own = Array.from(destination.children).filter(node=>node.localName!=="tcPr");
+        if (own.every(wordEmptyCellParagraph)) for (const node of own) node.remove();
+        destination.append(...content);
+      }
+      if (cell===first) {
+        for (const node of Array.from(cell.children)) if (node.localName!=="tcPr") node.remove();
+        cell.append(wordElement(cell,"p"));
+      }
       else wordTableSlot(cell).remove();
     }
   }
+  if (destination.lastElementChild?.localName!=="p") destination.append(wordElement(destination,"p"));
 }
 
 function wordTableMerge(context,split) {
@@ -5911,8 +5925,7 @@ function wordTableMerge(context,split) {
       const properties = wordChild(box.cell,"tcPr");
       wordChild(properties,"gridSpan",{val:other.right-left+1});
       wordFind(properties,"tcW")?.remove();
-      const content = Array.from(other.cell.children).filter(node=>node.localName!=="tcPr" &&
-        !(node.localName==="p" && !node.textContent.trim() && !node.getElementsByTagNameNS(yr,"drawing").length));
+      const content = Array.from(other.cell.children).filter(node=>node.localName!=="tcPr" && !wordEmptyCellParagraph(node));
       if (offset===0) box.cell.append(...content);
       wordTableSlot(other.cell).remove();
     }
@@ -5936,7 +5949,17 @@ function wordTableMerge(context,split) {
     wordFind(props,"gridSpan")?.remove();
     wordFind(props,"tcW")?.remove();
     const slot = wordTableSlot(box.cell);
-    for (let column=left;column<right;column++) slot.after(wordElement(box.cell,"tc",{},[wordElement(box.cell,"p")]));
+    // Like Word, the new cells keep the cell's look: fill, borders, alignment and paragraph format.
+    const cellFormat = ()=>{
+      const copy = props?.cloneNode(true);
+      for (const key of ["gridSpan","hMerge","vMerge","tcW"]) if (copy) wordFind(copy,key)?.remove();
+      return copy?.childNodes.length ? [copy] : [];
+    };
+    const paragraphFormat = ()=>{
+      const format = wordFind(Array.from(box.cell.children).find(node=>node.localName==="p"),"pPr")?.cloneNode(true);
+      return format ? [format] : [];
+    };
+    for (let column=left;column<right;column++) slot.after(wordElement(box.cell,"tc",{},[...cellFormat(),wordElement(box.cell,"p",{},paragraphFormat())]));
   }
 }
 
