@@ -137,7 +137,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper li::marker { color: #5e51d8; font-weight: 800; }
 .paper .eyebrow { color: var(--accent); letter-spacing: .16em; font-size: 11px; font-weight: 800; margin: 0 0 13px; }
 .paper .intro { color: #57647f; font-size: 16px; border-bottom: 1px solid #e3e7f1; padding-bottom: 22px; margin-bottom: 24px; }
-.paper [contenteditable]:focus { outline: 1px dashed #c1bbf0; outline-offset: 3px; }
+/* Like Word: the caret marks where you type; no frame around the paragraph or cell. */
+.paper [contenteditable]:focus { outline: none; }
 .paper table { border-collapse: collapse; width: 100%; margin: 12px 0; }
 .paper td { border: 1px solid #dfe4ed; padding: 6px 10px; vertical-align: top; }
 .paper td > :last-child { margin-bottom: 0; }
@@ -291,7 +292,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 }
 </style>
 <style>.format-notice{padding:10px 18px;background:#fff8e6;border-bottom:1px solid #e8d39b;color:#5a4520;font:13px/1.45 Arial,sans-serif}.format-notice a{color:#684ab2;text-decoration:underline}</style>
-<style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-word-text-run]{background:none}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}</style>
+<style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-word-text-run]{background:none}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}.paper.imported-docx [data-word-text-run]:focus{outline:none;background:none}</style>
 <style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}</style>
 <style>
 .app:has(.command-ribbon) .format-notice{display:none;}
