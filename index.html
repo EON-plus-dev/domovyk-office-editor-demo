@@ -293,7 +293,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 </style>
 <style>.format-notice{padding:10px 18px;background:#fff8e6;border-bottom:1px solid #e8d39b;color:#5a4520;font:13px/1.45 Arial,sans-serif}.format-notice a{color:#684ab2;text-decoration:underline}</style>
 <style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-word-text-run]{background:none}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}.paper.imported-docx [data-word-text-run]:focus{outline:none;background:none}</style>
-<style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}.grid-scroll{position:relative}.grid th{user-select:none}.fill-handle{position:absolute;z-index:6;width:7px;height:7px;margin:-4px 0 0 -4px;background:#248264;border:1px solid #fff;cursor:crosshair;touch-action:none}.grid td.fill-target{background-image:linear-gradient(#2482641f,#2482641f);box-shadow:inset 0 0 0 1px #248264}.grid td.formula-pick{box-shadow:inset 0 0 0 2px #2f6fde;background-image:linear-gradient(#2f6fde1a,#2f6fde1a)}</style>
+<style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}.grid-scroll{position:relative}.grid th{user-select:none}.fill-handle{position:absolute;z-index:6;width:7px;height:7px;margin:-4px 0 0 -4px;background:#248264;border:1px solid #fff;cursor:crosshair;touch-action:none}.grid td.fill-target{background-image:linear-gradient(#2482641f,#2482641f);box-shadow:inset 0 0 0 1px #248264}.grid td.formula-pick{box-shadow:inset 0 0 0 2px #2f6fde;background-image:linear-gradient(#2f6fde1a,#2f6fde1a)}.picture-selected .fill-handle{display:none}.sheet-image{position:absolute;z-index:3;box-sizing:border-box;cursor:move;touch-action:none;outline:none}.sheet-image img{display:block;width:100%;height:100%;pointer-events:none;user-select:none}.sheet-image.selected,.sheet-image:focus-visible{box-shadow:0 0 0 2px #2f6fde}.sheet-image-handle{display:none;position:absolute;width:9px;height:9px;margin:-5px;background:#fff;border:1px solid #2f6fde;border-radius:50%}.sheet-image.selected .sheet-image-handle{display:block}.sheet-image-handle[data-corner=nw]{left:0;top:0;cursor:nwse-resize}.sheet-image-handle[data-corner=ne]{right:0;top:0;cursor:nesw-resize}.sheet-image-handle[data-corner=sw]{left:0;bottom:0;cursor:nesw-resize}.sheet-image-handle[data-corner=se]{right:0;bottom:0;cursor:nwse-resize}</style>
 <style>
 .app:has(.command-ribbon) .format-notice{display:none;}
 .toolbar:has(.command-ribbon){display:block;min-height:0;padding:0 10px 6px;overflow:visible;}
@@ -10046,7 +10046,7 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
       <input class="formula-input" aria-label="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" placeholder="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" spellcheck="false">
     </div>
     <div class="excel-sheet-body"><div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div></div>
-    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};function v(){_=null,w=new Map,g=fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-27),m=fillAxis(p,mb,16384,k,colPx,O.clientWidth-42);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function axisEnd(){return axisSelection.end??axisSelection.index}
+    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};function v(){_=null,w=new Map,g=fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-27),m=fillAxis(p,mb,16384,k,colPx,O.clientWidth-42);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}placeImages()}function axisEnd(){return axisSelection.end??axisSelection.index}
 function axisLabel(){const first=axisSelection.index,last=axisEnd(),row=axisSelection.type==="row",name=row?String:xr;return first===last?`${row?"Рядок":"Стовпець"} ${name(first)}`:`${row?"Рядки":"Стовпці"} ${name(first)}–${name(last)}`}
 function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set,row=axisSelection.type==="row",first=axisSelection.index,last=axisEnd();for(let index of row?g:m){if(index<first||index>last)continue;for(let other of row?m:g){let td=w.get(row?b(index,other):b(other,index));if(td)cells.add(td)}j.querySelector(row?`th[data-row="${index}"]`:`th[data-col="${index}"]`)?.classList.add("axis-selected")}r.textContent=`${c.name} · ${axisLabel()}`;for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();placeFillHandle();refreshFormats(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),scheduleFormulaRefresh(),!0}let formulaRefreshQueued=!1;function scheduleFormulaRefresh(){excelFormulaInvalidate();if(formulaRefreshQueued)return;formulaRefreshQueued=!0;queueMicrotask(()=>{formulaRefreshQueued=!1;excelFormulaInvalidate();for(let[key,td]of w){if(td.dataset.address!==key||td.classList.contains("editing"))continue;let at=ze(key),cell=at&&c.findCell(at.row,at.col);cell?.formula&&L(td,cell)}})}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;clearFormulaPick();let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z,atEnd){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&(atEnd?G.setSelectionRange(G.value.length,G.value.length):G.select())}function E(){clearFormulaPick();R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
     refreshHiddenSheets();
@@ -10584,14 +10584,18 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     const sheet = c;
     const destination = P().address;
     const data = new Map();
+    const files = [];
     try {
       for (const item of await navigator.clipboard.read())
         for (const type of item.types)
           if ((type === "text/html" || type === "text/plain") && !data.has(type)) data.set(type,await (await item.getType(type)).text());
+          else if (/^image\//.test(type) && !files.length) files.push(await item.getType(type));
     } catch {
       return readClipboard();
     }
     if (je !== t || sheet !== c || destination !== P().address) return;
+    const picture = clipboardPicture(files,[...data.keys()],type => data.get(type) ?? "");
+    if (picture) return insertPicture(picture);
     if (!applyClipboard({types:[...data.keys()],getData:type => data.get(type) ?? ""})) e("Буфер обміну порожній.",true);
   }
   async function readClipboard() {
@@ -11045,6 +11049,220 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
     x(end.row,end.col);
   });
   j.addEventListener("contextmenu",()=>{dragStart=null;});
+  // Pictures on the sheet: drawn over the grid, pasted from the clipboard, moved and resized with the mouse.
+  const EMU = 9525;
+  let imageUrls = new Map(), imageBook = null, imageBoxes = [], selectedImage = null;
+  function imageUrl(id) {
+    if (imageBook !== l) {
+      for (const url of imageUrls.values()) URL.revokeObjectURL(url);
+      imageUrls = new Map();
+      imageBook = l;
+    }
+    if (!imageUrls.has(id)) {
+      const media = l.getImage(id);
+      const type = media?.extension === "svg" ? "image/svg+xml" : "image/"+(media?.extension ?? "png");
+      const data = media?.buffer ?? (media?.base64 ? Uint8Array.from(atob(media.base64.replace(/^data:[^,]*,/,"")),ch=>ch.charCodeAt(0)) : null);
+      imageUrls.set(id,data ? URL.createObjectURL(new Blob([data],{type})) : "");
+    }
+    return imageUrls.get(id);
+  }
+  // Pixel edges of rows and columns in table coordinates, the same sizes the grid uses.
+  function rowTop(row) {
+    const first = g[0] ?? f, last = g.at(-1) ?? f;
+    const rendered = j.querySelector(`tbody th[data-row="${row}"]`)?.parentElement;
+    if (rendered) return rendered.offsetTop;
+    let top;
+    if (row < first) {
+      top = rowTop(first);
+      for (let index = row; index < first; index++) if (!T(index)) top -= rowPx(index);
+      return top;
+    }
+    if (row > last) {
+      const tr = j.querySelector(`tbody th[data-row="${last}"]`)?.parentElement;
+      top = tr ? tr.offsetTop+tr.offsetHeight : 27;
+      for (let index = last+1; index < row; index++) if (!T(index)) top += rowPx(index);
+      return top;
+    }
+    const next = g.find(index => index > row);
+    return next ? rowTop(next) : rowTop(last+1);
+  }
+  function colLeft(col) {
+    let left = 42;
+    if (col >= p) { for (let index = p; index < col; index++) if (!k(index)) left += colPx(index); }
+    else for (let index = col; index < p; index++) if (!k(index)) left -= colPx(index);
+    return left;
+  }
+  function anchorPoint(anchor) {
+    return {x:colLeft(anchor.nativeCol+1)+(anchor.nativeColOff||0)/EMU, y:rowTop(anchor.nativeRow+1)+(anchor.nativeRowOff||0)/EMU};
+  }
+  function pointAnchor(x,y) {
+    let col = p, left = colLeft(p);
+    while (x < left && col > 1) { col--; if (!k(col)) left -= colPx(col); }
+    while (col < 16384) { const size = k(col) ? 0 : colPx(col); if (x < left+size) break; left += size; col++; }
+    let row = f, top = rowTop(f);
+    while (y < top && row > 1) { row--; if (!T(row)) top -= rowPx(row); }
+    while (row < 1048576) { const size = T(row) ? 0 : rowTop(row+1)-rowTop(row); if (y < top+size) break; top += size; row++; }
+    return {nativeCol:col-1,nativeColOff:Math.round(Math.max(0,x-left)*EMU),nativeRow:row-1,nativeRowOff:Math.round(Math.max(0,y-top)*EMU)};
+  }
+  function placeImages() {
+    const focused = document.activeElement?.closest?.(".sheet-image")?.dataset.image;
+    for (const box of imageBoxes) box.remove();
+    imageBoxes = [];
+    const images = c.getImages?.() ?? [];
+    if (selectedImage != null && !images[selectedImage]) selectedImage = null;
+    O.classList.toggle("picture-selected",selectedImage != null);
+    const lastRow = (g.at(-1) ?? f)+2000, lastCol = (m.at(-1) ?? p)+200;
+    images.forEach((image,index) => {
+      const {tl,br,ext} = image.range ?? {};
+      if (!tl || tl.nativeRow+1 > lastRow || tl.nativeCol+1 > lastCol) return;
+      if (br ? br.nativeRow+1 < f-2000 || br.nativeCol+1 < p-200 : tl.nativeRow+1 < f-2000 || tl.nativeCol+1 < p-200) return;
+      const start = anchorPoint(tl);
+      const end = br ? anchorPoint(br) : {x:start.x+(ext?.width ?? 0),y:start.y+(ext?.height ?? 0)};
+      const width = end.x-start.x, height = end.y-start.y;
+      if (!(width > 0) || !(height > 0)) return;
+      const box = document.createElement("div");
+      box.className = "sheet-image"+(index === selectedImage ? " selected" : "");
+      box.dataset.image = index;
+      box.tabIndex = 0;
+      box.setAttribute("role","img");
+      box.setAttribute("aria-label",`Зображення ${index+1}`);
+      box.title = "Перетягніть, щоб перемістити; тягніть за кут, щоб змінити розмір";
+      Object.assign(box.style,{left:`${j.offsetLeft+start.x}px`,top:`${j.offsetTop+start.y}px`,width:`${width}px`,height:`${height}px`});
+      const picture = document.createElement("img");
+      picture.alt = "";
+      picture.draggable = false;
+      picture.src = imageUrl(image.imageId);
+      box.append(picture);
+      for (const corner of ["nw","ne","sw","se"]) {
+        const handle = document.createElement("span");
+        handle.className = "sheet-image-handle";
+        handle.dataset.corner = corner;
+        box.append(handle);
+      }
+      O.append(box);
+      imageBoxes.push(box);
+      if (focused === box.dataset.image) box.focus({preventScroll:true});
+    });
+  }
+  function selectImage(index,focus) {
+    selectedImage = index;
+    O.classList.toggle("picture-selected",index != null);
+    for (const box of imageBoxes) box.classList.toggle("selected",Number(box.dataset.image) === index);
+    if (focus && index != null) imageBoxes.find(box => Number(box.dataset.image) === index)?.focus({preventScroll:true});
+  }
+  const pictureCommand = {apply:({sheet},{index,remove,tl,ext}) => {
+    const image = sheet.getImages()[index];
+    if (!image) throw Error("Зображення не знайдено.");
+    if (remove) { sheet._media.splice(sheet._media.indexOf(image),1); return; }
+    image.model = {type:"image",imageId:image.imageId,range:{tl,ext,editAs:"oneCell",hyperlinks:image.range.hyperlinks}};
+  }};
+  async function changePicture(data,message) {
+    try {
+      await applyExcelCommand(pictureCommand,data);
+      selectImage(data.remove ? null : data.index,!data.remove);
+      if (data.remove) _?.focus({preventScroll:true});
+      e(message);
+    } catch (error) {
+      placeImages();
+      e(error.message || "Не вдалося змінити зображення.",true);
+    }
+  }
+  function clipboardPicture(files,types,getData) {
+    const file = Array.from(files ?? []).find(item => /^image\//i.test(item.type));
+    if (!file) return null;
+    const html = types.includes("text/html") ? getData("text/html") : "";
+    const text = types.includes("text/plain") ? getData("text/plain") : "";
+    // Spreadsheets also put a picture of the copied cells on the clipboard; the cells win then.
+    if (text.trim() || /<table\b/i.test(html) || html && !/<img\b/i.test(html)) return null;
+    return file;
+  }
+  async function insertPicture(file) {
+    if (C) q(true);
+    const sheet = c;
+    let picture = file;
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); }
+    catch { e("Не вдалося прочитати зображення з буфера обміну.",true); return; }
+    let width = bitmap.width, height = bitmap.height;
+    if (!/^image\/(?:png|jpeg|gif)$/i.test(file.type)) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext("2d").drawImage(bitmap,0,0);
+      picture = await new Promise(resolve => canvas.toBlob(resolve,"image/png"));
+    }
+    bitmap.close();
+    if (sheet !== c || !picture) return;
+    const scale = Math.min(1,1600/width,1200/height);
+    width = Math.max(1,Math.round(width*scale));
+    height = Math.max(1,Math.round(height*scale));
+    const {first} = excelRange(P().address,Infinity);
+    const index = c.getImages().length;
+    try {
+      await applyExcelCommand(excelCommands["Зображення на аркуші"],{placement:{tl:{nativeCol:first.col-1,nativeColOff:0,nativeRow:first.row-1,nativeRowOff:0},ext:{width,height},editAs:"oneCell"}},picture);
+      selectImage(index,true);
+      e(`Зображення вставлено в ${b(first.row,first.col)}. Перетягніть його або змініть розмір за кут.`);
+    } catch (error) {
+      e(error.message || "Не вдалося вставити зображення.",true);
+    }
+  }
+  O.addEventListener("pointerdown",event => {
+    const box = event.target.closest?.(".sheet-image");
+    if (!box) { if (selectedImage != null) selectImage(null); return; }
+    if (event.button !== 0 || structureBusy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (C) q(true);
+    const index = Number(box.dataset.image);
+    selectImage(index);
+    box.focus({preventScroll:true});
+    const corner = event.target.dataset.corner;
+    const start = {x:box.offsetLeft-j.offsetLeft,y:box.offsetTop-j.offsetTop,width:box.offsetWidth,height:box.offsetHeight};
+    const horizontal = corner?.endsWith("w") ? -1 : 1, vertical = corner?.startsWith("n") ? -1 : 1;
+    let next = null;
+    box.setPointerCapture(event.pointerId);
+    const move = moveEvent => {
+      const dx = moveEvent.clientX-event.clientX, dy = moveEvent.clientY-event.clientY;
+      if (!next && Math.hypot(dx,dy) < 3) return;
+      if (corner) {
+        const factor = Math.max(8/Math.min(start.width,start.height),1+(dx*start.width*horizontal+dy*start.height*vertical)/(start.width**2+start.height**2));
+        const width = start.width*factor, height = start.height*factor;
+        next = {x:horizontal < 0 ? start.x+start.width-width : start.x,y:vertical < 0 ? start.y+start.height-height : start.y,width,height};
+      } else next = {x:Math.max(42,start.x+dx),y:Math.max(27,start.y+dy),width:start.width,height:start.height};
+      Object.assign(box.style,{left:`${j.offsetLeft+next.x}px`,top:`${j.offsetTop+next.y}px`,width:`${next.width}px`,height:`${next.height}px`});
+    };
+    const finish = upEvent => {
+      box.removeEventListener("pointermove",move);
+      box.removeEventListener("pointerup",finish);
+      box.removeEventListener("pointercancel",finish);
+      if (!next) return;
+      if (upEvent.type === "pointercancel") { placeImages(); return; }
+      const tl = pointAnchor(Math.max(42,next.x),Math.max(27,next.y));
+      const ext = {width:Math.round(next.width),height:Math.round(next.height)};
+      const at = b(tl.nativeRow+1,tl.nativeCol+1);
+      void changePicture({index,tl,ext},corner ? `Розмір зображення: ${ext.width} × ${ext.height} пікс.` : `Зображення переміщено до ${at}.`);
+    };
+    box.addEventListener("pointermove",move);
+    box.addEventListener("pointerup",finish);
+    box.addEventListener("pointercancel",finish);
+  },true);
+  O.addEventListener("keydown",event => {
+    const box = event.target.closest?.(".sheet-image");
+    if (!box) return;
+    const index = Number(box.dataset.image);
+    const key = event.key.toLowerCase();
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      void changePicture({index,remove:true},"Зображення видалено.");
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      selectImage(null);
+      _?.focus({preventScroll:true});
+    } else if ((event.ctrlKey || event.metaKey) && (key === "z" || key === "y")) {
+      event.preventDefault();
+      restore(key === "y" || event.shiftKey);
+    }
+  });
   j.addEventListener("keydown",event=> {
     if (C || !event.target.matches("td")) return;
     const key = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : event.code.replace(/^Key/,"").toLowerCase();
@@ -11061,7 +11279,7 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
       selectContext(event);
     }
   });
-  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=Au(z,!!l.properties.date1904);if(!G)return!1;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
+  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let pic=clipboardPicture(z.clipboardData.files,[...z.clipboardData.types],type=>z.clipboardData.getData(type));if(pic){z.preventDefault();void insertPicture(pic);return}applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=Au(z,!!l.properties.date1904);if(!G)return!1;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
   x(a.row,a.col);
   F();
   n.textContent = "";
