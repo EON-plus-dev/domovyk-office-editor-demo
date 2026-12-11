@@ -291,7 +291,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 }
 </style>
 <style>.format-notice{padding:10px 18px;background:#fff8e6;border-bottom:1px solid #e8d39b;color:#5a4520;font:13px/1.45 Arial,sans-serif}.format-notice a{color:#684ab2;text-decoration:underline}</style>
-<style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}</style>
+<style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-word-text-run]{background:none}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}</style>
 <style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}</style>
 <style>
 .app:has(.command-ribbon) .format-notice{display:none;}
@@ -314,6 +314,10 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-ribbon-style{display:flex;align-items:center;gap:5px;padding:0 4px;}
 .word-ribbon-style select{min-width:0;width:100%;}
 .word-document-shell{position:relative;min-width:0;}
+.word-document-shell .paper-wrap{position:relative;}
+.word-page-gaps{position:absolute;inset:0;pointer-events:none;z-index:2;}
+.word-page-gaps>div{position:absolute;}
+.word-page-gaps>.word-page-gap{background:#eef1f8;}
 .word-command-panel{position:fixed;inset:auto 10px 12px auto;width:min(365px,calc(100vw - 20px));max-height:calc(100vh - 180px);z-index:25;outline:1px solid #dfe4ed;border-radius:10px;box-shadow:0 12px 30px #242b4328;}
 .word-command-panel form{min-height:0;display:flex;flex-direction:column;overflow:auto;}
 .word-command-panel .excel-panel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;}
@@ -3490,7 +3494,7 @@ function $g(t, o) {
   const u = wordFind(t,"pPr");
   const styleId = an(wordFind(u,"pStyle"));
   const styleChain = o.styles.chain("paragraph",styleId);
-  const layers = [u,...Array.from(styleChain,style=>wordFind(style,"pPr")).reverse(),o.styles.paragraph].filter(Boolean);
+  const layers = [u,...Array.from(styleChain,style=>wordFind(style,"pPr")).reverse(),...(o.tableParagraph||[]),o.styles.paragraph].filter(Boolean);
   const runLayers = styleChain.map(style=>wordFind(style,"rPr")).filter(Boolean);
   const outline = Number(wordPreviewValue(layers,"outlineLvl"));
   const level = styleId?.match(/^Heading([1-6])$/i)?.[1] ?? (Number.isInteger(outline) && outline>=0 && outline<6 ? outline+1 : null);
@@ -3576,7 +3580,7 @@ function $g(t, o) {
     const prop = wordFind(run,"rPr");
     const chain = o.styles.chain("character",an(wordFind(prop,"rStyle")));
     const styles = [...runLayers,...chain.map(style=>wordFind(style,"rPr")).filter(Boolean)];
-    const properties = [prop,...styles.slice().reverse(),o.styles.run].filter(Boolean);
+    const properties = [prop,...styles.slice().reverse(),...(o.tableRun||[]),o.styles.run].filter(Boolean);
     const value = (name,key) => wordPreviewValue(properties,name,key);
     function toggle(name) {
       const direct = wordFind(prop,name);
@@ -3811,7 +3815,9 @@ function* wordRenderContent(t,o,u){
         if (edge) return edge;
       }
     };
-    const borderValue = border=>wordPreviewBorder(border) || (borderLayers.length?"none":"");
+    const borderValue = border=>wordPreviewBorder(border) || "none";
+    const tableParagraph = styleChain.slice().reverse().map(style=>wordFind(style,"pPr")).filter(Boolean);
+    const tableRun = styleChain.slice().reverse().map(style=>wordFind(style,"rPr")).filter(Boolean);
     const margins = wordFind(tableProperties,"tblCellMar");
     const width = wordFind(tableProperties,"tblW");
     const units = an(width,"type");
@@ -3953,7 +3959,7 @@ function* wordRenderContent(t,o,u){
         }
         for (const cell of content) {
           const lockedContent = u.lockedContent || !!wordLockedControlAncestor(cell);
-          yield* wordRenderContent(cell,td,{...u,lockedContent});
+          yield* wordRenderContent(cell,td,{...u,lockedContent,tableParagraph,tableRun});
         }
       }
       addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0,"after");
@@ -9140,6 +9146,15 @@ function wordUiParagraphSplit(context) {
   paragraph.after(next);
 }
 
+function wordRestorePagination(root) {
+  for (const element of root.querySelectorAll("[data-word-page-push]")) {
+    const [property,...value] = element.dataset.wordPagePush.split("|");
+    element.style.setProperty(property,value.join("|"));
+    element.removeAttribute("data-word-page-push");
+    if (element.getAttribute("style")==="") element.removeAttribute("style");
+  }
+}
+
 function ou(model, options) {
   const {workspace,toolbar,stats,hint,changed,notify} = options;
   workspace.className = "workspace word-workspace";
@@ -9221,8 +9236,9 @@ function ou(model, options) {
   const tableSelection = wordTableSelection(paper,workspace,signal);
 
   function flush() {
-    const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection]") ? paper.cloneNode(true) : paper;
+    const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection],[data-word-page-push]") ? paper.cloneNode(true) : paper;
     if (clone!==paper) {
+      wordRestorePagination(clone);
       for (const cell of clone.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
       for (const display of clone.querySelectorAll("[data-word-preview]")) {
         if (display.matches("img[data-word-media]")) display.removeAttribute("src");
@@ -9328,6 +9344,7 @@ function ou(model, options) {
       model.scale = scale;
       paper.style.zoom = String(scale/100);
       pictureSelection.draw();
+      schedulePagination();
       return;
     }
     return trackDocumentChange(async()=>{
@@ -9752,6 +9769,172 @@ function ou(model, options) {
       (item.action!=="mergeTableSelection" || tableSelection.selected()));
     popup.show([items.map(item=>[item.name,()=>trigger(item)])],{point:{x:event.clientX,y:event.clientY},focus:block,label:"Дії з таблицею"});
   },{signal});
+  paper.addEventListener("click",event=>{
+    if (!model.imported || event.button!==0 || pendingChange || event.defaultPrevented) return;
+    if (event.target.closest('[contenteditable]:not([contenteditable="false"]),button,a,input,select,textarea,img,[data-word-preview]')) return;
+    const current = document.getSelection();
+    if (current && !current.isCollapsed) return;
+    let editor = null, distance = Infinity;
+    for (const candidate of paper.querySelectorAll('[contenteditable="true"],[contenteditable="plaintext-only"]')) {
+      if (candidate.parentElement.closest('[contenteditable="true"],[contenteditable="plaintext-only"]')) continue;
+      const rect = candidate.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      const dy = Math.max(rect.top-event.clientY,event.clientY-rect.bottom,0);
+      const dx = Math.max(rect.left-event.clientX,event.clientX-rect.right,0);
+      const score = dy*100000+dx;
+      if (score<distance) { distance = score; editor = candidate; }
+    }
+    if (!editor) return;
+    const rect = editor.getBoundingClientRect();
+    const x = Math.min(Math.max(event.clientX,rect.left+1),rect.right-1);
+    const y = Math.min(Math.max(event.clientY,rect.top+1),rect.bottom-1);
+    let range = document.caretRangeFromPoint?.(x,y);
+    if (!range || !editor.contains(range.startContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(event.clientY<rect.top);
+    }
+    editor.focus({preventScroll:true});
+    current?.removeAllRanges();
+    current?.addRange(range);
+  },{signal});
+
+  const PAGE_GAP = 18;
+  const pageGaps = document.createElement("div");
+  pageGaps.className = "word-page-gaps";
+  pageGaps.setAttribute("aria-hidden","true");
+  wrap.append(pageGaps);
+  let paginateFrame = 0;
+  function schedulePagination() {
+    if (!paginateFrame && !signal.aborted) paginateFrame = requestAnimationFrame(paginate);
+  }
+  function paginate() {
+    paginateFrame = 0;
+    if (signal.aborted || !paper.isConnected) return;
+    wordRestorePagination(paper);
+    const zoom = scale/100;
+    const box = paper.getBoundingClientRect();
+    const computed = getComputedStyle(paper);
+    const top = (parseFloat(computed.paddingTop)||0)+(parseFloat(computed.borderTopWidth)||0);
+    const bottom = (parseFloat(computed.paddingBottom)||0)+(parseFloat(computed.borderBottomWidth)||0);
+    const page = model.imported?.page;
+    const pageHeight = page?.height>0 ? page.height/15 : box.width/zoom*297/210;
+    if (!(pageHeight>top+bottom+40)) { pageGaps.replaceChildren(); pageObserver.takeRecords(); return; }
+    const stride = pageHeight+PAGE_GAP;
+    const room = pageHeight-top-bottom;
+    const local = value=>(value-box.top)/zoom;
+    const startOf = k=>k*stride+top;
+    const endOf = k=>k*stride+pageHeight-bottom;
+    const pageAt = y=>Math.max(0,Math.floor(y/stride));
+    const covers = new Map();
+    let last = -Infinity;
+    const push = (element,property,amount)=>{
+      if (!element.hasAttribute("data-word-page-push")) element.dataset.wordPagePush = property+"|"+element.style.getPropertyValue(property);
+      const current = parseFloat(getComputedStyle(element).getPropertyValue(property))||0;
+      element.style.setProperty(property,current+amount+"px");
+    };
+    const target = (start,end,k,breakBefore,split)=>{
+      const previous = last>startOf(k)+.5;
+      if (start<startOf(k)-.5) return startOf(k);
+      if (start>endOf(k)-.5) return startOf(k+1);
+      if (breakBefore && previous) return startOf(k+1);
+      if (!split && end>endOf(k)+.5 && previous && end-start<=room) return startOf(k+1);
+      return null;
+    };
+    const skipped = element=>{
+      const style = getComputedStyle(element);
+      return style.display==="none" || style.position==="absolute" || style.position==="fixed";
+    };
+    const container = element=>element.matches("ul,ol,div,section,blockquote,article") && element.children.length>0 &&
+      Array.from(element.childNodes).every(node=>node.nodeType===Node.ELEMENT_NODE ? !getComputedStyle(node).display.startsWith("inline") : !node.textContent.trim());
+    const placeRules = (element,rules)=>{
+      for (const rule of rules) {
+        const at = local(rule.getBoundingClientRect().top);
+        const after = local(rule.getBoundingClientRect().bottom)+(parseFloat(getComputedStyle(rule).marginBottom)||0);
+        const goal = startOf(pageAt(at)+1);
+        if (goal>after) push(rule,"margin-bottom",goal-after);
+      }
+      last = Math.max(last,local(element.getBoundingClientRect().bottom));
+    };
+    const placeRow = row=>{
+      let rect = row.getBoundingClientRect();
+      if (!rect.height) return;
+      const start = local(rect.top), end = local(rect.bottom), k = pageAt(start);
+      const goal = target(start,end,k,false,false);
+      if (goal!==null && row.cells.length) {
+        for (const cell of row.cells) push(cell,"padding-top",goal-start);
+        const edge = Math.max(...Array.from(row.cells,cell=>parseFloat(getComputedStyle(cell).borderTopWidth)||0));
+        const from = pageAt(goal)-1;
+        if (from>=0 && start+edge<endOf(from)) covers.set(from,Math.min(covers.get(from) ?? Infinity,start+edge));
+        rect = row.getBoundingClientRect();
+      }
+      last = Math.max(last,local(rect.bottom));
+    };
+    const place = element=>{
+      if (skipped(element)) return;
+      const table = element.localName==="table";
+      const group = !table && container(element);
+      if (!table && !group) {
+        const rules = element.querySelectorAll("[data-word-page-rule]");
+        if (rules.length) return placeRules(element,rules);
+      }
+      let rect = element.getBoundingClientRect();
+      if (!rect.height) return;
+      let start = local(rect.top);
+      const k = pageAt(start);
+      const goal = target(start,local(rect.bottom),k,element.hasAttribute("data-word-page-break"),table || group);
+      if (goal!==null) {
+        for (let attempt=0; attempt<3; attempt++) {
+          const delta = goal-local(element.getBoundingClientRect().top);
+          if (delta<=.5) break;
+          push(element,"margin-top",delta);
+        }
+        rect = element.getBoundingClientRect();
+        start = local(rect.top);
+      }
+      if ((table || group) && local(rect.bottom)>endOf(pageAt(start))+.5) {
+        if (table) for (const row of element.rows) placeRow(row);
+        else for (const child of element.children) place(child);
+        rect = element.getBoundingClientRect();
+      }
+      last = Math.max(last,local(rect.bottom));
+    };
+    for (const child of paper.children) place(child);
+    const count = last>-Infinity ? pageAt(last-.5)+1 : 1;
+    paper.style.minHeight = count*stride-PAGE_GAP+"px";
+    const frame = wrap.getBoundingClientRect();
+    const after = paper.getBoundingClientRect();
+    const left = after.left-frame.left, offset = after.top-frame.top, width = after.width;
+    const color = paper.style.backgroundColor || "white";
+    const parts = [];
+    const add = (className,y,height,x,w,style="")=>{
+      const part = document.createElement("div");
+      part.className = className;
+      part.style.cssText = "top:"+(offset+y*zoom)+"px;height:"+height*zoom+"px;left:"+x+"px;width:"+w+"px;"+style;
+      parts.push(part);
+    };
+    for (let k=0; k<count-1; k++) {
+      const from = Math.min(covers.get(k) ?? Infinity,endOf(k));
+      const end = k*stride+pageHeight;
+      add("word-page-margin",from,end-from,left,width,"background:"+color+";border:solid #e0e5ef;border-width:0 1px 1px");
+      add("word-page-gap",end,PAGE_GAP,left-20,width+40);
+      add("word-page-margin",end+PAGE_GAP,top,left,width,"background:"+color+";border:solid #e0e5ef;border-width:1px 1px 0");
+    }
+    pageGaps.replaceChildren(...parts);
+    pageObserver.takeRecords();
+  }
+  const pageObserver = new MutationObserver(schedulePagination);
+  pageObserver.observe(paper,{childList:true,subtree:true,characterData:true});
+  const pageResize = new ResizeObserver(schedulePagination);
+  pageResize.observe(paper);
+  paper.addEventListener("load",schedulePagination,{capture:true,signal});
+  document.fonts?.ready.then(schedulePagination);
+  signal.addEventListener("abort",()=>{
+    pageObserver.disconnect();
+    pageResize.disconnect();
+    cancelAnimationFrame(paginateFrame);
+    pageGaps.remove();
+  });
   render();
   return {flush,selectAll:selectDocument,pendingChange:()=>pendingChange,dispose(){controller.abort();popup.hide();closePanel();}};
 }
