@@ -293,7 +293,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 </style>
 <style>.format-notice{padding:10px 18px;background:#fff8e6;border-bottom:1px solid #e8d39b;color:#5a4520;font:13px/1.45 Arial,sans-serif}.format-notice a{color:#684ab2;text-decoration:underline}</style>
 <style>.paper.imported-docx{color:#111;font:10pt/1.2 Arial,sans-serif;overflow-wrap:normal}.paper.imported-docx p{margin:0 0 4px}.paper.imported-docx table{margin:0 0 12px;width:100%;border-collapse:collapse}.paper.imported-docx td{padding:2px 4px;vertical-align:top}.paper.imported-docx td p{margin:0}.paper.imported-docx .omitted{background:none;color:inherit;font:inherit;padding:0}.paper.imported-docx [data-control]{background:#e8e8e8;cursor:text}.paper.imported-docx [data-word-text-run]{background:none}.paper.imported-docx [data-control]:focus{outline:2px solid #6b5ce7;background:#f1eeff}.paper.imported-docx [data-word-text-run]:focus{outline:none;background:none}</style>
-<style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}</style>
+<style>.grid td.axis-selected{background-image:linear-gradient(#7661e82a,#7661e82a);box-shadow:inset 0 0 0 1px #8f7cf2}.grid th.axis-selected{color:#432a94;background:#e8e4fb}.grid-scroll{position:relative}.grid th{user-select:none}.fill-handle{position:absolute;z-index:6;width:7px;height:7px;margin:-4px 0 0 -4px;background:#248264;border:1px solid #fff;cursor:crosshair;touch-action:none}.grid td.fill-target{background-image:linear-gradient(#2482641f,#2482641f);box-shadow:inset 0 0 0 1px #248264}.grid td.formula-pick{box-shadow:inset 0 0 0 2px #2f6fde;background-image:linear-gradient(#2f6fde1a,#2f6fde1a)}</style>
 <style>
 .app:has(.command-ribbon) .format-notice{display:none;}
 .toolbar:has(.command-ribbon){display:block;min-height:0;padding:0 10px 6px;overflow:visible;}
@@ -886,6 +886,33 @@ function excelPatchCellStyle(cell, patch, replace) {
   }
   excelSettings(style,patch,["fill","numFmt"]);
   cell.style = style;
+}
+
+// Moves relative references by the given rows and columns; "$" parts stay fixed (like copying a formula in Excel).
+function excelMoveFormula(formula,rows,cols) {
+  const adjust = address => {
+    const [, fixedCol = "", column, fixedRow = "", row] = address.match(/^(\$?)([A-Z]{1,3})?(\$?)(\d+)?$/i) ?? [];
+    if (!column && !row) return address;
+    let out = "";
+    if (column) {
+      const index = ze(column.toUpperCase()+"1")?.col;
+      if (!index) return address;
+      const next = fixedCol ? index : index+cols;
+      if (next < 1 || next > 16384) return "#REF!";
+      out += fixedCol+xr(next);
+    }
+    if (row) {
+      const fixed = column ? fixedRow : fixedCol || fixedRow;
+      const next = fixed ? Number(row) : Number(row)+rows;
+      if (next < 1 || next > 1048576) return "#REF!";
+      out += (fixed ? "$" : "")+next;
+    }
+    return out;
+  };
+  return excelRewriteFormula(formula,({owner,first,last,axisFirst,axisLast})=>{
+    const addresses = [first ?? axisFirst,last ?? axisLast].filter(Boolean).map(adjust);
+    return addresses.includes("#REF!") ? "#REF!" : (owner ? owner+"!" : "")+addresses.join(":");
+  });
 }
 
 function excelRange(address, limit = 100000) {
@@ -10019,7 +10046,9 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
       <input class="formula-input" aria-label="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" placeholder="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" spellcheck="false">
     </div>
     <div class="excel-sheet-body"><div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div></div>
-    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};function v(){_=null,w=new Map,g=fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-27),m=fillAxis(p,mb,16384,k,colPx,O.clientWidth-42);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set;if(axisSelection.type==="row"){for(let col of m){let td=w.get(b(axisSelection.index,col));if(td)cells.add(td)}j.querySelector(`th[data-row="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Рядок ${axisSelection.index}`}else{for(let row of g){let td=w.get(b(row,axisSelection.index));if(td)cells.add(td)}j.querySelector(`th[data-col="${axisSelection.index}"]`)?.classList.add("axis-selected");r.textContent=`${c.name} · Стовпець ${xr(axisSelection.index)}`}for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();refreshFormats(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),scheduleFormulaRefresh(),!0}let formulaRefreshQueued=!1;function scheduleFormulaRefresh(){excelFormulaInvalidate();if(formulaRefreshQueued)return;formulaRefreshQueued=!0;queueMicrotask(()=>{formulaRefreshQueued=!1;excelFormulaInvalidate();for(let[key,td]of w){if(td.dataset.address!==key||td.classList.contains("editing"))continue;let at=ze(key),cell=at&&c.findCell(at.row,at.col);cell?.formula&&L(td,cell)}})}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z,atEnd){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&(atEnd?G.setSelectionRange(G.value.length,G.value.length):G.select())}function E(){R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
+    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};function v(){_=null,w=new Map,g=fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-27),m=fillAxis(p,mb,16384,k,colPx,O.clientWidth-42);let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}let Z=42,tt=27;G(Z);let rt=document.createElement("thead"),et=rt.insertRow();et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}}function axisEnd(){return axisSelection.end??axisSelection.index}
+function axisLabel(){const first=axisSelection.index,last=axisEnd(),row=axisSelection.type==="row",name=row?String:xr;return first===last?`${row?"Рядок":"Стовпець"} ${name(first)}`:`${row?"Рядки":"Стовпці"} ${name(first)}–${name(last)}`}
+function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set,row=axisSelection.type==="row",first=axisSelection.index,last=axisEnd();for(let index of row?g:m){if(index<first||index>last)continue;for(let other of row?m:g){let td=w.get(row?b(index,other):b(other,index));if(td)cells.add(td)}j.querySelector(row?`th[data-row="${index}"]`:`th[data-col="${index}"]`)?.classList.add("axis-selected")}r.textContent=`${c.name} · ${axisLabel()}`;for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();placeFillHandle();refreshFormats(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),scheduleFormulaRefresh(),!0}let formulaRefreshQueued=!1;function scheduleFormulaRefresh(){excelFormulaInvalidate();if(formulaRefreshQueued)return;formulaRefreshQueued=!0;queueMicrotask(()=>{formulaRefreshQueued=!1;excelFormulaInvalidate();for(let[key,td]of w){if(td.dataset.address!==key||td.classList.contains("editing"))continue;let at=ze(key),cell=at&&c.findCell(at.row,at.col);cell?.formula&&L(td,cell)}})}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;clearFormulaPick();let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z,atEnd){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&(atEnd?G.setSelectionRange(G.value.length,G.value.length):G.select())}function E(){clearFormulaPick();R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
     refreshHiddenSheets();
     U.replaceChildren(Dr("plus","Додати аркуш",addSheet));
     for (const sheet of h()) {
@@ -10040,8 +10069,8 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
       U.append(group);
     }
   }
-  function V(z){closePanel();popup.hide();rangeAnchor=axisSelection=null;q(!0),E(),t.sheetId=z.id,c=z,d=Co(z),f=p=1,v(),x(1,1),O.scrollTo(0,0),F()}function updateHistoryButtons(){if(undoButton)undoButton.disabled=structureBusy||!structuralUndo.length;if(redoButton)redoButton.disabled=structureBusy||!structuralRedo.length}function clearStructureHistory(){structuralUndo.length=0;structuralRedo.length=0;updateHistoryButtons()}async function snapshotStructure(){return{buffer:await excelWriteWorkbook(l),package:t.package,calcProperties:{...l.calcProperties},sheetId:c.id,sheetName:c.name,row:a.row,col:a.col,dirty:!!t.dirty}}async function restoreStructure(from,to){if(structureBusy||!from.length)return;closePanel();rangeAnchor=axisSelection=null;structureBusy=true;updateHistoryButtons();Di(true);try{let current=await snapshotStructure(),state=from.at(-1),book=new Mo.default.Workbook();await excelLoadWorkbook(book,state.buffer);book.calcProperties=state.calcProperties;from.pop();to.push(current);l=t.book=book;t.package=state.package;c=book.getWorksheet(state.sheetId)??book.getWorksheet(state.sheetName)??book.worksheets[0];t.sheetId=c.id;a={row:state.row,col:state.col};t.dirty=state.dirty;d=Co(c);f=p=1;v();x(a.row,a.col,true);F();Bo()}catch(err){console.error(err);e("Не вдалося повернути зміну книги.",true)}finally{Di(false);structureBusy=false;updateHistoryButtons();if(!panel)_?.focus({preventScroll:true})}}function moveCell(target,source){target.value=source.value==null?null:structuredClone(source.value);target.style=structuredClone(source.style)}function applyStructure(kind){
-let row=a.row,col=a.col,rowInsert=kind==="row-above"||kind==="row-below",rowDelete=kind==="row-delete",colInsert=kind==="col-left"||kind==="col-right",colDelete=kind==="col-delete",cellDown=kind==="cell-down"||kind==="cell-up",cellRight=kind==="cell-right"||kind==="cell-left";
+  function V(z){closePanel();popup.hide();rangeAnchor=axisSelection=null;q(!0),E(),t.sheetId=z.id,c=z,d=Co(z),f=p=1,v(),x(1,1),O.scrollTo(0,0),F()}function updateHistoryButtons(){if(undoButton)undoButton.disabled=structureBusy||!structuralUndo.length;if(redoButton)redoButton.disabled=structureBusy||!structuralRedo.length}function clearStructureHistory(){structuralUndo.length=0;structuralRedo.length=0;updateHistoryButtons()}async function snapshotStructure(){return{buffer:await excelWriteWorkbook(l),package:t.package,calcProperties:{...l.calcProperties},sheetId:c.id,sheetName:c.name,row:a.row,col:a.col,dirty:!!t.dirty}}async function restoreStructure(from,to){if(structureBusy||!from.length)return;closePanel();rangeAnchor=axisSelection=null;structureBusy=true;updateHistoryButtons();Di(true);try{let current=await snapshotStructure(),state=from.at(-1),book=new Mo.default.Workbook();await excelLoadWorkbook(book,state.buffer);book.calcProperties=state.calcProperties;from.pop();to.push(current);l=t.book=book;t.package=state.package;c=book.getWorksheet(state.sheetId)??book.getWorksheet(state.sheetName)??book.worksheets[0];t.sheetId=c.id;a={row:state.row,col:state.col};t.dirty=state.dirty;d=Co(c);f=p=1;v();x(a.row,a.col,true);F();Bo()}catch(err){console.error(err);e("Не вдалося повернути зміну книги.",true)}finally{Di(false);structureBusy=false;updateHistoryButtons();if(!panel)_?.focus({preventScroll:true})}}function moveCell(target,source){target.value=source.value==null?null:structuredClone(source.value);target.style=structuredClone(source.style)}function applyStructure(kind,at,quiet){
+let row=at?.row??a.row,col=at?.col??a.col,rowInsert=kind==="row-above"||kind==="row-below",rowDelete=kind==="row-delete",colInsert=kind==="col-left"||kind==="col-right",colDelete=kind==="col-delete",cellDown=kind==="cell-down"||kind==="cell-up",cellRight=kind==="cell-right"||kind==="cell-left";
 if(kind==="row-below")row++;
 if(kind==="col-right")col++;
 const axis = rowInsert || rowDelete ? "row" : colInsert || colDelete ? "column" : cellDown ? "vertical" : "horizontal";
@@ -10078,7 +10107,7 @@ if(cellDown){let last=Math.max(row,c.rowCount);if(kind==="cell-down"){for(let n=
 else if(cellRight){let last=Math.max(col,c.getRow(row).cellCount);if(kind==="cell-right"){for(let n=last;n>=col;n--)moveCell(c.getCell(row,n+1),c.getCell(row,n));c.getCell(row,col).value=null}else{for(let n=col;n<last;n++)moveCell(c.getCell(row,n),c.getCell(row,n+1));c.getCell(row,last).value=null}}
 }
 excelApplyShiftFormulas(l,formulas);
-t.package=null;d=Co(c);v();x(row,col,true);i();
+t.package=null;d=Co(c);if(quiet)return;v();x(row,col,true);i();
 let target=rowInsert||rowDelete?`рядок ${row}`:colInsert||colDelete?`стовпець ${xr(col)}`:`клітинку ${b(row,col)}`;
 return `${inserting?"Вставлено":"Видалено"} ${target}.`
 }
@@ -10309,11 +10338,10 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
 
   function selectedRange() {
     if (axisSelection?.type === "row") {
-      return `A${axisSelection.index}:${xr(Math.max(1,c.columnCount))}${axisSelection.index}`;
+      return `A${axisSelection.index}:${xr(Math.max(1,c.columnCount))}${axisEnd()}`;
     }
     if (axisSelection?.type === "col") {
-      const col = xr(axisSelection.index);
-      return `${col}1:${col}${Math.max(1,c.rowCount)}`;
+      return `${xr(axisSelection.index)}1:${xr(axisEnd())}${Math.max(1,c.rowCount)}`;
     }
     if (!rangeAnchor) return P().address;
     const start = b(Math.min(rangeAnchor.row,a.row),Math.min(rangeAnchor.col,a.col));
@@ -10356,10 +10384,11 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
       case "Розмір, видимість і групування": {
         if (axisSelection?.type === "col") {
           const item = sheet.getColumn(col);
-          return {axis:"column",from:col,to:col,width:item.width,hidden:!!item.hidden,outlineLevel:item.outlineLevel};
+          return {axis:"column",from:axisSelection.index,to:axisEnd(),width:item.width,hidden:!!item.hidden,outlineLevel:item.outlineLevel};
         }
         const item = sheet.findRow(row);
-        return {axis:"row",from:row,to:row,height:item?.height,hidden:!!item?.hidden,outlineLevel:item?.outlineLevel};
+        const rows = axisSelection?.type === "row" ? [axisSelection.index,axisEnd()] : [row,row];
+        return {axis:"row",from:rows[0],to:rows[1],height:item?.height,hidden:!!item?.hidden,outlineLevel:item?.outlineLevel};
       }
       case "Додати або дублювати рядки": return {action:"duplicate",row,count:1,insert:true,rows:[]};
       case "Іменовані діапазони": return {name:"",ranges:[range]};
@@ -10600,6 +10629,248 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     r.textContent = `${c.name} · ${selectedRange()}`;
   }
 
+  // Rows or columns the user selected (header span or cell range) for a row/column command.
+  function structureSpan(kind) {
+    const rows = kind.startsWith("row-"), cols = kind.startsWith("col-");
+    if (!rows && !cols) return null;
+    const key = rows ? "row" : "col";
+    let from, to;
+    if (axisSelection?.type === key) [from,to] = [axisSelection.index,axisEnd()];
+    else if (rangeAnchor) [from,to] = [Math.min(rangeAnchor[key],a[key]),Math.max(rangeAnchor[key],a[key])];
+    return to > from ? {from,to} : null;
+  }
+  function applyStructureSpan(kind, span) {
+    if (!span) return applyStructure(kind);
+    const rows = kind.startsWith("row-"), count = span.to-span.from+1;
+    const after = kind === "row-below" || kind === "col-right";
+    const at = after ? span.to : span.from;
+    const selected = !!axisSelection;
+    for (let n = 0; n < count; n++) applyStructure(kind,rows ? {row:at,col:a.col} : {row:a.row,col:at},n < count-1);
+    const inserting = !kind.endsWith("-delete");
+    const first = after ? span.to+1 : span.from;
+    if (selected && inserting) axisSelection = {type:rows ? "row" : "col",index:first,end:first+count-1};
+    x(a.row,a.col,true);
+    const name = rows ? String : xr;
+    return `${inserting ? "Вставлено" : "Видалено"} ${rows ? "рядки" : "стовпці"} ${name(first)}–${name(first+count-1)}.`;
+  }
+
+  // Header selection: click, Shift+click and drag select a span of rows or columns.
+  let axisAnchor = null, axisDrag = null;
+  function selectAxis(type, from, to) {
+    rangeAnchor = null;
+    axisSelection = {type,index:Math.min(from,to),end:Math.max(from,to)};
+    x(type === "row" ? from : a.row,type === "col" ? from : a.col);
+  }
+
+  // Merges that overlap a box grow it, like Excel does with a selection.
+  function mergeBox(box) {
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const range of d.merges) {
+        if (!H(range,box) || range.top >= box.top && range.bottom <= box.bottom && range.left >= box.left && range.right <= box.right) continue;
+        box = {...box,top:Math.min(box.top,range.top),bottom:Math.max(box.bottom,range.bottom),left:Math.min(box.left,range.left),right:Math.max(box.right,range.right)};
+        grown = true;
+      }
+    }
+    return box;
+  }
+  function selectionBox() {
+    if (axisSelection?.type === "row") return {axis:"row",top:axisSelection.index,bottom:axisEnd(),left:1,right:Math.max(1,c.columnCount)};
+    if (axisSelection?.type === "col") return {axis:"col",top:1,bottom:Math.max(1,c.rowCount),left:axisSelection.index,right:axisEnd()};
+    const {first,last} = excelRange(selectedRange(),Infinity);
+    return mergeBox({top:first.row,bottom:last.row,left:first.col,right:last.col});
+  }
+
+  // Fill handle: the small square at the corner of the selection; dragging it copies the selection on.
+  const fillHandle = document.createElement("div");
+  fillHandle.className = "fill-handle";
+  fillHandle.title = "Протягніть, щоб заповнити";
+  function placeFillHandle() {
+    const box = selectionBox();
+    const rowEdge = box.axis === "col" ? g.find(row=>row >= box.top) : box.bottom;
+    const colEdge = box.axis === "row" ? m.find(col=>col >= box.left) : box.right;
+    const td = rowEdge && colEdge && w.get(b(rowEdge,colEdge));
+    if (!td || !td.isConnected) {
+      fillHandle.remove();
+      return;
+    }
+    const view = O.getBoundingClientRect(), rect = td.getBoundingClientRect();
+    fillHandle.style.left = `${(box.axis === "row" ? rect.left : rect.right)-view.left+O.scrollLeft}px`;
+    fillHandle.style.top = `${(box.axis === "col" ? rect.top : rect.bottom)-view.top+O.scrollTop}px`;
+    if (fillHandle.parentNode !== O) O.append(fillHandle);
+  }
+  function paintFillTarget(target) {
+    for (const td of j.querySelectorAll("td.fill-target")) td.classList.remove("fill-target");
+    if (!target) return;
+    for (const row of g) {
+      if (row < target.top || row > target.bottom) continue;
+      for (const col of m) if (col >= target.left && col <= target.right) w.get(b(row,col))?.classList.add("fill-target");
+    }
+  }
+  fillHandle.addEventListener("pointerdown",event=> {
+    if (event.button !== 0 || C || structureBusy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = mergeBox(selectionBox());
+    let target = null, down = true;
+    fillHandle.setPointerCapture(event.pointerId);
+    const move = moveEvent=> {
+      const view = O.getBoundingClientRect();
+      if (moveEvent.clientY > view.bottom-16) O.scrollTop += 20;
+      if (moveEvent.clientX > view.right-16) O.scrollLeft += 20;
+      const hit = document.elementFromPoint(moveEvent.clientX,moveEvent.clientY)?.closest?.("td[data-visible-address]");
+      if (!hit || !j.contains(hit)) return;
+      const at = ze(hit.dataset.visibleAddress);
+      const end = mergeBox({top:at.row,bottom:at.row,left:at.col,right:at.col});
+      const rows = box.axis === "col" ? 0 : end.bottom-box.bottom;
+      const cols = box.axis === "row" ? 0 : end.right-box.right;
+      down = box.axis === "row" || box.axis !== "col" && rows >= cols;
+      target = down ? rows > 0 ? {...box,top:box.bottom+1,bottom:end.bottom} : null : cols > 0 ? {...box,left:box.right+1,right:end.right} : null;
+      paintFillTarget(target);
+    };
+    const end = upEvent=> {
+      fillHandle.removeEventListener("pointermove",move);
+      fillHandle.removeEventListener("pointerup",end);
+      fillHandle.removeEventListener("pointercancel",end);
+      paintFillTarget(null);
+      // Like Excel, Ctrl while releasing copies numbers instead of continuing their series.
+      if (target) performStructure("Автозаповнення",()=>fillCells(box,target,down,upEvent.ctrlKey));
+    };
+    fillHandle.addEventListener("pointermove",move);
+    fillHandle.addEventListener("pointerup",end);
+    fillHandle.addEventListener("pointercancel",end);
+  });
+  // Copies the source block over the target block: values (numbers in a step continue the series),
+  // formulas with moved relative references, styles, merges and row heights or column widths.
+  function fillCells(source, target, down, copy) {
+    if (d.arrayRanges.some(range=>H(range,target))) throw Error("Діапазон перетинає формулу масиву.");
+    const inside = range => range.top >= target.top && range.bottom <= target.bottom && range.left >= target.left && range.right <= target.right;
+    const covered = d.merges.filter(range=>H(range,target));
+    if (covered.some(range=>!inside(range))) throw Error("Не можна змінити лише частину об’єднаної клітинки.");
+    for (const range of covered) c.unMergeCells(W(range));
+    const size = down ? source.bottom-source.top+1 : source.right-source.left+1;
+    const series = new Map();
+    for (let lane = down ? source.left : source.top; lane <= (down ? source.right : source.bottom); lane++) {
+      const numbers = [];
+      for (let step = 0; step < size; step++) {
+        const cell = down ? c.getCell(source.top+step,lane) : c.getCell(lane,source.left+step);
+        if (cell.master === cell && typeof cell.value === "number") numbers.push([step,cell.value]);
+      }
+      if (copy || numbers.length < 2) continue;
+      const delta = (numbers[1][1]-numbers[0][1])/(numbers[1][0]-numbers[0][0]);
+      if (numbers.every(([step,value])=>Math.abs(value-(numbers[0][1]+(step-numbers[0][0])*delta)) < 1e-9)) series.set(lane,{delta,last:numbers.at(-1)});
+    }
+    const first = down ? target.top : target.left, last = down ? target.bottom : target.right;
+    for (let index = first; index <= last; index++) {
+      const offset = index-(down ? source.bottom : source.right)-1;
+      const from = (down ? source.top : source.left)+offset%size;
+      const shift = index-from;
+      if (down) {
+        const height = c.findRow(from)?.height;
+        if (height !== void 0) c.getRow(index).height = height;
+      } else {
+        const width = c.getColumn(from).width;
+        if (width !== void 0) c.getColumn(index).width = width;
+      }
+      for (let lane = down ? source.left : source.top; lane <= (down ? source.right : source.bottom); lane++) {
+        const from_cell = down ? c.getCell(from,lane) : c.getCell(lane,from);
+        const cell = down ? c.getCell(index,lane) : c.getCell(lane,index);
+        const run = series.get(lane);
+        let value = from_cell.master === from_cell ? from_cell.value : null;
+        if (run && typeof value === "number") value = Number((run.last[1]+(index-(down ? source.top : source.left)-run.last[0])*run.delta).toPrecision(15));
+        else if (from_cell.master === from_cell && from_cell.formula) value = {formula:excelMoveFormula(from_cell.formula,down ? shift : 0,down ? 0 : shift)};
+        else value = value == null ? null : structuredClone(value);
+        cell.value = value;
+        cell.style = structuredClone(from_cell.style);
+      }
+    }
+    for (const range of d.merges) {
+      if (!(range.top >= source.top && range.bottom <= source.bottom && range.left >= source.left && range.right <= source.right)) continue;
+      for (let step = size; ; step += size) {
+        const next = down ? {...range,top:range.top+step,bottom:range.bottom+step} : {...range,left:range.left+step,right:range.right+step};
+        if (down ? next.top > target.bottom : next.left > target.right) break;
+        if (inside(next)) c.mergeCells(next.top,next.left,next.bottom,next.right);
+      }
+    }
+    excelFormulaInvalidate();
+    t.package = null;
+    d = Co(c);
+    v();
+    if (source.axis) axisSelection = {type:source.axis,index:source.axis === "row" ? source.top : source.left,end:source.axis === "row" ? Math.max(source.bottom,target.bottom) : Math.max(source.right,target.right)};
+    else {
+      axisSelection = null;
+      rangeAnchor = {row:source.top,col:source.left};
+      a = {row:target.bottom,col:target.right};
+    }
+    x(source.axis ? a.row : target.bottom,source.axis ? a.col : target.right,true);
+    i();
+    const count = last-first+1;
+    const form = count%10 === 1 && count%100 !== 11 ? 0 : count%10 >= 2 && count%10 <= 4 && (count%100 < 12 || count%100 > 14) ? 1 : 2;
+    return `Заповнено ${count} ${(down ? ["рядок","рядки","рядків"] : ["стовпець","стовпці","стовпців"])[form]}.`;
+  }
+
+  // Formula entry: clicking or dragging over cells while typing "=..." inserts their reference.
+  let formulaPick = null, pickClick = false;
+  function clearFormulaPick() {
+    formulaPick = null;
+    for (const td of j.querySelectorAll("td.formula-pick")) td.classList.remove("formula-pick");
+  }
+  function formulaInput() {
+    const input = C ? C.input : document.activeElement === R ? R : null;
+    return input?.value.startsWith("=") ? input : null;
+  }
+  function pickReference(input, box) {
+    // One cell, or one merged cell, is referenced by its top-left address, like in Excel.
+    const single = box.top === box.bottom && box.left === box.right || d.merges.some(range=>range.top === box.top && range.bottom === box.bottom && range.left === box.left && range.right === box.right);
+    const ref = single ? b(box.top,box.left) : W(box);
+    const live = formulaPick?.input === input && input.selectionStart === formulaPick.end && input.value.slice(formulaPick.start,formulaPick.end) === formulaPick.text;
+    const start = live ? formulaPick.start : input.selectionStart, end = live ? formulaPick.end : input.selectionEnd;
+    if (!live && !/[=+\-*/^&(,;<>:]\s*$/.test(input.value.slice(0,start))) return false;
+    input.value = input.value.slice(0,start)+ref+input.value.slice(end);
+    input.setSelectionRange(start+ref.length,start+ref.length);
+    formulaPick = {...formulaPick,input,start,end:start+ref.length,text:ref};
+    for (const td of j.querySelectorAll("td.formula-pick")) td.classList.remove("formula-pick");
+    for (const row of g) {
+      if (row < box.top || row > box.bottom) continue;
+      for (const col of m) if (col >= box.left && col <= box.right) w.get(b(row,col))?.classList.add("formula-pick");
+    }
+    return true;
+  }
+  j.addEventListener("pointerdown",event=> {
+    pickClick = false;
+    const cell = event.target.closest("td[data-address]");
+    const input = cell && event.button === 0 && cell !== C?.td && formulaInput();
+    if (!input) return;
+    const at = ze(cell.dataset.visibleAddress);
+    const anchor = mergeBox({top:at.row,bottom:at.row,left:at.col,right:at.col});
+    if (!pickReference(input,anchor)) return;
+    formulaPick.anchor = anchor;
+    formulaPick.dragging = true;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    dragStart = null;
+    pickClick = true;
+  },true);
+  for (const type of ["mousedown","click"]) j.addEventListener(type,event=> {
+    if (!pickClick) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (type === "click") pickClick = false;
+  },true);
+  j.addEventListener("pointerover",event=> {
+    if (!formulaPick?.dragging) return;
+    if (event.buttons !== 1) {
+      formulaPick.dragging = false;
+      return;
+    }
+    event.stopImmediatePropagation();
+    const cell = event.target.closest("td[data-address]");
+    if (!cell) return;
+    const at = ze(cell.dataset.visibleAddress);
+    pickReference(formulaPick.input,mergeBox({top:Math.min(at.row,formulaPick.anchor.top),bottom:Math.max(at.row,formulaPick.anchor.bottom),left:Math.min(at.col,formulaPick.anchor.left),right:Math.max(at.col,formulaPick.anchor.right)}));
+  },true);
+  j.addEventListener("pointerup",()=>{if (formulaPick) formulaPick.dragging = false;});
+
   function selectContext(event) {
     const cell = event.target.closest("td[data-address]");
     const row = event.target.closest("th[data-row]");
@@ -10619,8 +10890,10 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
       type = row ? "row" : "col";
       const index = Number(row ? row.dataset.row : col.dataset.col);
       rangeAnchor = null;
-      axisSelection = {type,index};
-      x(row ? index : a.row,col ? index : a.col);
+      if (axisSelection?.type !== type || index < axisSelection.index || index > axisEnd()) {
+        axisSelection = {type,index};
+        x(row ? index : a.row,col ? index : a.col);
+      }
     }
     const structural = Object.entries(excelStructureItems).filter(([key])=>type==="cell" || key.startsWith(type+"-")).map(([key,title])=>[title,()=>performStructure(key)]);
     const edit = [["Вирізати",cutSelection],["Копіювати значення",copySelection],["Вставити",pasteClipboard],["Вставити значення",readClipboard],["Очистити вміст",clearSelection]];
@@ -10631,22 +10904,45 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
       ["Формат клітинок…",()=>showCommand("Стиль клітинок")]
     ] : [
       [type === "row" ? "Змінити висоту рядка…" : "Змінити ширину стовпця…",()=>showCommand("Розмір, видимість і групування")],
-      [type === "row" ? "Приховати рядок" : "Приховати стовпець",()=>runCommand("Розмір, видимість і групування",{axis:axisKey,from:axisSelection.index,hidden:true})]
+      [type === "row" ? "Приховати рядок" : "Приховати стовпець",()=>runCommand("Розмір, видимість і групування",{axis:axisKey,from:axisSelection.index,to:axisEnd(),hidden:true})]
     ];
     popup.show([edit,structural,format],{
       point:event.type === "contextmenu" ? {x:event.clientX,y:event.clientY} : undefined,
-      origin:event.target,focus:_,label:row ? `Рядок ${a.row}` : col ? `Стовпець ${xr(a.col)}` : selectedRange()
+      origin:event.target,focus:_,label:row || col ? axisLabel() : selectedRange()
     });
   }
 
-async function performStructure(kind){if(structureBusy)return;closePanel();rangeAnchor=null;q(true);E();const target = b(a.row,a.col);structureBusy=true;updateHistoryButtons();Di(true);let before;try{before=await snapshotStructure();if(before.package)await excelCheckRoundTrip(before.package.buffer,before.buffer);let result=applyStructure(kind);structuralUndo.push(before);if(structuralUndo.length>historyLimit)structuralUndo.shift();structuralRedo.length=0;e(result)}catch(err){console.error(err);if(before){try{let book=new Mo.default.Workbook();await excelLoadWorkbook(book,before.buffer);book.calcProperties=before.calcProperties;l=t.book=book;t.package=before.package;c=book.getWorksheet(before.sheetId)??book.getWorksheet(before.sheetName)??book.worksheets[0];d=Co(c);v();x(before.row,before.col);t.dirty=before.dirty;Bo()}catch(rollbackErr){console.error(rollbackErr)}}e(excelStructureItems[kind]+" · "+target+". "+(err.message||"Не вдалося змінити сітку."),true)}finally{Di(false);structureBusy=false;updateHistoryButtons();if(!panel)_?.focus({preventScroll:true})}}j.addEventListener("contextmenu",selectContext);
+async function performStructure(kind,change){if(structureBusy)return;closePanel();const span=change?null:structureSpan(kind);rangeAnchor=null;q(true);E();const target = b(a.row,a.col);structureBusy=true;updateHistoryButtons();Di(true);let before;try{before=await snapshotStructure();if(before.package)await excelCheckRoundTrip(before.package.buffer,before.buffer);let result=change?change():applyStructureSpan(kind,span);structuralUndo.push(before);if(structuralUndo.length>historyLimit)structuralUndo.shift();structuralRedo.length=0;e(result)}catch(err){console.error(err);if(before){try{let book=new Mo.default.Workbook();await excelLoadWorkbook(book,before.buffer);book.calcProperties=before.calcProperties;l=t.book=book;t.package=before.package;c=book.getWorksheet(before.sheetId)??book.getWorksheet(before.sheetName)??book.worksheets[0];d=Co(c);v();x(before.row,before.col);t.dirty=before.dirty;Bo()}catch(rollbackErr){console.error(rollbackErr)}}e((excelStructureItems[kind]??kind)+" · "+target+". "+(err.message||"Не вдалося змінити сітку."),true)}finally{Di(false);structureBusy=false;updateHistoryButtons();if(!panel)_?.focus({preventScroll:true})}}j.addEventListener("contextmenu",selectContext);
+  j.addEventListener("pointerdown",event=> {
+    const th = event.target.closest("th[data-row],th[data-col]");
+    if (!th || event.button !== 0 || structureBusy) return;
+    if (C) q(true);
+    const type = th.dataset.row ? "row" : "col";
+    const index = Number(th.dataset.row ?? th.dataset.col);
+    if (!event.shiftKey || axisSelection?.type !== type || axisAnchor === null) axisAnchor = index;
+    axisDrag = type;
+    window.getSelection()?.removeAllRanges();
+    selectAxis(type,axisAnchor,index);
+  });
+  j.addEventListener("pointerover",event=> {
+    if (!axisDrag) return;
+    if (event.buttons !== 1) {
+      axisDrag = null;
+      return;
+    }
+    const th = event.target.closest(axisDrag === "row" ? "th[data-row]" : "th[data-col]");
+    const cell = !th && event.target.closest("td[data-visible-address]");
+    const at = cell && ze(cell.dataset.visibleAddress);
+    const index = th ? Number(th.dataset.row ?? th.dataset.col) : at && (axisDrag === "row" ? at.row : at.col);
+    if (!index || axisSelection?.type === axisDrag && index === (axisAnchor === axisSelection.index ? axisEnd() : axisSelection.index)) return;
+    selectAxis(axisDrag,axisAnchor,index);
+  });
+  j.addEventListener("pointerup",()=>{axisDrag = null;});
   j.addEventListener("click",event=> {
     const row = event.target.closest("th[data-row]");
     const col = event.target.closest("th[data-col]");
     if (!row && !col || suppressHeaderClick) return;
-    rangeAnchor = null;
-    axisSelection = {type:row ? "row" : "col",index:Number(row ? row.dataset.row : col.dataset.col)};
-    x(row ? axisSelection.index : a.row,col ? axisSelection.index : a.col,true);
+    _?.focus({preventScroll:true});
   });
   const restore = redo => stepHistory(redo);
   const {undo,redo,refreshFormats,refreshHiddenSheets} = excelWorkspaceRibbon(s,{
