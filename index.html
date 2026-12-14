@@ -314,6 +314,8 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .command-ribbon-tab:focus-visible,.word-ribbon-command:focus-visible,.excel-ribbon-button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
 .word-ribbon-style{display:flex;align-items:center;gap:5px;padding:0 4px;}
 .word-ribbon-style select{min-width:0;width:100%;}
+.word-ribbon-size{justify-content:space-between;color:#364159;font-size:12px;font-weight:700;}
+.word-ribbon-size .word-size-select{flex:0 0 52px;width:52px;border-color:#dedcec;text-align:center;}
 .word-document-shell{position:relative;min-width:0;}
 .word-document-shell .paper-wrap{position:relative;}
 .word-page-gaps{position:absolute;inset:0;pointer-events:none;z-index:2;}
@@ -3751,6 +3753,12 @@ function $g(t, o) {
       runFormats.push(drawRun(span,run));
       r.append(span);
     }),
+    !r.textContent &&
+      (()=>{
+        // Text typed into an empty paragraph takes the paragraph mark size, as in Word.
+        const size = Number(wordPreviewValue([wordFind(u,"rPr"),...runLayers.slice().reverse(),...(o.tableRun||[]),o.styles.run].filter(Boolean),"sz"));
+        if (size>0) r.style.fontSize = size/2+"pt";
+      })(),
     !r.textContent &&
       !r.querySelector("br") &&
       r.append(document.createElement("br")),
@@ -9276,7 +9284,7 @@ function ou(model, options) {
 
   function remember() {
     const current = wordToolbarSelection(paper,!!model.imported);
-    if (current) { selection = current; selectedBlock = current.index; return; }
+    if (current) { selection = current; selectedBlock = current.index; showSelectionSize(); return; }
     const selected = document.getSelection()?.anchorNode?.parentElement?.closest("[data-word-index]");
     if (selected && paper.contains(selected)) selectedBlock = Number(selected.dataset.wordIndex);
   }
@@ -9550,8 +9558,56 @@ function ou(model, options) {
   styleChoice.addEventListener("change",()=>void perform({apply:ctx=>wordParagraphStyle(ctx,styleChoice.value)}).catch(error=>notify(error.message,true)));
   const styleTool = document.createElement("div");
   styleTool.className = "word-ribbon-style";
+  const sizeChoice = document.createElement("input");
+  sizeChoice.className = "style-select word-size-select";
+  sizeChoice.type = "text";
+  sizeChoice.inputMode = "decimal";
+  sizeChoice.setAttribute("aria-label","Розмір шрифту");
+  sizeChoice.title = "Розмір шрифту (пт): виберіть зі списку або введіть число";
+  const sizeList = document.createElement("datalist");
+  sizeList.id = "word-size-list";
+  for (const size of [8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72]) sizeList.append(new Option(String(size)));
+  sizeChoice.setAttribute("list",sizeList.id);
+  let pickedSize = null;
+  function applySize() {
+    const size = Number(sizeChoice.value.trim().replace(",","."));
+    if (!(size>=1 && size<=1638)) {
+      notify("Розмір шрифту — число від 1 до 1638.",true);
+      showSelectionSize();
+      return;
+    }
+    void perform({apply:ctx=>wordRunFormat(ctx,prop=>wordChild(prop,"sz",{val:Math.round(size*2)}))})
+      .catch(error=>notify(error.message,true));
+  }
+  sizeChoice.addEventListener("focus",()=>{ pickedSize = null; });
+  sizeChoice.addEventListener("change",()=>{
+    if (sizeChoice.value===pickedSize) { pickedSize = null; return; }
+    applySize();
+  });
+  // Picking a suggestion from the list applies it at once.
+  sizeChoice.addEventListener("input",event=>{
+    if (event.inputType && event.inputType!=="insertReplacementText") return;
+    pickedSize = sizeChoice.value;
+    applySize();
+    sizeChoice.blur();
+  });
+  sizeChoice.addEventListener("keydown",event=>{
+    if (event.key==="Enter") { event.preventDefault(); sizeChoice.blur(); }
+  });
   styleTool.append(styleChoice);
-  formatGroup.append(styleTool);
+  const sizeTool = document.createElement("label");
+  sizeTool.className = "word-ribbon-style word-ribbon-size";
+  sizeTool.append(document.createTextNode("Розмір"),sizeChoice,sizeList);
+  formatGroup.append(styleTool,sizeTool);
+  // Show the size of the text under the cursor, as Word does.
+  function showSelectionSize() {
+    if (document.activeElement===sizeChoice) return;
+    const node = selection?.range?.startContainer;
+    const element = node?.nodeType===Node.ELEMENT_NODE ? node : node?.parentElement;
+    if (!element || !paper.contains(element)) return;
+    const points = parseFloat(getComputedStyle(element).fontSize)*.75;
+    sizeChoice.value = points>0 ? String(Math.round(points*2)/2) : "";
+  }
   for (const [icon,alignment,label] of [["left","left","Ліворуч"],["center","center","По центру"],["right","right","Праворуч"]]) {
     formatGroup.append(ribbonButton({name:label,icon,apply:ctx=>wordParagraphFormatChange(ctx,prop=>wordChild(prop,"jc",{val:alignment}))}));
   }
