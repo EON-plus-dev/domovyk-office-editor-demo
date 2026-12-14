@@ -365,9 +365,9 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper [data-word-wrap="front"]{z-index:2;}
 .paper [data-word-index]:has([data-word-wrap="behind"]){isolation:isolate;}
 .paper.imported-docx{position:relative;}
-.paper [data-word-story]{position:absolute;color:#6a7691;font-size:12px;line-height:1.4;pointer-events:none;}
-.paper [data-word-story="header"]{border-bottom:1px dashed #dde2ec;}
-.paper [data-word-story="footer"]{border-top:1px dashed #dde2ec;}
+.paper [data-word-story],.word-page-gaps [data-word-story]{position:absolute;color:#6a7691;font-size:12px;line-height:1.4;pointer-events:none;}
+.paper [data-word-story="header"],.word-page-gaps [data-word-story="header"]{border-bottom:1px dashed #dde2ec;}
+.paper [data-word-story="footer"],.word-page-gaps [data-word-story="footer"]{border-top:1px dashed #dde2ec;}
 .excel-panel .word-advanced-fields{grid-column:1/-1;}
 .excel-panel .word-advanced-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 .excel-panel .word-advanced-fields>summary{cursor:pointer;font-weight:600;margin-bottom:8px;}
@@ -8988,12 +8988,27 @@ async function wordStoryPreview(paper, model, active) {
     band.setAttribute("aria-label",kind==="header"?"Верхній колонтитул":"Нижній колонтитул");
     for (const paragraph of Array.from(story.documentElement.children).filter(node=>node.namespaceURI===yr && node.localName==="p")) {
       const line = document.createElement("div");
-      const parts = [];
+      // PAGE and NUMPAGES results get a marker so pagination can write each page's own number.
+      let fieldCode = "", fieldState = "";
       for (const node of paragraph.getElementsByTagNameNS(yr,"*")) {
-        if (node.localName==="t") parts.push(node.textContent);
-        else if (node.localName==="tab") parts.push("\t");
+        if (node.localName==="fldChar") {
+          fieldState = {begin:"code",separate:"result"}[an(node,"fldCharType")] ?? "";
+          if (fieldState==="code") fieldCode = "";
+        } else if (node.localName==="instrText" && fieldState==="code") fieldCode += node.textContent;
+        else if (node.localName==="tab") line.append("\t");
+        else if (node.localName==="t") {
+          let simple = node.parentElement;
+          while (simple && simple.localName!=="fldSimple") simple = simple.parentElement;
+          const code = simple ? simple.getAttributeNS(yr,"instr")??"" : fieldState==="result" ? fieldCode : "";
+          const field = /^\s*(PAGE|NUMPAGES)\b/i.exec(code)?.[1].toUpperCase();
+          if (!field) { line.append(node.textContent); continue; }
+          const mark = document.createElement("span");
+          mark.dataset.wordField = field;
+          mark.textContent = node.textContent;
+          line.append(mark);
+        }
       }
-      line.textContent = parts.join("") || "\u00a0";
+      if (!line.textContent) line.textContent = "\u00a0";
       line.style.whiteSpace = "pre-wrap";
       line.style.textAlign = {left:"left",start:"left",center:"center",right:"right",end:"right",both:"justify"}[an(wordFind(wordFind(paragraph,"pPr"),"jc"),"val")] ?? "";
       band.append(line);
@@ -9279,12 +9294,52 @@ function ou(model, options) {
       model.html = clone.innerHTML;
       changed();
     }
-    stats.textContent = "Слів: "+(paper.innerText.trim().match(/\S+/g)?.length||0);
+    showStats(true);
   }
+
+  // Status bar: "Сторінка X з Y · Слів: N", like Word and LibreOffice.
+  let wordCount = 0, pageCount = 1, pageStride = 0, currentPage = 1, statsFrame = 0;
+  function showStats(countWords = false) {
+    if (countWords) wordCount = paper.innerText.trim().match(/\S+/g)?.length||0;
+    stats.textContent = "Сторінка "+Math.min(currentPage,pageCount)+" з "+pageCount+" · Слів: "+wordCount;
+  }
+  function pageAtPoint(y) {
+    if (!(pageStride>0)) return 1;
+    const offset = (y-paper.getBoundingClientRect().top)/(scale/100);
+    return Math.min(pageCount,Math.max(1,Math.floor(offset/pageStride)+1));
+  }
+  function caretPage() {
+    const range = selection?.range;
+    if (!range || !paper.contains(range.startContainer)) return null;
+    let rect = range.getClientRects()[0];
+    if (!rect) {
+      const node = range.startContainer;
+      rect = (node.nodeType===Node.ELEMENT_NODE ? node : node.parentElement)?.getBoundingClientRect();
+    }
+    return rect ? pageAtPoint(rect.top+1) : null;
+  }
+  function visiblePage() {
+    let view = paper.parentElement;
+    while (view && view!==document.body && !(/(auto|scroll)/.test(getComputedStyle(view).overflowY) && view.scrollHeight>view.clientHeight)) view = view.parentElement;
+    const area = view && view!==document.body ? view.getBoundingClientRect() : {top:0,bottom:innerHeight};
+    const box = paper.getBoundingClientRect();
+    const top = Math.max(area.top,box.top), bottom = Math.min(area.bottom,box.bottom);
+    return pageAtPoint(bottom>top ? (top+bottom)/2 : box.top);
+  }
+  function scheduleVisiblePage() {
+    if (statsFrame || signal.aborted) return;
+    statsFrame = requestAnimationFrame(()=>{ statsFrame = 0; if (signal.aborted) return; currentPage = visiblePage(); showStats(); });
+  }
+  document.addEventListener("scroll",scheduleVisiblePage,{capture:true,passive:true,signal});
 
   function remember() {
     const current = wordToolbarSelection(paper,!!model.imported);
-    if (current) { selection = current; selectedBlock = current.index; showSelectionSize(); return; }
+    if (current) {
+      selection = current; selectedBlock = current.index; showSelectionSize();
+      const page = caretPage();
+      if (page) { currentPage = page; showStats(); }
+      return;
+    }
     const selected = document.getSelection()?.anchorNode?.parentElement?.closest("[data-word-index]");
     if (selected && paper.contains(selected)) selectedBlock = Number(selected.dataset.wordIndex);
   }
@@ -9328,7 +9383,7 @@ function ou(model, options) {
       editor.focus({preventScroll:true});
     }
     selection = null;
-    stats.textContent = "Слів: "+(paper.innerText.trim().match(/\S+/g)?.length||0);
+    showStats(true);
     hint.textContent = "DOCX · Зміни зберігаються у копії";
     updateButtons();
   }
@@ -9812,11 +9867,26 @@ function ou(model, options) {
         notify(error.message,true);
       });
   },{signal});
+  // Enter pressed while the previous split is still saving is queued, not rejected,
+  // so holding or tapping Enter adds empty lines the way it does in Word.
+  let queuedEnters = 0;
+  function splitParagraph() {
+    remember();
+    const count = Math.max(1,queuedEnters);
+    queuedEnters = 0;
+    void perform({apply:context=>{
+      wordUiParagraphSplit(context);
+      const next = context.paragraph.nextElementSibling;
+      const style = wordFind(next,"pPr");
+      for (let i=1; i<count; i++) next.before(wordElement(context.paragraph,"p",{},style?[style.cloneNode(true)]:[]));
+      selectedBlock += count;
+    }}).then(()=>{ if (queuedEnters && !signal.aborted) splitParagraph(); },error=>{ queuedEnters = 0; notify(error.message,true); });
+  }
   paper.addEventListener("beforeinput",event=>{
     if (event.inputType==="insertParagraph" && model.imported && event.target.dataset.paragraph!==undefined) {
       event.preventDefault();
-      remember();
-      void perform({apply:context=>{wordUiParagraphSplit(context);selectedBlock++;}}).catch(error=>notify(error.message,true));
+      if (pendingChange) { queuedEnters++; return; }
+      splitParagraph();
     }
   },{signal});
   shell.addEventListener("keydown",event=>{
@@ -9936,7 +10006,10 @@ function ou(model, options) {
     const bottom = (parseFloat(computed.paddingBottom)||0)+(parseFloat(computed.borderBottomWidth)||0);
     const page = model.imported?.page;
     const pageHeight = page?.height>0 ? page.height/15 : box.width/zoom*297/210;
-    if (!(pageHeight>top+bottom+40)) { pageGaps.replaceChildren(); pageObserver.takeRecords(); return; }
+    if (!(pageHeight>top+bottom+40)) {
+      for (const story of paper.querySelectorAll(":scope > [data-word-story]")) story.style.visibility = "";
+      pageGaps.replaceChildren(); pageObserver.takeRecords(); return;
+    }
     const stride = pageHeight+PAGE_GAP;
     const room = pageHeight-top-bottom;
     const local = value=>(value-box.top)/zoom;
@@ -10019,6 +10092,8 @@ function ou(model, options) {
     for (const child of paper.children) place(child);
     const count = last>-Infinity ? pageAt(last-.5)+1 : 1;
     paper.style.minHeight = count*stride-PAGE_GAP+"px";
+    pageStride = stride;
+    if (pageCount!==count) { pageCount = count; showStats(); }
     const frame = wrap.getBoundingClientRect();
     const after = paper.getBoundingClientRect();
     const left = after.left-frame.left, offset = after.top-frame.top, width = after.width;
@@ -10030,6 +10105,23 @@ function ou(model, options) {
       part.style.cssText = "top:"+(offset+y*zoom)+"px;height:"+height*zoom+"px;left:"+x+"px;width:"+w+"px;"+style;
       parts.push(part);
     };
+    // Headers and footers repeat on every page, with that page's number in PAGE fields.
+    const stories = Array.from(paper.querySelectorAll(":scope > [data-word-story]"));
+    const numbering = wordFind(wordFind(wordFind(model.imported?.xml?.documentElement,"body"),"sectPr"),"pgNumType");
+    const firstNumber = Number.parseInt(an(numbering,"start") ?? "1",10) || 0;
+    const format = an(numbering,"fmt") ?? "decimal";
+    for (let k=0; k<count && stories.length; k++) {
+      const sheet = document.createElement("div");
+      sheet.style.cssText = "zoom:"+zoom+";top:"+(offset/zoom+k*stride)+"px;left:"+left/zoom+"px;width:"+width/zoom+"px;height:"+pageHeight+"px;z-index:1";
+      for (const story of stories) {
+        const copy = story.cloneNode(true);
+        copy.style.visibility = "";
+        for (const field of copy.querySelectorAll("[data-word-field]")) field.textContent = field.dataset.wordField==="PAGE" ? wordPageLabel(firstNumber+k,format) : String(count);
+        sheet.append(copy);
+      }
+      parts.push(sheet);
+    }
+    for (const story of stories) story.style.visibility = "hidden";
     for (let k=0; k<count-1; k++) {
       const from = Math.min(covers.get(k) ?? Infinity,endOf(k));
       const end = k*stride+pageHeight;
