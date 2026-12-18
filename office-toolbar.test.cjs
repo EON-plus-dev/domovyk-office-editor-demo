@@ -79,6 +79,68 @@ async function check(page) {
   await locate('td[data-address="A2"]').waitFor({state:"detached"});
   await tool("undo").click();
   await locate('td[data-address="A2"]').waitFor();
+  // Primary insert commands must work without creating a dialog or covering the page.
+  const row=locate("main > .lo-context");
+  const noOverlay=async()=>{
+    assert.equal(await locate('dialog[open],[role="dialog"],[aria-modal="true"]').count(),0);
+    assert(await locate("#workspace").evaluate(el=>!el.inert));
+    if(await row.count()){
+      const bounds=await row.boundingBox(),work=await locate("#workspace").boundingBox();
+      assert(bounds.y+bounds.height<=work.y+1);
+    }
+  };
+  page.on("dialog",async dialog=>{
+    if(dialog.type()!=="beforeunload")errors.push(dialog.type());
+    await dialog.dismiss();
+  });
+  const image=await tool("insertgraphic").screenshot();
+  const insertImage=async()=>{
+    const [chooser]=await Promise.all([page.waitForEvent("filechooser"),tool("insertgraphic").click()]);
+    assert.equal(await row.count(),0);
+    await chooser.setFiles({name:"image.png",mimeType:"image/png",buffer:image});
+  };
+  await locate("[data-editor=word]").click();
+  await tool("adddirect").click();
+  await locate("#word-editor [data-word-index]").first().click();
+  await insertImage();
+  const picture=locate("#word-editor img[data-word-media]").first();
+  await picture.click();
+  await locate(".lo-format [data-object-wrap]").waitFor();
+  await noOverlay();
+  await page.keyboard.press("Escape");
+  await tool("insertobjectchart").click();
+  await locate("#word-editor [data-word-chart]").waitFor();
+  assert.equal(await row.count(),0);
+  await tool("insertfieldctrl").click();
+  await item("Дата").click();
+  await locate("#word-editor").getByText(new Date().toLocaleDateString("uk-UA"),{exact:false}).first().waitFor();
+  await tool("insertannotation").click();
+  const note=locate(".lo-notes textarea");
+  await note.fill("Перевірити дату");
+  await note.press("Enter");
+  await locate(".lo-notes button.lo-note-card").filter({hasText:"Перевірити дату"}).first().waitFor();
+  assert.equal(await row.count(),0);
+  await tool("hyperlinkdialog").click();
+  await row.locator("input").fill("https://example.com");
+  await noOverlay();
+  await page.keyboard.press("Escape");
+  await row.waitFor({state:"detached"});
+  await locate("[data-editor=sheet]").click();
+  await insertImage();
+  await locate(".sheet-image").first().waitFor();
+  await tool("insertannotation").click();
+  await row.locator("textarea").fill("Примітка");
+  await noOverlay();
+  await row.locator("textarea").press("Enter");
+  await row.waitFor({state:"detached"});
+  await tool("insertannotation").click();
+  assert.equal(await row.locator("textarea").inputValue(),"Примітка");
+  await page.keyboard.press("Escape");
+  await locate("#file").setInputFiles({name:"Тест.csv",mimeType:"text/csv",buffer:Buffer.from("Назва;Сума\nПапір;250")});
+  await locate(".excel-csv-import").waitFor();
+  await noOverlay();
+  await locate(".excel-csv-import [data-cancel]").click();
+  await row.waitFor({state:"detached"});
   assert.deepEqual(errors,[]);
 }
 
