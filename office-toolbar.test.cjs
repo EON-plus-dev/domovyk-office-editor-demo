@@ -141,6 +141,36 @@ async function check(page) {
   await noOverlay();
   await locate(".excel-csv-import [data-cancel]").click();
   await row.waitFor({state:"detached"});
+
+  // Guides must leave the document's own borders and cell geometry intact.
+  await locate("#file").setInputFiles(join(__dirname,"samples","word-borders.docx"));
+  await table.nth(2).waitFor();
+  const cellAt=(t,r,c)=>table.nth(t).locator("tr").nth(r).locator("td").nth(c);
+  const empty=cellAt(0,1,2), framed=cellAt(0,8,2);
+  const guide=cell=>cell.evaluate(el=>getComputedStyle(el,"::before").content);
+  const toggleGrid=async()=>{
+    await locate(".lo-menu").getByText("Перегляд",{exact:true}).click();
+    await item("Межі таблиць").click();
+  };
+  const border=cell=>cell.evaluate(el=>getComputedStyle(el).borderTop);
+  const bounds=await framed.boundingBox();
+  assert.equal(await empty.evaluate(el=>getComputedStyle(el,"::before").borderTop),"1px solid rgb(222, 222, 222)");
+  assert.equal(await framed.evaluate(el=>getComputedStyle(el).outlineStyle),"none");
+  assert.equal(await guide(framed),"none");
+  assert.equal(await border(framed),"1px solid rgb(0, 0, 0)");
+  assert.equal(await border(cellAt(1,0,3)),"4px double rgb(26, 88, 149)");
+  assert.equal(await guide(cellAt(1,1,2)),"none"); // neighbours supply both edges
+  assert.equal(await guide(cellAt(1,2,0)),"none"); // vertical merge
+  assert.equal(await cellAt(2,1,2).getAttribute("data-word-guides"),"bottom"); // explicit nil
+  await toggleGrid();
+  assert.equal(await guide(empty),"none");
+  assert.deepEqual(await framed.boundingBox(),bounds);
+  await toggleGrid();
+  assert.notEqual(await guide(empty),"none");
+  await page.emulateMedia({media:"print"});
+  assert.equal(await guide(empty),"none");
+  assert.equal(await border(framed),"1px solid rgb(0, 0, 0)");
+  await page.emulateMedia({media:"screen"});
   assert.deepEqual(errors,[]);
 }
 

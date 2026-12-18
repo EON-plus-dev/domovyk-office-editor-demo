@@ -535,8 +535,16 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .lo-new-file p[role=alert]{color:#a01300}
 .lo-popup hr{margin:3px 3px 3px 29px}
 .lo-arrow{font:13px Arial;color:#111}
-.app .paper.show-cell-grid :is(td,th){outline:1px solid #acb1bb;outline-offset:-1px}
-.app .paper.show-cell-grid table{border-collapse:collapse}
+/* Nonprinting guides sit inside unruled edges and do not change cell geometry. */
+@media screen{
+  .paper.show-cell-grid [data-word-guides]::before{
+    content:"";position:absolute;inset:0;pointer-events:none;mix-blend-mode:darken;border:0 solid #dedede;
+  }
+  .paper.show-cell-grid [data-word-guides~="top"]::before{border-top-width:1px}
+  .paper.show-cell-grid [data-word-guides~="left"]::before{border-left-width:1px}
+  .paper.show-cell-grid [data-word-guides~="right"]::before{border-right-width:1px}
+  .paper.show-cell-grid [data-word-guides~="bottom"]::before{border-bottom-width:1px}
+}
 
 .grid td:has(.lo-filter-button):not(.frozen-col):not(.frozen-row){position:relative}
 .grid td:has(.lo-filter-button) .cell-content{padding-right:17px}
@@ -551,7 +559,6 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 @media print{.lo-filter-button{display:none!important}}
 
 @media print{
-.app .paper.show-cell-grid :is(td,th){outline:none}
 body,html,.app,.app main,.app .workspace,.app .grid-scroll,.app .excel-sheet-body{overflow:visible!important;height:auto!important;display:block!important;background:white!important;margin:0!important;padding:0!important}
 .app main>:not(.workspace),.app .sidebar,.app .formula-bar,.app .sheet-tabs,.app .excel-panel,#toast,.lo-rail,.lo-ruler,.word-page-gaps>*:not([data-word-story]){display:none!important}
 .app .paper,.app .grid td{box-shadow:none!important}
@@ -4402,6 +4409,7 @@ function* wordRenderContent(t,o,u){
       addGridGap(tr,Number(an(wordFind(rowProperties,"gridAfter"))) || 0,"after");
       previousMerges = nextMerges;
     }
+    wordTableGuides(table);
     o.append(table);
   }
 }
@@ -8033,6 +8041,31 @@ function wordTableGrid(table) {
     }
   }
   return cells;
+}
+
+function wordTableGuides(table) {
+  // Resolve shared edges after row spans and inherited borders are known.
+  // Keep the last cell in each column, since a merged cell may touch several others.
+  const above = [];
+  for (const box of wordTableGrid(table).values()) {
+    const {cell,top,left,right,bottom} = box;
+    const previous = above[left-1];
+    let openTop = false;
+    for (let column=left;column<=right;column++) {
+      const upper = above[column];
+      if (!upper || upper.bottom<top-1 || upper.cell.style.borderBottomStyle==="none") openTop = true;
+      above[column] = box;
+    }
+    if (cell.hasAttribute("data-word-grid-gap")) continue;
+    const openLeft = !previous || previous.bottom<top || previous.cell.style.borderRightStyle==="none";
+    const lastColumn = !cell.nextElementSibling && (!above[right+1] || above[right+1].bottom<top);
+    const guides = [];
+    if (openTop && cell.style.borderTopStyle==="none") guides.push("top");
+    if (openLeft && cell.style.borderLeftStyle==="none") guides.push("left");
+    if (lastColumn && cell.style.borderRightStyle==="none") guides.push("right");
+    if (bottom===table.rows.length-1 && cell.style.borderBottomStyle==="none") guides.push("bottom");
+    if (guides.length) cell.dataset.wordGuides = guides.join(" ");
+  }
 }
 
 function wordTableCellRange(grid,anchor,head) {
