@@ -79,6 +79,13 @@ async function check(page) {
   await locate('td[data-address="A2"]').waitFor({state:"detached"});
   await tool("undo").click();
   await locate('td[data-address="A2"]').waitFor();
+  await page.keyboard.press("Control+Shift+l");
+  await locate(".lo-filter-button").first().waitFor({state:"detached"});
+  await go("A1:B3");
+  await locate(".lo-menu").getByText("Дані",{exact:true}).click();
+  await item("Автофільтр").click();
+  await locate(".lo-filter-button").first().waitFor();
+  assert.equal(await locate("main > .lo-context").count(),0);
   // Primary insert commands must work without creating a dialog or covering the page.
   const row=locate("main > .lo-context");
   const noOverlay=async()=>{
@@ -123,8 +130,13 @@ async function check(page) {
   await tool("hyperlinkdialog").click();
   await row.locator("input").fill("https://example.com");
   await noOverlay();
+  await tool("inserttable").click();
+  await page.keyboard.press("Escape");
+  assert(await locate(".lo-popup").isHidden());
+  assert.equal(await row.locator("input").inputValue(),"https://example.com");
   await page.keyboard.press("Escape");
   await row.waitFor({state:"detached"});
+  assert(await locate("#word-editor").evaluate(el=>el.contains(document.activeElement)));
   await locate("[data-editor=sheet]").click();
   await insertImage();
   await locate(".sheet-image").first().waitFor();
@@ -171,6 +183,28 @@ async function check(page) {
   assert.equal(await guide(empty),"none");
   assert.equal(await border(framed),"1px solid rgb(0, 0, 0)");
   await page.emulateMedia({media:"screen"});
+  await locate("[data-editor=sheet]").click();
+  await tool("adddirect").click();
+  await locate(".sheet-tab").first().dblclick();
+  await noOverlay();
+  assert.equal(await row.locator("input,select,textarea").count(),1);
+  await row.locator("[name=newName]").fill("Витрати");
+  await row.locator("[name=newName]").press("Enter");
+  await locate(".sheet-tab").filter({hasText:"Витрати"}).first().waitFor();
+  await row.waitFor({state:"detached"});
+  await go("D2:E2");
+  await locate(".lo-menu").getByText("Формат",{exact:true}).click();
+  await item("Об’єднати або роз’єднати").click();
+  await locate('td[data-address="D2"][colspan="2"]').waitFor();
+  await tool("splitcell").click();
+  await locate('td[data-address="E2"]').waitFor();
+  await go("A1:B3");
+  await tool("defineprintarea").click();
+  await locate('td[data-address="B3"].print-bottom.print-right').waitFor();
+  assert.equal(await row.count(),0);
+  await page.pdf();
+  assert.equal(await locate(".printing-area").count(),0);
+  assert.equal(await locate(".grid td.in-print-area").count(),6);
   assert.deepEqual(errors,[]);
 }
 
