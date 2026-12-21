@@ -12662,7 +12662,7 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
       <input class="formula-input" aria-label="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" placeholder="\u0417\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0430" spellcheck="false">
     </div>
     <div class="excel-sheet-body"><div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div></div>
-    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};
+    <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,defaultGridWidth=15,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??defaultGridWidth)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};
   // Move the row window at either edge without moving the visible rows or the selection.
   let previousTop=0;
   function windowStart(anchor,buffer){
@@ -12711,7 +12711,7 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
     let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}const headings=!area||c.pageSetup?.showRowColHeaders;
     let Z=headings?32:0,tt=headings?18:0;
     if(headings)G(Z);
-    let rt=document.createElement("thead"),et=rt.insertRow();if(headings)et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let mt=c.getColumn(st).width??c.properties.defaultColWidth??15,ut=Math.min(1790,Math.max(9,Math.round(mt*7+5)));G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,headings&&et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),headings&&mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}placeImages();
+    let rt=document.createElement("thead"),et=rt.insertRow();if(headings)et.append(document.createElement("th"));let it=c.views?.[0]??{};j.classList.toggle("no-gridlines",it.showGridLines===false);let ht=it.state==="frozen"?it.ySplit??0:0,lt=it.state==="frozen"?it.xSplit??0:0,ft=new Map,xt=Z;for(let st of m){let ut=colPx(st);G(ut);let ct=document.createElement("th");ct.scope="col",ct.dataset.col=st,ct.textContent=xr(st),st<=lt&&(ft.set(st,xt),ct.style.left=`${xt}px`,ct.classList.add("frozen-col")),xt+=ut,headings&&et.append(ct)}let wt=new Map;for(let st of d.merges){let mt=g.filter(Ct=>Ct>=st.top&&Ct<=st.bottom),ut=m.filter(Ct=>Ct>=st.left&&Ct<=st.right);if(!ut.length||!mt.length)continue;let ct={range:st,spanRows:mt,spanCols:ut,key:b(mt[0],ut[0])};for(let Ct of mt)for(let Mt of ut)wt.set(b(Ct,Mt),ct)}let bt=document.createElement("tbody"),yt=new Map(g.map(st=>{let mt=c.findRow(st)?.height??(t.package?c.properties.defaultRowHeight:void 0);return[st,Math.max(2,mt===void 0?27:Math.round(mt*4/3))]})),ot=tt;for(let st of g){let mt=bt.insertRow(),ut=yt.get(st);mt.style.height=`${ut}px`;let ct=document.createElement("th");ct.scope="row",ct.dataset.row=st;let Ct=document.createElement("span");Ct.textContent=st,Ct.style.maxHeight=`${ut-1}px`,ct.append(Ct),headings&&mt.append(ct),st<=ht&&(ct.classList.add("frozen-row"),ct.style.top=`${ot}px`);for(let Mt of m){let Nt=b(st,Mt),Wt=wt.get(Nt);if(Wt&&Wt.key!==Nt)continue;let Et=mt.insertCell(),Ft=Wt?.range.master??Nt;if(Et.dataset.address=Ft,Et.dataset.visibleAddress=Nt,Et.dataset.height=Wt?Wt.spanRows.reduce((zt,jt)=>zt+yt.get(jt),0):ut,Et.setAttribute("role","gridcell"),Et.setAttribute("aria-label",Ft),Et.tabIndex=-1,Wt){Et.colSpan=Wt.spanCols.length,Et.rowSpan=Wt.spanRows.length;for(let zt of Wt.spanRows)for(let jt of Wt.spanCols)w.set(b(zt,jt),Et)}else w.set(Nt,Et);st<=ht&&(!Wt||Wt.range.bottom<=ht)&&(Et.classList.add("frozen-row"),Et.style.top=`${ot}px`),Mt<=lt&&(!Wt||Wt.range.right<=lt)&&(Et.classList.add("frozen-col"),Et.style.left=`${ft.get(Mt)}px`);let ie=Wt?c.getCell(Ft):c.findCell(st,Mt);ie&&L(Et,ie)}ot+=ut}j.classList.toggle("no-gridlines",it.showGridLines===!1),j.replaceChildren(z,rt,bt),j.style.width=`${xt}px`,j.setAttribute("aria-label",`\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430 \xAB${c.name}\xBB`);for(let st of j.querySelectorAll(".cell-shrink")){let mt=st.clientWidth;mt&&st.scrollWidth>mt&&(st.style.fontSize=`${Math.max(7,parseFloat(getComputedStyle(st).fontSize)*mt/st.scrollWidth)}px`)}placeImages();
     if (!area) {paintFilters();markPrintArea();}
   }
   function markPrintArea(){
@@ -13532,8 +13532,90 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     const target = ze(P().address);
     // Like Excel: copied formulas shift with the paste position, cut formulas keep their references.
     const rows = copiedCells.cut ? 0 : target.row-copiedCells.top, cols = copiedCells.cut ? 0 : target.col-copiedCells.left;
-    return {formatted:true,rows:copiedCells.rows,cols:copiedCells.cols,cells:copiedCells.cells.map(cell=>({...cell,style:structuredClone(cell.style),
+    return {formatted:true,internal:true,rows:copiedCells.rows,cols:copiedCells.cols,cells:copiedCells.cells.map(cell=>({...cell,style:structuredClone(cell.style),
       value:cell.value?.formula ? {formula:excelMoveFormula(cell.value.formula,rows,cols)} : structuredClone(cell.value)}))};
+  }
+
+  // Clipboard widths describe the source. Size wrapped text against the actual
+  // destination columns, including pasted rows outside the visible grid.
+  function fitPastedText(data,origin) {
+    const grid = document.createElement("div");
+    grid.className = "grid";
+    grid.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;inset:0 auto auto 0;contain:strict;width:0;height:0";
+    const required = new Map(), heights = new Map(), widths = new Map();
+    const batch = [];
+    function measure() {
+      if (!batch.length) return;
+      O.append(grid);
+      for (const {cell,td,box,defaultFont} of batch) {
+        const multiline = box.scrollHeight > parseFloat(getComputedStyle(box).lineHeight)+1;
+        if (!cell.alignment?.wrapText && !multiline && !box.textContent.includes("\n")) continue;
+        if (!cell.alignment?.wrapText || defaultFont) {
+          trackCell(cell);
+          cell.style = {...cell.style,alignment:{...cell.alignment,wrapText:true}};
+          if (defaultFont) cell.font = defaultFont;
+          Bn(t,c,cell,{style:true});
+        }
+        required.set(cell.row,Math.max(required.get(cell.row) || 0,td.offsetHeight+2));
+      }
+      grid.remove();
+      grid.replaceChildren();
+      batch.length = 0;
+    }
+    for (const item of data.cells) {
+      const row = origin.row+item.row, col = origin.col+item.col;
+      if (row>1048576 || col>16384 || T(row)) continue;
+      const cell = c.findCell(row,col);
+      if (!cell || cell.master!==cell) continue;
+      const value = cell.value;
+      if (typeof value!=="string" && !value?.richText && !value?.hyperlink) continue;
+      const alignment = cell.alignment || {};
+      const canWrap = !data.internal && alignment.wrapText===undefined && !alignment.shrinkToFit;
+      if ((!canWrap && !alignment.wrapText) || alignment.textRotation) continue;
+      const span = cell.isMerged && d.merges.find(range=>Ou(range,row,col));
+      if (span && span.bottom!==span.top) continue;
+      let width = 0;
+      for (let index=col;index<=(span?span.right:col);index++) {
+        if (k(index)) continue;
+        width+=colPx(index);
+        // With no width in the file, Calc defaults to a narrower column than the grid.
+        if (!data.internal && c.getColumn(index).width===undefined && c.properties.defaultColWidth==null) {
+          widths.set(index,defaultGridWidth);
+        }
+      }
+      if (!width) continue;
+      const td = document.createElement("td");
+      td.style.cssText = "display:block;box-sizing:border-box;width:"+width+"px";
+      // Use the same font, rich text, padding and borders as the rendered cell.
+      mu(td,cell,c,t,d.rules);
+      const box = td.firstElementChild;
+      // Without a font in the clipboard, use the same default as the sheet toolbar
+      // and the XLSX writer so lines do not change after saving and reopening.
+      const defaultFont = !data.internal && !cell.font && typeof value==="string" ? {name:"Calibri",size:11} : null;
+      if (defaultFont) uu(box.style,defaultFont,t.package);
+      box.style.maxHeight = "none";
+      box.style.whiteSpace = "pre-wrap";
+      box.style.overflowWrap = "anywhere";
+      grid.append(td);
+      batch.push({cell,td,box,defaultFont});
+      if (batch.length===256) measure();
+    }
+    measure();
+    for (const [row,pixels] of required) {
+      const size = Math.min(409,Math.ceil(pixels*0.75));
+      if (pixels<=rowPx(row) || size<=(c.findRow(row)?.height || 0)) continue;
+      trackAxis("row",row);
+      c.getRow(row).height = size;
+      heights.set(row,size);
+    }
+    for (const [col,width] of widths) {
+      trackAxis("col",col);
+      c.getColumn(col).width = width;
+    }
+    if (heights.size || widths.size) {
+      _u(t,c,{heights,widths,merges:[]});
+      i();
+    }
   }
 
   function pasteSelection(text) {
@@ -14376,7 +14458,7 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
       selectContext(event);
     }
   });
-  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let pic=clipboardPicture(z.clipboardData.files,[...z.clipboardData.types],type=>z.clipboardData.getData(type));if(pic){z.preventDefault();void insertPicture(pic);return}applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=copiedSnapshot(z.getData("text/html"))??Au(z,!!l.properties.date1904);if(!G)return!1;if(!pasteAllowed(G))return true;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;if (excelFindName(l,B.value.trim())) {navigateTo(B.value.trim());return}let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
+  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let pic=clipboardPicture(z.clipboardData.files,[...z.clipboardData.types],type=>z.clipboardData.getData(type));if(pic){z.preventDefault();void insertPicture(pic);return}applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=copiedSnapshot(z.getData("text/html"))??Au(z,!!l.properties.date1904);if(!G)return!1;if(!pasteAllowed(G))return true;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}fitPastedText(G,G.formatted?ze(P().address):a);v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;if (excelFindName(l,B.value.trim())) {navigateTo(B.value.trim());return}let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
   x(a.row,a.col);
   F();
   n.textContent = "";
