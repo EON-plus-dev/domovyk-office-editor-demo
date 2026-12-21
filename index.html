@@ -170,6 +170,10 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .grid td.frozen-col, .grid td.frozen-row { position: sticky; z-index: 2; }
 .grid td.frozen-col.frozen-row, .grid tbody th.frozen-row { z-index: 5; }
 .grid.no-gridlines td { border-color: transparent; }
+.grid td:has(.validation-choice):not(.frozen-col,.frozen-row) { position:relative; }
+.grid .validation-choice { position:absolute; right:1px; bottom:1px; width:20px; height:calc(100% - 2px); padding:0; border:1px solid #639ddc; background:#edf6ff; cursor:pointer; }
+.grid td:has(.validation-choice) .cell-content { padding-right:21px; }
+.grid .cell-content a { color:#075eb5; text-decoration:underline; cursor:pointer; }
 .grid .cell-content { overflow: hidden; text-overflow: ellipsis; }
 .grid td.cell-spill { overflow: visible; }
 .grid td.cell-spill:not(.frozen-col):not(.frozen-row) { position: relative; }
@@ -336,7 +340,16 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper select[data-control],.paper input[data-control]{font:inherit; max-width:100%; vertical-align:middle;}
 .paper img[data-word-preview]{height:auto;max-width:100%;display:block;margin:6px 0;}
 .paper img[data-word-inline-image]{display:inline-block;margin:0;vertical-align:middle;}
-.paper img[data-word-picture-path]{cursor:pointer;}
+.paper img[data-word-picture-path]{cursor:move;}
+.paper img[data-word-picture-path][data-fixed-page]{max-width:none;}
+.word-picture-selection .word-rotate{left:50%;top:-32px;width:24px;height:24px;border-radius:50%;color:#443ab7;font:bold 17px/18px sans-serif;cursor:grab;}
+.word-picture-selection .word-rotate::after{content:"";position:absolute;left:9px;top:21px;height:21px;border-left:2px solid #4d43c5;}
+.word-picture-selection .word-rotate:active{cursor:grabbing;}
+.word-picture-selection .word-drag-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.94;}
+.word-object-tools [data-picture-tools]:not([hidden]){display:flex;align-items:center;gap:3px}
+.word-object-tools [data-picture-tools] button{font:18px/18px sans-serif;padding:2px 6px}
+.word-object-tools [data-picture-tools] input{width:63px;font:inherit;padding:2px}
+.word-object-tools [data-picture-tools] button[aria-pressed=true]{background:#d7eaff;border-color:#427fb8}
 .word-picture-selection{position:absolute;z-index:16;outline:2px solid #4d43c5;pointer-events:none;}
 .word-picture-selection button{position:absolute;width:14px;height:14px;padding:0;border:2px solid #4d43c5;border-radius:3px;background:#fff;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);}
 .word-picture-selection [data-corner="nw"]{left:0;top:0;cursor:nwse-resize;}
@@ -348,6 +361,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-object-tools button{border:1px solid #aaa;padding:3px 8px;background:#fafafa;font:inherit}
 .paper [data-word-picture-path]{cursor:pointer;touch-action:none;}
 .paper [data-word-picture-path].word-object-moving{opacity:.45;}
+.paper img[data-rotation].word-object-moving{opacity:0;}
 .paper [data-word-wrap="square"],.paper [data-word-wrap="tight"],.paper [data-word-wrap="through"]{float:left;display:block;margin:0 12px 6px 0;}
 .paper [data-word-wrap="topBottom"]{display:block;margin:6px 0;}
 .paper [data-word-wrap="behind"],.paper [data-word-wrap="front"]{position:absolute;margin:0;}
@@ -1481,6 +1495,11 @@ function excelUnquoteSheetName(name) {
   return name.replace(/^'|'$/g,"").replaceAll("''","'");
 }
 
+function excelFindName(book,name) {
+  const key=excelSheetReferenceKey(name);
+  return book.definedNames.model.find(item=>excelSheetReferenceKey(item.name)===key);
+}
+
 function excelNamedRangeReference(ref) {
   const separator = ref.lastIndexOf("!");
   const sheetName = separator < 0 ? "" : excelUnquoteSheetName(ref.slice(0,separator));
@@ -1931,12 +1950,15 @@ const excelCommands = {
       example: {name:"Виторг", ranges:["B2:B12"], remove:false},
       apply: ({book,sheet}, {name,ranges,remove}) => {
         if (typeof name !== "string" || !name.trim()) throw Error("Укажіть назву діапазону.");
-        const existing = book.definedNames.getRanges(name).ranges;
-        for (const ref of existing) book.definedNames.remove(ref,name);
+        name = name.trim();
+        if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) || name.length>255 || ze(name) || /^(?:true|false|r|c|r\d+c\d+)$/i.test(name))
+          throw Error("Назва має починатися з літери або _ і не може бути адресою клітинки.");
+        const existing = excelFindName(book,name);
+        for (const ref of existing?.ranges ?? []) book.definedNames.remove(ref,existing.name);
         if (remove) return;
         for (const ref of ranges) {
           const parts = ref.split("!");
-          const range = excelRange(parts.at(-1), Infinity).ref;
+          const range = excelRange(parts.at(-1)).ref;
           const owner = parts.length === 1 ? sheet : book.getWorksheet(parts.slice(0,-1).join("!").replace(/^'|'$/g,"").replaceAll("''","'"));
           if (!owner) throw Error("Не знайдено аркуш іменованого діапазону.");
           book.definedNames.add(`'${owner.name.replaceAll("'","''")}'!${range}`,name);
@@ -2537,6 +2559,17 @@ function excelWorkspacePanel(name, context, defaults, apply, close) {
     fields = [...definitions,...(rule ? excelConditionalFields(rule) : [])].map(item => excelFormField(item,config));
     panel.querySelector(".excel-panel-fields").replaceChildren(...fields.map(item=>item.label));
     const byKey = key => fields.find(item=>item.key === key).input;
+    if (name === "Іменовані діапазони") {
+      const input=byKey("name");
+      input.setAttribute("list","sheet-names");
+      input.addEventListener("input",()=>{
+        const named=excelFindName(context.book,input.value.trim());
+        if(!named)return;
+        const ranges=byKey("ranges");
+        ranges.value=named.ranges.join("\n");
+        ranges.dispatchEvent(new Event("input"));
+      });
+    }
     if (name === "Перевірка даних") {
       byKey("validation.type").addEventListener("change",()=> {
         for (const key of ["validation.formulae","validation.operator"]) {
@@ -2577,9 +2610,40 @@ function excelWorkspacePanel(name, context, defaults, apply, close) {
   field("file-label").hidden = !action.image;
   field("password-label").hidden = !action.password;
   if (action.password && context.sheet.sheetProtection?.hashValue) field("password").placeholder = "Залиште порожнім, щоб зберегти пароль";
-  if (name === "Стиль клітинок" && context.range === context.address) {
-    showData(defaults,{...defaults,style:context.sheet.getCell(context.address).style});
-  } else showData(defaults);
+  const refreshStyle=()=>{
+    const cell=context.sheet.getCell(context.address);
+    showData({range:context.range,style:{}},{range:context.range,style:cell.style});
+  };
+  if(name==="Стиль клітинок") refreshStyle();
+  else showData(defaults);
+  const targetKey={
+    "Стиль клітинок":"range","Автофільтр":"range","Умовне форматування":"ref",
+    "Перевірка даних":"range","Іменовані діапазони":"ranges"
+  }[name];
+  if (targetKey) {
+    const updateCaption=range=>{
+      panel.querySelector(".excel-panel-context").textContent=context.sheet.name+" · "+range;
+    };
+    panel.followSelection=next=>{
+      if(next.sheet===context.sheet && next.range===context.range && next.address===context.address)return;
+      Object.assign(context,next);
+      updateCaption(next.range);
+      if(name==="Стиль клітинок") refreshStyle();
+      else {
+        const input=fields.find(item=>item.key===targetKey).input;
+        input.value=next.range;
+        input.dispatchEvent(new Event("input"));
+      }
+    };
+    panel.addEventListener("input",event=>{
+      if(fields.find(item=>item.key===targetKey)?.input!==event.target)return;
+      const ref=event.target.value.trim();
+      updateCaption(ref);
+      context.range=ref;
+      context.previewRange(ref);
+    });
+  }
+
   const form = panel.querySelector("form");
   form.onsubmit = async event => {
     event.preventDefault();
@@ -3383,7 +3447,7 @@ function excelFormulaParse(text) {
       const name = token.value.toUpperCase();
       if (!isOp("(")) {
         if (name === "TRUE" || name === "FALSE") return {value:name === "TRUE"};
-        throw new ExcelFormulaUnsupported();
+        return {definedName:name};
       }
       index++;
       const args = [];
@@ -3428,7 +3492,7 @@ function excelFormulaCellValue(cell) {
   return value ?? null;
 }
 
-function excelFormulaRange(sheet,ref) {
+function excelFormulaRange(sheet,ref,proposal) {
   const match = ref.match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?(.+)$/u);
   const owner = match[1]?.replaceAll("''","'") ?? match[2];
   const target = owner ? (sheet.workbook ?? sheet._workbook)?.getWorksheet(owner) : sheet;
@@ -3439,9 +3503,10 @@ function excelFormulaRange(sheet,ref) {
   const top = Math.min(first.row,last.row), bottom = Math.max(first.row,last.row);
   const left = Math.min(first.col,last.col), right = Math.max(first.col,last.col);
   const values = [];
-  for (let row = top; row <= Math.min(bottom,target.rowCount); row++) {
-    for (let col = left; col <= Math.min(right,target.columnCount); col++) {
-      values.push(excelFormulaCellValue(target.findCell(row,col)));
+  for (let row = top; row <= Math.min(bottom,Math.max(target.rowCount,proposal?.cell.row??0)); row++) {
+    for (let col = left; col <= Math.min(right,Math.max(target.columnCount,proposal?.cell.col??0)); col++) {
+      const cell=target.findCell(row,col);
+      values.push(proposal && cell===proposal.cell ? proposal.value : excelFormulaCellValue(cell));
     }
   }
   return {range:true,values,single:top === bottom && left === right};
@@ -3511,10 +3576,16 @@ function excelFormulaRound(value,digits) {
   return sign*result;
 }
 
-function excelFormulaEvaluate(node,sheet) {
-  const evaluate = item => excelFormulaEvaluate(item,sheet);
+function excelFormulaEvaluate(node,sheet,proposal) {
+  const evaluate = item => excelFormulaEvaluate(item,sheet,proposal);
   if ("value" in node) return node.value;
-  if (node.ref) return excelFormulaRange(sheet,node.ref);
+  if (node.ref) return excelFormulaRange(sheet,node.ref,proposal);
+  if (node.definedName) {
+    const named = excelFindName(sheet.workbook ?? sheet._workbook,node.definedName);
+    if (!named?.ranges.length) throw new ExcelFormulaUnsupported();
+    const areas = named.ranges.map(ref=>excelFormulaRange(sheet,ref,proposal));
+    return areas.length===1 ? areas[0] : {range:true,single:false,values:areas.flatMap(area=>area.values)};
+  }
   if (node.call) {
     const args = node.args;
     switch (node.call) {
@@ -3818,12 +3889,58 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 <ol><li><strong>\u041F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0438\u043C\u043E\u0433\u0438 \u0442\u0430 \u043F\u043E\u0433\u043E\u0434\u0438\u0442\u0438 \u043F\u0440\u0456\u043E\u0440\u0438\u0442\u0435\u0442\u0438.</li><li><strong>\u0412\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F.</strong> \u0420\u043E\u0437\u043F\u043E\u0434\u0456\u043B\u0438\u0442\u0438 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E.</li><li><strong>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0442\u0430 \u0437\u0430\u0444\u0456\u043A\u0441\u0443\u0432\u0430\u0442\u0438 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.</li></ol>
 <h2>\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u0437\u0443\u0441\u0442\u0440\u0456\u0447</h2>
 <p>\u041F\u043E\u043A\u0430\u0436\u0435\u043C\u043E \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E \u0442\u0430 \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u043C\u043E, \u0449\u043E \u0432\u0445\u043E\u0434\u0438\u0442\u044C \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0435\u0442\u0430\u043F\u0443.</p>`,jg={H1:xi.HEADING_1,H2:xi.HEADING_2,H3:xi.HEADING_3};function hr(t,o){return t?.getElementsByTagNameNS(yr,o)[0]}function an(t,o="val"){return t?.getAttributeNS(yr,o)}function Hr(t,o){return t.createElementNS(yr,`w:${o}`)}function ru(t,o){t.setAttributeNS(yr,"w:val",o)}function wo(t,o={},u=[]){if(t.nodeType===Node.TEXT_NODE)return t.nodeValue&&u.push({...o,text:t.nodeValue}),u;if(!(t instanceof HTMLElement)||["UL","OL"].includes(t.tagName))return u;if(t.tagName==="BR")return u.push({...o,lineBreak:!0}),u;let s={...o};t.dataset.run!==void 0&&(s.source=Number(t.dataset.run)),["B","STRONG"].includes(t.tagName)&&(s.bold=!0),["I","EM"].includes(t.tagName)&&(s.italics=!0),t.tagName==="U"&&(s.underline=!0),t.style.fontWeight&&(s.bold=/^(bold|[6-9]00)$/.test(t.style.fontWeight)),t.style.fontStyle&&(s.italics=t.style.fontStyle==="italic"),t.style.textDecorationLine&&(s.underline=t.style.textDecorationLine.includes("underline"));for(let r of t.childNodes)wo(r,s,u);return u}
+// Register faces only for the current document. Use private family names so a
+// document cannot replace fonts in the toolbar or in the next document.
+async function wordEmbeddedFaces(zip,table,path) {
+  const faces = new Map();
+  if (!table || !window.FontFace || !table.querySelector("embedRegular,embedBold,embedItalic,embedBoldItalic")) return faces;
+  const rels = await wordPart(zip,wordRelationshipPart(path)).catch(()=>null);
+  const links = new Map();
+  for (const link of rels?.documentElement.children ?? []) {
+    if (link.getAttribute("Type")===wordRelationshipNS+"/font" && link.getAttribute("TargetMode")!=="External")
+      links.set(link.getAttribute("Id"),link.getAttribute("Target"));
+  }
+  for (const font of table.children) {
+    const name = an(font,"name");
+    if (!name) continue;
+    const family = "docx-"+faces.size;
+    const loaded = [];
+    for (const part of font.children) {
+      if (!["embedRegular","embedBold","embedItalic","embedBoldItalic"].includes(part.localName)) continue;
+      const target = links.get(part.getAttributeNS(wordRelationshipNS,"id"));
+      if (!target) continue;
+      try {
+        const file = zip.file(wordResolvePart(path,target));
+        if (!file || file._data?.uncompressedSize>16*1024*1024) continue;
+        const bytes = await file.async("uint8array");
+        // OOXML stores the first 32 bytes of an ODTTF with the fontKey in reverse GUID order.
+        const key = an(part,"fontKey")?.replace(/[{}-]/g,"");
+        if (key && /^[a-f\d]{32}$/i.test(key) && bytes.length>=32) {
+          const guid = key.match(/../g).reverse().map(pair=>parseInt(pair,16));
+          for (let i=0;i<32;i++) bytes[i]^=guid[i%16];
+        }
+        const face = new FontFace(family,bytes,{
+          weight:part.localName.includes("Bold")?"700":"400",
+          style:part.localName.includes("Italic")?"italic":"normal"
+        });
+        loaded.push(await face.load());
+      } catch {
+        // A missing or unreadable optional face must not block opening the document.
+      }
+    }
+    if (loaded.length) faces.set(name,{family,loaded});
+  }
+  return faces;
+}
+
 async function wordPreviewStyles(zip, relationships) {
   const links = Array.from(relationships?.documentElement.children ?? []);
+  let fontPath;
   async function read(type, path) {
     try {
       const link = links.find(item=>item.getAttribute("Type")===wordRelationshipNS+"/"+type && item.getAttribute("TargetMode")!=="External");
       if (link) path = wordResolvePart(tu,link.getAttribute("Target"));
+      if (type==="fontTable") fontPath = path;
       return (await wordPart(zip,path)).documentElement;
     } catch { return null; }
   }
@@ -3837,6 +3954,7 @@ async function wordPreviewStyles(zip, relationships) {
     return [role,scheme?.getElementsByTagNameNS(wordDrawingNS,"latin")[0]?.getAttribute("typeface")];
   }));
   const fontInfo = new Map(Array.from(fontTable?.children ?? [],font=>[an(font,"name"),font]));
+  const embedded = await wordEmbeddedFaces(zip,fontTable,fontPath);
   const styles = new Map();
   const defaults = new Map();
   for (const style of root?.children ?? []) {
@@ -3852,7 +3970,7 @@ async function wordPreviewStyles(zip, relationships) {
   const chains = new Map();
   return {
     colors:new Map(Array.from(theme?.getElementsByTagNameNS(wordDrawingNS,"clrScheme")[0]?.children??[],node=>[node.localName,node.firstElementChild?.getAttribute("val")])),
-    theme,themeFonts,
+    theme,themeFonts,embedded,
     paragraph:wordFind(wordFind(docDefaults,"pPrDefault"),"pPr"),
     run:wordFind(wordFind(docDefaults,"rPrDefault"),"rPr"),
     font(layers) {
@@ -3867,7 +3985,8 @@ async function wordPreviewStyles(zip, relationships) {
         const generic = an(wordFind(metadata,"pitch"))==="fixed" ? "monospace" :
           ({roman:"serif",modern:"monospace",script:"cursive",decorative:"fantasy"}[family] ?? "sans-serif");
         const names = [themed,direct,an(wordFind(metadata,"altName"))].filter(Boolean);
-        return [...new Set(names)].map(name=>CSS.escape(name)).concat(generic).join(", ");
+        return [...new Set(names)].flatMap(name=>embedded.has(name)
+          ? [embedded.get(name).family,CSS.escape(name)] : [CSS.escape(name)]).concat(generic).join(", ");
       }
     },
     chain(type, id) {
@@ -4470,6 +4589,7 @@ async function iu(t) {
   n.relations = new Map(Array.from(relationships?.documentElement.children??[],item=>[item.getAttribute("Id"),item.getAttribute("Target")]));
   const preview = document.createElement("div");
   const styles = await wordPreviewStyles(o,relationships);
+  n.embedded = styles.embedded;
   n.theme = {name:styles.theme?.getAttribute("name")??"",headings:styles.themeFonts.get("major")??"",body:styles.themeFonts.get("minor")??""};
   for (const [name,color] of styles.colors) if (/^[A-Fa-f0-9]{6}$/.test(color)) n.theme[name] = color;
   n.pageNumber = {};
@@ -4587,6 +4707,7 @@ function bo(t,o={}){let u=t.tagName,s=t.classList?.contains("eyebrow")?{bold:!0,
 const wordRelationshipNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const wordPackageRelNS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const wordMimeNS = "http://schemas.openxmlformats.org/package/2006/content-types";
+const wordPictureNS = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const wordDrawingNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const wordDrawingLayoutNS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const wordDrawingSvgNS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
@@ -6549,7 +6670,12 @@ async function wordInsertTable(context,values) {
       children:Array.from({length:columns},()=>new WordLib.TableCell({children:[new Ge("")]}))
     }))
   });
-  return wordPatch(context,[table,new Ge("")],{level:"file"});
+  // File-level patches insert after the whole top-level block, including a
+  // containing table. Never send early keystrokes to an existing adjacent cell.
+  const block = wordBlock(context.paragraph);
+  const paragraphs = wordBodyParagraphs(context.xml);
+  const focusParagraph = paragraphs.findLastIndex(p=>block.contains(p))+1;
+  return {focusParagraph,blob:await wordPatch(context,[table,new Ge("")],{level:"file"})};
 }
 
 async function wordNote(context,values,kind) {
@@ -7243,7 +7369,7 @@ async function wordChartSourceRanges(zip,path,chart,series) {
     if (ranges.has(ref)) continue;
     const key = ref;
     if (!ref.includes("!")) {
-      const named = book.definedNames.model.find(item=>excelSheetReferenceKey(item.name)===excelSheetReferenceKey(ref));
+      const named = excelFindName(book,ref);
       if (named?.ranges.length!==1) throw Error(unsupported);
       [ref] = named.ranges;
     }
@@ -9190,7 +9316,8 @@ function wordDrawPosition(element,layout) {
     element.style.cssFloat = "right";
     element.style.margin = "0 0 6px 12px";
   }
-  if (h?.getAttribute("relativeFrom")==="page" && v?.getAttribute("relativeFrom")==="page" && ["front","behind"].includes(mode)) {
+  if (h?.getAttribute("relativeFrom")==="page" && v?.getAttribute("relativeFrom")==="page" &&
+      h.firstElementChild?.localName==="posOffset" && v.firstElementChild?.localName==="posOffset") {
     const x = Number(h.textContent)/9525, y = Number(v.textContent)/9525;
     if (Number.isFinite(x) && Number.isFinite(y)) {
       element.style.position = "absolute";
@@ -9211,15 +9338,42 @@ function wordPositionDrawing(layout,point) {
     child.textContent = String(value);
     node.replaceChildren(child);
   };
-  if (["front","behind"].includes(wordDrawingWrap(layout))) {
-    set("H","page","posOffset",Math.round(point.x*9525));
-    set("V","page","posOffset",Math.round(point.y*9525));
-    layout.setAttribute("locked","1");
-  } else {
-    set("H","column","align",point.right?"right":"left");
-    set("V","paragraph","posOffset",0);
-    layout.setAttribute("locked","0");
+  set("H","page","posOffset",Math.round(point.x*9525));
+  set("V","page","posOffset",Math.round(point.y*9525));
+  // Writer otherwise adds the origin of the anchor cell to page-relative offsets.
+  if (layout.getElementsByTagNameNS(wordPictureNS,"spPr").length) layout.setAttribute("layoutInCell","0");
+  layout.setAttribute("locked","1");
+}
+
+// DrawingML stores angles in 1/60000 degree, clockwise.
+function wordPictureAngle(units) {
+  return Number.isFinite(units) ? (Math.round(units)%21600000+21600000)%21600000/60000 : 0;
+}
+
+function wordPictureOrientation(image) {
+  return {angle:Number(image.dataset.rotation)||0,flipH:image.hasAttribute("data-flip-h"),flipV:image.hasAttribute("data-flip-v")};
+}
+
+function wordPictureTurn(paragraph,path,{angle,flipH,flipV}) {
+  const layout = wordDrawingAt(paragraph,path);
+  const props = layout.getElementsByTagNameNS(wordPictureNS,"spPr")[0];
+  if (!props) throw Error("Цей об’єкт не підтримує поворот.");
+  let transform = props.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
+  if (!transform) {
+    const make = name=>layout.ownerDocument.createElementNS(wordDrawingNS,"a:"+name);
+    const extent = layout.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+    transform = make("xfrm");
+    const off = make("off"), size = make("ext");
+    for (const axis of ["x","y"]) {
+      off.setAttribute(axis,"0");
+      size.setAttribute("c"+axis,extent.getAttribute("c"+axis));
+    }
+    transform.append(off,size);
+    props.prepend(transform);
   }
+  transform.setAttribute("rot",String(Math.round(angle*60000)));
+  transform.setAttribute("flipH",flipH?"1":"0");
+  transform.setAttribute("flipV",flipV?"1":"0");
 }
 
 function wordDrawRunImages(node,host,model) {
@@ -9238,6 +9392,18 @@ function wordDrawRunImages(node,host,model) {
     else wordDrawPosition(image,layout);
     const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
     wordSetPictureExtent(image,extent);
+    const props = layout?.getElementsByTagNameNS(wordPictureNS,"spPr")[0];
+    if (props) {
+      const transform = props.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
+      const rotation = Number(transform?.getAttribute("rot"));
+      image.dataset.rotation = String(wordPictureAngle(rotation));
+      for (const axis of ["H","V"]) {
+        if (["1","on","true"].includes(transform?.getAttribute("flip"+axis))) image.dataset["flip"+axis] = "";
+      }
+      const {angle,flipH,flipV} = wordPictureOrientation(image);
+      if (angle || flipH || flipV) image.style.transform = "rotate("+angle+"deg) scale("+(flipH?-1:1)+","+(flipV?-1:1)+")";
+      if (image.width && image.height) image.style.aspectRatio = image.width+" / "+image.height;
+    }
     if (layout && !wordLockedControlAncestor(layout) && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
       image.dataset.wordPicturePath = wordDrawingPath(layout);
       image.tabIndex = 0;
@@ -9455,12 +9621,35 @@ function wordPictureSelection(shell,paper,signal,actions) {
     handle.title = "Перетягніть або скористайтеся стрілками";
     frame.append(handle);
   }
+  const rotate = document.createElement("button");
+  rotate.type = "button";
+  rotate.tabIndex = -1;
+  rotate.className = "word-rotate";
+  rotate.title = "Перетягніть, щоб повернути. Shift — крок 15°";
+  rotate.setAttribute("aria-label","Повернути рисунок");
+  rotate.textContent = "↻";
+  frame.append(rotate);
   const handles = Array.from(frame.children);
+  const preview = document.createElement("img");
+  preview.className = "word-drag-preview";
+  preview.alt = "";
+  preview.hidden = true;
+  frame.prepend(preview);
   const tools = document.createElement("div");
   tools.className = "word-object-tools";
   tools.setAttribute("role","toolbar");
   tools.setAttribute("aria-label","Дії з об’єктом");
   tools.innerHTML = '<label>Обтікання <select data-object-wrap></select></label><button type="button" data-object-delete>Видалити</button>';
+  const pictureTools = document.createElement("span");
+  pictureTools.dataset.pictureTools = "";
+  pictureTools.innerHTML = '<button type="button" data-turn="-90" title="Повернути ліворуч на 90°">↶</button>'+
+    '<label>Кут <input type="number" step="any" aria-label="Кут повороту рисунка">°</label>'+
+    '<button type="button" data-turn="90" title="Повернути праворуч на 90°">↷</button>'+
+    '<button type="button" data-flip="flipH" title="Віддзеркалити по горизонталі">⇆</button>'+
+    '<button type="button" data-flip="flipV" title="Віддзеркалити по вертикалі">⇅</button>';
+  const degrees = pictureTools.querySelector("input");
+  for (const button of pictureTools.querySelectorAll("button")) button.setAttribute("aria-label",button.title);
+  tools.querySelector("[data-object-delete]").before(pictureTools);
   const wrapChoice = tools.querySelector("[data-object-wrap]");
   for (const [value,name] of Object.entries(wordWrapModes)) wrapChoice.append(new Option(name,value));
   tools.addEventListener("keydown",event=>{
@@ -9474,22 +9663,73 @@ function wordPictureSelection(shell,paper,signal,actions) {
   let move = null;
   const objectSelector = "[data-word-picture-path]";
 
+  function geometry() {
+    const rect = selected.getBoundingClientRect();
+    const zoom = actions.zoom();
+    return {cx:rect.left+rect.width/2,cy:rect.top+rect.height/2,
+      width:selected.offsetWidth*zoom,height:selected.offsetHeight*zoom,angle:wordPictureOrientation(selected).angle};
+  }
   function draw() {
     if (!selected?.isConnected) { frame.hidden = true; return; }
-    const {left,top,width,height} = selected.getBoundingClientRect();
+    const {cx,cy,width,height,angle} = geometry();
     const origin = shell.getBoundingClientRect();
-    const {factor=1,horizontal=1,vertical=1} = drag ?? {};
+    const {factor=1,dx=0,dy=0,rotation=angle} = drag ?? (move?.active?move:{});
     frame.hidden = !width || !height;
-    frame.style.left = left - origin.left + (horizontal<0 ? width*(1-factor) : 0) + "px";
-    frame.style.top = top - origin.top + (vertical<0 ? height*(1-factor) : 0) + "px";
+    frame.style.left = cx - origin.left + dx - width*factor/2 + "px";
+    frame.style.top = cy - origin.top + dy - height*factor/2 + "px";
     frame.style.width = width*factor + "px";
     frame.style.height = height*factor + "px";
-    frame.style.transform = move?.active ? "translate("+move.dx+"px,"+move.dy+"px)" : "";
+    frame.style.transform = "rotate("+rotation+"deg)";
+    if (document.activeElement!==degrees) degrees.value = String(Math.round(rotation*100)/100);
+    if (!pictureTools.hidden && (move?.active || drag)) {
+      if (preview.hidden) {
+        preview.src = selected.src;
+        preview.hidden = false;
+        selected.classList.add("word-object-moving");
+        const {flipH,flipV} = wordPictureOrientation(selected);
+        preview.style.transform = "scale("+(flipH?-1:1)+","+(flipV?-1:1)+")";
+      }
+    } else {
+      preview.hidden = true;
+      preview.removeAttribute("src");
+      if (!move?.active) selected.classList.remove("word-object-moving");
+    }
   }
+
+  function turn(value,flip) {
+    if (!selected || pictureTools.hidden || !Number.isFinite(value)) return;
+    const orientation = wordPictureOrientation(selected);
+    const angle = wordPictureAngle((value%360)*60000);
+    degrees.value = String(angle);
+    if (flip) orientation[flip] = !orientation[flip];
+    else if (orientation.angle===angle) return;
+    actions.turn(selected,{...orientation,angle});
+  }
+  pictureTools.addEventListener("click",event=>{
+    const button = event.target.closest("button");
+    if (selected && button) turn(wordPictureOrientation(selected).angle+Number(button.dataset.turn||0),button.dataset.flip);
+  },{signal});
+  degrees.addEventListener("keydown",event=>{
+    if (event.key==="Enter") { event.preventDefault(); degrees.blur(); }
+    if (event.key==="Escape" && selected) degrees.value = String(wordPictureOrientation(selected).angle);
+  },{signal});
+  degrees.addEventListener("change",()=>{
+    if (selected) turn(degrees.valueAsNumber || 0);
+  },{signal});
 
   const observer = new ResizeObserver(draw);
   function select(image) {
     observer.disconnect();
+    selected?.classList.remove("word-object-moving");
+    preview.hidden = true;
+    preview.removeAttribute("src");
+    pictureTools.hidden = rotate.hidden = !image?.hasAttribute("data-rotation");
+    if (image) {
+      const orientation = wordPictureOrientation(image);
+      for (const button of pictureTools.querySelectorAll("[data-flip]")) {
+        button.setAttribute("aria-pressed",String(orientation[button.dataset.flip]));
+      }
+    }
     selected = image;
     if(image){
       const format=ye("toolbar").querySelector(".lo-format");
@@ -9509,15 +9749,18 @@ function wordPictureSelection(shell,paper,signal,actions) {
   function clamp(factor) {
     const size = Math.max(selected.clientWidth,selected.clientHeight);
     const paragraph = selected.closest("[data-word-index]");
-    const available = paragraph ? paragraph.clientWidth/selected.clientWidth : Infinity;
+    const available = !pictureTools.hidden && drag ? paper.clientWidth/selected.clientWidth :
+      paragraph ? paragraph.clientWidth/selected.clientWidth : Infinity;
     return Math.max(12/size,Math.min(3000/size,available,factor));
   }
 
-  function commit(factor) {
+  function commit(factor,gesture) {
     if (Math.abs(factor-1)<=0.001) return;
     const natural = Number(selected.getAttribute("width"));
     const visibleScale = natural>0 ? Math.min(1,selected.clientWidth/natural) : 1;
-    actions.resize(selected,factor*visibleScale);
+    if (gesture && !pictureTools.hidden) {
+      actions.place(selected,gesture.dx,gesture.dy,factor,factor*visibleScale);
+    } else actions.resize(selected,factor*visibleScale);
   }
 
   function caretAt(x,y) {
@@ -9550,13 +9793,15 @@ function wordPictureSelection(shell,paper,signal,actions) {
     event.preventDefault();
     target.focus({preventScroll:true});
     if (selected!==target) select(target);
-    move = {id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,active:false,target};
+    const box = target.getBoundingClientRect();
+    move = {id:event.pointerId,x:event.clientX-box.left,y:event.clientY-box.top,dx:0,dy:0,active:false,target};
     target.setPointerCapture(event.pointerId);
   },{signal});
   paper.addEventListener("pointermove",event=>{
     if (!move || move.id!==event.pointerId) return;
-    move.dx = event.clientX-move.x;
-    move.dy = event.clientY-move.y;
+    const box = move.target.getBoundingClientRect();
+    move.dx = event.clientX-box.left-move.x;
+    move.dy = event.clientY-box.top-move.y;
     if (!move.active && Math.hypot(move.dx,move.dy)<5) return;
     move.active = true;
     move.target.classList.add("word-object-moving");
@@ -9564,11 +9809,17 @@ function wordPictureSelection(shell,paper,signal,actions) {
   },{signal});
   const finishMove = (event,drop)=>{
     if (!move || move.id!==event.pointerId) return;
-    const {active,target,dx,dy} = move;
+    const {active,target,x,y} = move;
+    const box = target.getBoundingClientRect();
+    const dx = event.clientX-box.left-x, dy = event.clientY-box.top-y;
     target.classList.remove("word-object-moving");
     move = null;
     draw();
     if (!active || !drop) return;
+    if (target.hasAttribute("data-rotation")) {
+      actions.place(target,dx,dy);
+      return;
+    }
     const hidden = target.style.visibility;
     target.style.visibility = "hidden";
     const range = caretAt(event.clientX,event.clientY);
@@ -9585,7 +9836,7 @@ function wordPictureSelection(shell,paper,signal,actions) {
         event.preventDefault();
         handles[0].focus();
       } else if (current>=0) {
-        const next = handles[current+(event.shiftKey?-1:1)];
+        const next = handles.filter(handle=>!handle.hidden)[current+(event.shiftKey?-1:1)];
         if (next || event.shiftKey) event.preventDefault();
         (next ?? selected).focus({preventScroll:true});
       }
@@ -9607,30 +9858,46 @@ function wordPictureSelection(shell,paper,signal,actions) {
   frame.addEventListener("keydown",event=>{
     if (!selected || !handles.includes(event.target) || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    commit(clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
+    const decrease = ["ArrowLeft","ArrowDown"].includes(event.key);
+    if (event.target===rotate) turn(wordPictureOrientation(selected).angle+(event.shiftKey?15:1)*(decrease?-1:1));
+    else commit(clamp(decrease?0.95:1.05));
   },{signal});
   frame.addEventListener("pointerdown",event=>{
     const {corner} = event.target.dataset;
-    if (!selected || !corner || event.button!==0) return;
+    if (!selected || (!corner && event.target!==rotate) || event.button!==0) return;
     event.preventDefault();
     event.target.setPointerCapture(event.pointerId);
-    const {width,height} = selected.getBoundingClientRect();
-    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,width,height,factor:1,
-      horizontal:corner.endsWith("w")?-1:1,vertical:corner.startsWith("n")?-1:1};
+    const {cx,cy,width,height,angle} = geometry();
+    const radians = angle*Math.PI/180;
+    const x = width*(corner?.endsWith("w")?-1:1), y = height*(corner?.startsWith("n")?-1:1);
+    // Project the pointer onto the rotated diagonal, holding the opposite corner fixed.
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,cx,cy,angle,factor:1,
+      vx:x*Math.cos(radians)-y*Math.sin(radians),vy:x*Math.sin(radians)+y*Math.cos(radians),
+      start:Math.atan2(event.clientY-cy,event.clientX-cx),rotating:event.target===rotate};
   },{signal});
   frame.addEventListener("pointermove",event=>{
     if (!drag || drag.id!==event.pointerId) return;
-    const {x,y,width,height,horizontal,vertical} = drag;
-    const delta = (event.clientX-x)*width*horizontal + (event.clientY-y)*height*vertical;
-    drag.factor = clamp(1+delta/(width*width+height*height));
+    const {x,y,cx,cy,angle,vx,vy,start} = drag;
+    if (drag.rotating) {
+      const delta = Math.atan2(event.clientY-cy,event.clientX-cx)-start;
+      const step = event.shiftKey?15:0.1;
+      const value = Math.round((angle+delta*180/Math.PI)/step)*step;
+      drag.rotation = Math.round(((value%360+360)%360)*10)/10;
+    } else {
+      const delta = (event.clientX-x)*vx + (event.clientY-y)*vy;
+      drag.factor = clamp(1+delta/(vx*vx+vy*vy));
+      drag.dx = vx*(drag.factor-1)/2;
+      drag.dy = vy*(drag.factor-1)/2;
+    }
     draw();
   },{signal});
   frame.addEventListener("pointerup",event=>{
     if (!drag || drag.id!==event.pointerId) return;
-    const {factor} = drag;
+    const gesture = drag;
     drag = null;
     draw();
-    commit(factor);
+    if (gesture.rotating) turn(gesture.rotation);
+    else commit(gesture.factor,gesture);
   },{signal});
   frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
   window.addEventListener("resize",draw,{signal});
@@ -10551,6 +10818,13 @@ function ou(model, options) {
   // The DOCX copy shown before the user started typing, so undo can return past typed text.
   let typingBaseline = null;
   const history = model.wordHistory ??= {undo:[],redo:[]};
+  let activeFonts = [];
+  function useFonts(embedded) {
+    for (const face of activeFonts) document.fonts.delete(face);
+    activeFonts = Array.from(embedded?.values() ?? []).flatMap(entry=>entry.loaded);
+    for (const face of activeFonts) document.fonts.add(face);
+  }
+  signal.addEventListener("abort",()=>useFonts(null));
   function objectAction(image,action) {
     if (pendingChange) {
       notify("Дочекайтеся завершення попередньої дії.",true);
@@ -10567,16 +10841,53 @@ function ou(model, options) {
     object.focus({preventScroll:true});
     pictureSelection.select(object);
   }
-  function drawingPoint(image,dx=0,dy=0) {
+  function drawingPoint(image,dx=0,dy=0,factor=1) {
     const frame = paper.getBoundingClientRect(), rect = image.getBoundingClientRect();
     const zoom = scale/100;
     const centerX = rect.left+rect.width/2+dx-frame.left;
     const centerY = rect.top+rect.height/2+dy-frame.top;
-    const x = Math.max(0,Math.min(frame.width/zoom-image.offsetWidth,centerX/zoom-image.offsetWidth/2-paper.clientLeft));
-    const y = Math.max(0,Math.min(frame.height/zoom-image.offsetHeight,centerY/zoom-image.offsetHeight/2-paper.clientTop));
-    return {x,y,right:centerX>frame.width/2};
+    const page = pageStride ? Math.max(0,Math.min(pageCount-1,Math.floor(centerY/zoom/pageStride))) : 0;
+    const axis = (center,room,size,span)=>{
+      const half = Math.min(room,span*factor)/2;
+      return Math.max(half,Math.min(room-half,center))-size*factor/2;
+    };
+    const x = axis(centerX/zoom-paper.clientLeft,paper.clientWidth,image.offsetWidth,rect.width/zoom);
+    const y = axis(centerY/zoom-paper.clientTop-page*pageStride,pageStride? pageStride-PAGE_GAP : paper.clientHeight,image.offsetHeight,rect.height/zoom);
+    return {x,y,page};
   }
   const pictureSelection = wordPictureSelection(shell,paper,signal,{
+    zoom:()=>scale/100,
+    turn:(image,orientation)=>objectAction(image,(index,path)=>perform({apply:({xml})=>{
+      wordPictureTurn(wordBodyParagraphs(xml)[index],path,orientation);
+      return {focusDrawing:{index,path}};
+    }})),
+    place:(image,dx,dy,factor=1,resize=1)=>objectAction(image,(index,path)=>{
+      const point = drawingPoint(image,dx,dy,factor);
+      const top = paper.getBoundingClientRect().top;
+      const onPage = block=>Math.floor((block.getBoundingClientRect().top-top)/(scale/100)/pageStride)===point.page;
+      // A floating picture still needs a paragraph anchor on its destination page.
+      let destination = index;
+      if (pageStride && !onPage(image.closest("[data-word-index]"))) {
+        const blocks = Array.from(paper.querySelectorAll("[data-word-index]")).filter(onPage);
+        const block = blocks.find(node=>!node.closest("td")) ?? blocks[0];
+        if (!block) return notify("На цій сторінці немає абзацу для прив’язки рисунка.",true);
+        destination = Number(block.dataset.wordIndex);
+      }
+      const mode = image.dataset.wordWrap || "front";
+      const natural = Number(image.getAttribute("width"));
+      if (factor===1 && natural>image.clientWidth) resize = image.clientWidth/natural;
+      return perform({apply:context=>{
+        const paragraph = wordBodyParagraphs(context.xml)[destination];
+        if (destination!==index) {
+          const moved = wordMoveDrawing({...context,paragraph,selection:{start:0,end:0}},index,path);
+          path = moved.focusDrawing.path;
+        }
+        wordSetDrawingWrap(paragraph,path,mode);
+        if (resize!==1) wordResizeDrawing(paragraph,path,resize);
+        wordPositionDrawing(wordDrawingAt(paragraph,path),point);
+        return {focusDrawing:{index:destination,path}};
+      }});
+    }),
     resize:(image,factor)=>objectAction(image,(index,path)=>perform({resizePicture:image.tagName==="IMG"?image:null,
       apply:({xml})=>{
         const extent = wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor);
@@ -10598,7 +10909,7 @@ function ou(model, options) {
     move:(image,range,dx,dy)=>objectAction(image,(index,path)=>{
       const mode = image.dataset.wordWrap;
       const point = drawingPoint(image,dx,dy);
-      if (mode==="front" || mode==="behind") {
+      if ((mode==="front" || mode==="behind") && point.page===drawingPoint(image).page) {
         return perform({apply:({xml})=>{
           wordPositionDrawing(wordDrawingAt(wordBodyParagraphs(xml)[index],path),point);
           return {focusDrawing:{index,path}};
@@ -10667,6 +10978,7 @@ function ou(model, options) {
     const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection],[data-word-page-push]") ? paper.cloneNode(true) : paper;
     if (clone!==paper) {
       wordRestorePagination(clone);
+      for (const image of clone.querySelectorAll("[data-fixed-page]")) image.style.translate = "";
       for (const cell of clone.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
       for (const display of clone.querySelectorAll("[data-word-preview]")) {
         if (display.matches("img[data-word-media]")) display.removeAttribute("src");
@@ -10775,6 +11087,7 @@ function ou(model, options) {
     selectedControl = null;
     pictureSelection.select(null);
     tableSelection.clear();
+    useFonts(model.imported?.embedded);
     paper.innerHTML = model.html;
     updateContents();
     for (const cell of paper.querySelectorAll("td:not(:last-child)")) {
@@ -10896,7 +11209,8 @@ function ou(model, options) {
       const view = workspace;
       const rect = block.getBoundingClientRect();
       const bounds = view.getBoundingClientRect();
-      if (!show && position.top>=bounds.top && position.top<bounds.bottom) view.scrollTop+=rect.top-position.top;
+      if (position.scrollTop!==undefined) view.scrollTop = position.scrollTop;
+      else if (!show && position.top>=bounds.top && position.top<bounds.bottom) view.scrollTop+=rect.top-position.top;
       else if (show || rect.top<bounds.top || rect.bottom>bounds.bottom) block.scrollIntoView({block:"nearest",inline:"nearest"});
       currentPage = pageAtPoint(block.getBoundingClientRect().top+1);
       showStats();
@@ -10913,15 +11227,28 @@ function ou(model, options) {
   async function perform(command,values={}) {
     if (pendingChange) throw Error("Дочекайтеся завершення попередньої дії.");
     if (command.ui) {
+      const next = wordInt(values.scale,60,160);
+      // The settings row displaces the workspace while it is open.
+      closePanel();
       const position = currentPosition();
-      scale = wordInt(values.scale,60,160);
+      if (next===scale) position.scrollTop = workspace.scrollTop;
+      scale = next;
       model.scale = scale;
       setZoom();
-      closePanel();
       restorePosition(position);
       pictureSelection.draw();
       schedulePagination();
       return;
+    }
+    // Keep an actual editing target while the asynchronous DOCX patch builds the table.
+    // Native input also handles pasted text, keyboard layouts and Backspace.
+    let firstCellInput;
+    if (command.apply===wordInsertTable) {
+      firstCellInput = document.createElement("textarea");
+      firstCellInput.setAttribute("aria-label","Введення в першу клітинку нової таблиці");
+      firstCellInput.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      shell.append(firstCellInput);
+      firstCellInput.focus({preventScroll:true});
     }
     return trackDocumentChange(async()=>{
       const anchor = currentPosition();
@@ -10932,8 +11259,7 @@ function ou(model, options) {
       const snapshot = await wordReadPackage(before);
       const context = packageContext(snapshot,anchor,index);
       context.cells = ["Видалити рядок","Видалити стовпець"].includes(command.name) ? tableSelection.selected() : null;
-      let outcome = await command.apply(context,values);
-      if (command.name==="Вставити таблицю") outcome = {focusParagraph:index+1,blob:outcome};
+      const outcome = await command.apply(context,values);
       if (signal.aborted) return;
       const output = outcome?.blob ?? outcome;
       if (!(output instanceof Blob)) wordStore(context.zip,tu,context.xml);
@@ -10942,7 +11268,6 @@ function ou(model, options) {
       if (model.html!==submittedHtml) throw Error("Текст документа змінився під час дії. Застосуйте команду ще раз.");
       if (textChangedSinceCommand && typingBaseline && typingBaseline.html!==submittedHtml) history.undo.push(typingBaseline.blob);
       history.undo.push(before);
-      while (history.undo.length>50) history.undo.shift();
       history.redo.length = 0;
       Object.assign(model,after);
       textChangedSinceCommand = false;
@@ -10969,10 +11294,13 @@ function ou(model, options) {
             document.getSelection().addRange(caret);
             selectedBlock = outcome.focusParagraph;
             restorePosition({index:outcome.focusParagraph,start:0},true);
+            if (firstCellInput?.value && editor.closest("td,th")) {
+              document.execCommand("insertText",false,firstCellInput.value);
+            }
           }
         }
       }
-    });
+    }).finally(()=>firstCellInput?.remove());
   }
 
   async function moveHistory(direction) {
@@ -11674,6 +12002,64 @@ function ou(model, options) {
       host.replaceChildren(toc);
     }
   }
+  // Drawing coordinates are relative to the sheet. A separate CSS shape keeps
+  // text out of each wrapped rectangle, even when the anchor paragraph moves.
+  function layoutDrawings(stride,top,zoom,box,computed) {
+    const images = paper.querySelectorAll("[data-fixed-page]");
+    const old = paper.querySelectorAll(":scope > [data-word-exclusion]");
+    if (!images.length && !old.length) return false;
+    const left = parseFloat(computed.paddingLeft), right = parseFloat(computed.paddingRight);
+    const width = paper.clientWidth-left-right;
+    const zones = [];
+    for (const image of images) {
+      const anchor = image.closest("[data-word-index]");
+      if (!anchor) continue;
+      const page = Math.max(0,Math.floor((anchor.getBoundingClientRect().top-box.top)/zoom/stride));
+      // A positioned table cell can be the CSS containing block instead of the sheet.
+      const parent = image.offsetParent;
+      const cell = parent && parent!==paper ? parent.getBoundingClientRect() : null;
+      const xOffset = cell ? (box.left-cell.left)/zoom+paper.clientLeft-parent.clientLeft : 0;
+      const yOffset = cell ? (box.top-cell.top)/zoom+paper.clientTop-parent.clientTop : 0;
+      image.style.translate = xOffset || yOffset || page ? xOffset+"px "+(page*stride+yOffset)+"px" : "";
+      if (["front","behind"].includes(image.dataset.wordWrap)) continue;
+      const rect = image.getBoundingClientRect();
+      const y = Math.max(0,(rect.top-box.top)/zoom-top-4);
+      const end = (rect.bottom-box.top)/zoom-top+6;
+      const x = (rect.left-box.left)/zoom-left-paper.clientLeft;
+      const x2 = x+rect.width/zoom;
+      if (end<=y || x2<=0 || x>=width) continue;
+      const full = image.dataset.wordWrap==="topBottom";
+      zones.push({y,end,left:full?width:Math.min(width,x2+12),right:full?width:Math.min(width,width-x+12)});
+    }
+    for (const item of old) item.remove();
+    // A single outline per side allows multiple pictures at different heights.
+    const groups = {left:[],right:[]};
+    for (const zone of zones) groups[zone.left<=zone.right?"left":"right"].push(zone);
+    const widest = side=>Math.max(0,...groups[side].map(zone=>zone[side]));
+    if (widest("left")+widest("right")>width) {
+      groups.left = zones;
+      groups.right = [];
+    }
+    for (const side of ["left","right"]) {
+      const items = groups[side];
+      if (!items.length) continue;
+      const w = widest(side);
+      const points = [];
+      const edge = distance=>side==="left" ? distance : w-distance;
+      for (const zone of items) {
+        const a = edge(0)+"px ", b = edge(zone[side])+"px ";
+        points.push(a+zone.y+"px",b+zone.y+"px",b+zone.end+"px",a+zone.end+"px");
+      }
+      const spacer = document.createElement("span");
+      spacer.dataset.wordPreview = "";
+      spacer.dataset.wordExclusion = "";
+      spacer.setAttribute("aria-hidden","true");
+      Object.assign(spacer.style,{cssFloat:side,width:w+"px",height:Math.max(...items.map(zone=>zone.end))+"px",
+        shapeOutside:"polygon(nonzero,"+points.join(",")+")",pointerEvents:"none",userSelect:"none"});
+      paper.prepend(spacer);
+    }
+    return !!(old.length || zones.length);
+  }
   function schedulePagination() {
     if (!paginateFrame && !signal.aborted) paginateFrame = requestAnimationFrame(paginate);
   }
@@ -11714,6 +12100,7 @@ function ou(model, options) {
       return null;
     };
     const skipped = element=>{
+      if (element.hasAttribute("data-word-exclusion")) return true;
       const style = getComputedStyle(element);
       return style.display==="none" || style.position==="absolute" || style.position==="fixed";
     };
@@ -11772,6 +12159,12 @@ function ou(model, options) {
       last = Math.max(last,local(rect.bottom));
     };
     for (const child of paper.children) place(child);
+    if (layoutDrawings(stride,top,zoom,box,computed)) {
+      wordRestorePagination(paper);
+      last = -Infinity;
+      covers.clear();
+      for (const child of paper.children) place(child);
+    }
     const count = last>-Infinity ? pageAt(last-.5)+1 : 1;
     paper.style.minHeight = count*stride-PAGE_GAP+"px";
     pageStride = stride;
@@ -11860,6 +12253,7 @@ function ou(model, options) {
       if (heading && number) number.textContent = wordPageLabel(firstNumber+pageAt(local(heading.getBoundingClientRect().top)),format);
     }
     pageGaps.replaceChildren(...parts);
+    pictureSelection.draw();
     pageObserver.takeRecords();
   }
   const pageObserver = new MutationObserver(schedulePagination);
@@ -11950,7 +12344,9 @@ function ou(model, options) {
   const spell=()=>{paper.spellcheck=!paper.querySelector("[contenteditable=true]")?.spellcheck;for(const p of paper.querySelectorAll("[contenteditable=true]"))p.spellcheck=paper.spellcheck;paper.lang="uk";toggle("spellingandgrammardialog",paper.spellcheck);notify(paper.spellcheck?"Перевірку правопису браузера ввімкнено.":"Перевірку правопису вимкнено.")};
   function formatting(){
     const css=getComputedStyle(textElement());
-    return {font:css.fontFamily.split(",")[0].replace(/["']/g,""),size:Math.round(parseFloat(css.fontSize)*1.5)/2,
+    const family = css.fontFamily.split(",")[0].replace(/["']/g,"");
+    const font = Array.from(model.imported?.embedded ?? []).find(([,entry])=>entry.family===family)?.[0] ?? family;
+    return {font,size:Math.round(parseFloat(css.fontSize)*1.5)/2,
       color:"#"+(css.color.match(/\d+/g)||[]).slice(0,3).map(v=>(+v).toString(16).padStart(2,"0")).join(""),
       bold:+css.fontWeight>=600,italic:css.fontStyle==="italic",alignment:getComputedStyle(block()||paper).textAlign};
   }
@@ -12204,7 +12600,15 @@ function ou(model, options) {
 }
 
 var Mo=mn(xo(),1);
-function xr(t){let o="";for(;t;)t--,o=String.fromCharCode(65+t%26)+o,t=Math.floor(t/26);return o}function ze(t){let o=t.toUpperCase().trim().match(/^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/);if(!o)return null;let u=[...o[1]].reduce((r,n)=>r*26+n.charCodeAt(0)-64,0),s=Number(o[2]);return s<=1048576&&u<=16384?{row:s,col:u}:null}function Or(t){let[o,u=o]=(t??"").split(":"),s=ze(o),r=ze(u);return!s||!r?null:{top:s.row,left:s.col,bottom:r.row,right:r.col,master:`${xr(s.col)}${s.row}`}}var Ci=mn(cu(),1);var Vg=["FFFFFF","000000","EEECE1","1F497D","4F81BD","C0504D","9BBB59","8064A2","4BACC6","F79646","0000FF","800080"],Gg="000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 800000 008000 000080 808000 800080 008080 C0C0C0 808080 9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF 000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF 00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 003366 339966 003300 333300 993300 993366 333399 333333 000000 FFFFFF".split(" ");function ko(t,o){let u=t?.argb??o?.themeColors[t?.theme]??Vg[t?.theme]??o?.indexedColors[t?.indexed]??Gg[t?.indexed];if(!/^(?:[\da-f]{2})?[\da-f]{6}$/i.test(u??""))return"";let s=Math.max(-1,Math.min(1,Number(t.tint)||0)),r=u.slice(-6);if(!s)return"#"+r;let n=r.match(/../g).map(a=>parseInt(a,16)/255),i=Math.min(...n),l=(Math.max(...n)+i)/2,h=s<0?l*(1+s):l+(1-l)*s,c=l<=.5?Math.min(h,1-h)/(l||1):Math.min(h,1-h)/(1-l||1);return"#"+n.map(a=>Math.round((h+(a-l)*c)*255).toString(16).padStart(2,"0")).join("")}function Ai(t){if(!t)return null;let o=t.value;return o&&typeof o=="object"&&("formula"in o||"sharedFormula"in o)?(o.shareType==="array"?t.result??null:excelFormulaResult(t)):o}function So(t){return t==null?"":t instanceof Date?t.toISOString().slice(0,10):typeof t=="boolean"?t?"TRUE":"FALSE":typeof t!="object"?String(t):t.text??t.error??t.richText?.map(o=>o.text).join("")??""}function Wr(t){return t.formula?"="+t.formula:So(Ai(t))}function du(t,o){let u=t.getTime()/864e5+(o?24107:25569);return!o&&u<61?u-1:u}function fu(t,o=!1){let u=t.trim();if(t==="")return null;if(u.startsWith("=")&&u.length>1)return{formula:u.slice(1)};if(/^-?(?:0|[1-9]\d*)(?:[.,]\d+)?(?:e[+-]?\d+)?$/i.test(u)){let s=Number(u.replace(",","."));if(Number.isFinite(s))return s}if(/^(true|false)$/i.test(u))return u.toLowerCase()==="true";if(o!==null&&/^\d{4}-\d{2}-\d{2}$/.test(u)){let s=new Date(u+"T00:00:00Z");if(Number.isFinite(s.getTime())&&So(s)===u)return du(s,o)}return t}function Xg(t,o,u){let s=So(t),r=o||(t instanceof Date?"yyyy-mm-dd":"");if(!r||!["number","string"].includes(typeof t)&&!(t instanceof Date))return s;let n=t instanceof Date?du(t,u):t;try{return Ci.default.format(r,n,{date1904:u})}catch{let i=r.replace(/"[^"]*"|\\.|\[[^\]]*\]|([dmy])\.(?=[dmy])/gi,(e,l)=>l?l+'"."':e);if(i!==r&&ln(r))try{return Ci.default.format(i,n,{date1904:u})}catch{}return s}}function ln(t){return!!(t&&Ci.default.is_date(t))}function uu(t,o,u){t.fontWeight=o.bold?"700":"",t.fontStyle=o.italic?"italic":"",t.textDecoration=[o.underline&&"underline",o.strike&&"line-through"].filter(Boolean).join(" "),t.color=ko(o.color,u),t.fontSize=o.size?`${o.size}pt`:"",t.fontFamily=o.name?`${JSON.stringify(o.name)}, Arial, sans-serif`:"",t.verticalAlign={superscript:"super",subscript:"sub"}[o.vertAlign]??""}function qg(t,o){if(!t?.style)return"";let u=ko(t.color,o)||"#252525";if(t.style==="double")return"3px double "+u;let s=t.style==="thick"?3:t.style.startsWith("medium")?2:1,r=/dash/i.test(t.style)?"dashed":t.style==="dotted"?"dotted":"solid";return`${s}px ${r} ${u}`}function Kg(t,o,u){let s=t?.trim().replace(/^=/,"");if(s===void 0)return;if(/^-?\d+(?:\.\d+)?$/.test(s))return Number(s);if(/^"(?:[^"]|"")*"$/.test(s))return s.slice(1,-1).replaceAll('""','"');let r=s.match(/^INDIRECT\("((?:[^"]|"")*)"\)$/i),i=(r?r[1].replaceAll('""','"'):s).match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?(\$?[A-Z]{1,3}\$?\d+)$/i);if(!i||!ze(i[3]))return;let e=i[1]?.replaceAll("''","'")??i[2];return Ai((e?u.getWorksheet(e):o)?.findCell(i[3].replaceAll("$","").toUpperCase())?.master)}function hu(t,o,u,s){if(t==null||u===null||u===void 0)return!1;let r=typeof t=="string"?t.toLowerCase():t,n=typeof u=="string"?u.toLowerCase():u;switch(o){case"equal":case"=":return r===n;case"notEqual":case"<>":return r!==n;case"greaterThan":case">":return r>n;case"greaterThanOrEqual":case">=":return r>=n;case"lessThan":case"<":return r<n;case"lessThanOrEqual":case"<=":return r<=n;case"between":return s!==void 0&&r>=n&&r<=s;case"notBetween":return s!==void 0&&(r<n||r>s);default:return!1}}function pu(t){return(t.conditionalFormattings??[]).flatMap(o=>{let u=o.ref.split(/\s+/).map(Or).filter(Boolean);return o.rules.filter(s=>s.style&&["cellIs","expression"].includes(s.type)).map(s=>({rule:s,ranges:u,expression:s.type==="expression"?s.formulae?.[0]?.match(/^\s*=?\s*(INDIRECT\("(?:[^"]|"")*"\)|\$?[A-Z]{1,3}\$?\d+)\s*(<>|>=|<=|=|<|>)\s*(.+)$/i):null}))}).sort((o,u)=>u.rule.priority-o.rule.priority)}function Zg(t,o,u,s){let r={...t.style},n=ze(t.address);for(let{rule:i,ranges:e,expression:l}of s){if(!e.some(a=>n.row>=a.top&&n.row<=a.bottom&&n.col>=a.left&&n.col<=a.right))continue;let h=a=>Kg(a,o,u.book);if(i.type==="cellIs"?hu(Ai(t),i.operator,h(i.formulae?.[0]),h(i.formulae?.[1])):l&&hu(h(l[1]),l[2],h(l[3]))){for(let a of["font","alignment","border"])i.style[a]&&(r[a]={...r[a],...i.style[a]});for(let a of["fill","numFmt"])i.style[a]&&(r[a]=i.style[a])}}return r}function mu(t,o,u,s,r){let n=Zg(o,u,s,r),i=Ai(o),e=document.createElement("div");e.className="cell-content";let l=Number(t.dataset.height);e.style.maxHeight=`${Math.max(1,l-1)}px`;let h=s.package;uu(e.style,n.font??{},h);let c=n.alignment??{},a=c.horizontal;t.style.textAlign={left:"left",center:"center",centerContinuous:"center",right:"right",justify:"justify",distributed:"justify",fill:"left"}[a]??(typeof i=="number"||i instanceof Date?"right":typeof i=="boolean"||i?.error?"center":"left"),t.style.verticalAlign={top:"top",bottom:"bottom",middle:"middle",justify:"middle",distributed:"middle"}[c.vertical]??"bottom",e.style.whiteSpace=c.wrapText?"pre-wrap":"nowrap",c.wrapText&&(e.style.overflowWrap="anywhere"),e.style.writingMode=c.textRotation==="vertical"?"vertical-rl":"";e.style.textOrientation=c.textRotation==="vertical"?"upright":"";e.style.textIndent=c.indent?`${c.indent*9}px`:"";let f=c.shrinkToFit&&!c.wrapText;f&&e.classList.add("cell-shrink"),(c.readingOrder==="rtl"||c.readingOrder==="ltr")&&(e.dir=c.readingOrder),t.style.backgroundColor=n.fill?.pattern==="solid"?ko(n.fill.fgColor??n.fill.bgColor,h):"";for(let p of["top","bottom","left","right"])t.style.setProperty("border-"+p,qg(n.border?.[p],h));if(i?.richText)for(let p of i.richText){let d=document.createElement("span");p.font&&uu(d.style,{...n.font,...p.font},h),d.textContent=p.text,e.append(d)}else e.textContent=Xg(i,n.numFmt,s.book.properties.date1904);if(t.title=e.textContent,t.replaceChildren(e),f&&e.isConnected&&e.clientWidth){let p=parseFloat(getComputedStyle(e).fontSize),d=e.clientWidth/e.scrollWidth;d<1&&(e.style.fontSize=`${Math.max(7,p*d)}px`)}}var Ri=mn(go(),1),wu=mn(xo(),1);var yu="http://schemas.openxmlformats.org/spreadsheetml/2006/main",Oi="http://schemas.openxmlformats.org/officeDocument/2006/relationships";var Yg="http://www.w3.org/XML/1998/namespace",Mi="xl/workbook.xml",Eo="xl/_rels/workbook.xml.rels",gu="[Content_Types].xml",pe=(t,o)=>Array.from(t?.children??[]).find(u=>u.localName===o),De=(t,o)=>Array.from(t?.children??[]).filter(u=>u.localName===o);function se(t,o,u={},s=null){let r=t.prefix?`${t.prefix}:`:"",n=t.ownerDocument.createElementNS(t.namespaceURI,r+o);for(let[i,e]of Object.entries(u))n.setAttribute(i,e);return t.insertBefore(n,s),n}async function tr(t,o){let u=t.file(o);if(!u)throw new Error("Missing XLSX part");let s=new DOMParser().parseFromString(await u.async("string"),"application/xml");if(s.querySelector("parsererror"))throw new Error("Invalid XLSX XML");return s.documentElement}function cn(t,o,u){t.file(o,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+new XMLSerializer().serializeToString(u))}function To(t){if(!t||t.getAttribute("TargetMode")==="External")return null;let o=t.getAttribute("Target");if(!o)return null;let u=new URL(o,"https://xlsx.invalid/"+Mi);return u.origin==="https://xlsx.invalid"?decodeURI(u.pathname.slice(1)):null}function Jg(t,o){let u=new Map(De(o,"Relationship").map(s=>[s.getAttribute("Id"),s]));return new Map(De(pe(t,"sheets"),"sheet").map(s=>[s.getAttribute("name"),To(u.get(s.getAttributeNS(Oi,"id")))]))}async function xu(t){let o=await Ri.default.loadAsync(t),[u,s]=await Promise.all([tr(o,Mi),tr(o,Eo)]),r=f=>De(s,"Relationship").find(p=>p.getAttribute("Type")===Oi+"/"+f),n=To(r("theme")),i=To(r("styles")),l=(n?await tr(o,n):null)?.getElementsByTagNameNS("*","clrScheme")[0],h=["lt1","dk1","lt2","dk2","accent1","accent2","accent3","accent4","accent5","accent6","hlink","folHlink"].map(f=>{let p=pe(l,f)?.firstElementChild;return p?.getAttribute("lastClr")??p?.getAttribute("val")}),c=i?await tr(o,i):null,a=De(pe(pe(c,"colors"),"indexedColors"),"rgbColor").map(f=>f.getAttribute("rgb"));return{buffer:t,stylesPath:i,themeColors:h,indexedColors:a,changes:new Map,layouts:new Map,sheetPaths:Jg(u,s)}}function Bn(t,o,u,s){if(!t.package)return;let{changes:r}=t.package;r.has(o.id)||r.set(o.id,new Map);let n=r.get(o.id),i=n.get(u.address);n.set(u.address,{...i,...s,font:{...i?.font,...s.font}})}function _u(t,o,u){if(!t.package||!(u.merges.length||u.heights.size||u.widths.size))return;let s=t.package.layouts.get(o.id);t.package.layouts.set(o.id,{merges:new Set([...s?.merges??[],...u.merges]),heights:new Map([...s?.heights??[],...u.heights]),widths:new Map([...s?.widths??[],...u.widths])})}function Qg(t,o){for(let s of Array.from(t.children))["f","v","is"].includes(s.localName)&&s.remove();t.removeAttribute("t");let u=pe(t,"extLst")??null;if(o!=null)if(typeof o=="number")se(t,"v",{},u).textContent=String(o);else if(typeof o=="boolean")t.setAttribute("t","b"),se(t,"v",{},u).textContent=o?"1":"0";else if(o instanceof Date)t.setAttribute("t","d"),se(t,"v",{},u).textContent=o.toISOString();else if(typeof o.formula=="string")se(t,"f",{},u).textContent=o.formula;else if(typeof o.error=="string")t.setAttribute("t","e"),se(t,"v",{},u).textContent=o.error;else{t.setAttribute("t","inlineStr");let s=se(se(t,"is",{},u),"t");s.setAttributeNS(Yg,"xml:space","preserve"),s.textContent=String(o)}}function tb(t,o,u,s){let r=pe(t,"fonts"),n=pe(t,"cellXfs"),i=n?.children[o],e=r?.children[Number(i?.getAttribute("fontId")??0)];if(!i||!e)throw new Error("Missing XLSX base font");let l=[o,u.bold,u.italic].join(":");if(s.has(l))return s.get(l);let h=e.cloneNode(!0);for(let[f,p]of[["bold","b"],["italic","i"]]){if(u[f]===void 0)continue;(pe(h,p)??se(h,p)).setAttribute("val",u[f]?"1":"0")}let c=i.cloneNode(!0);c.setAttribute("fontId",r.children.length),c.setAttribute("applyFont","1");let a=n.children.length;return n.append(c),r.append(h),n.setAttribute("count",n.children.length),r.setAttribute("count",r.children.length),s.set(l,a),a}async function eb(t){let o=new wu.default.Workbook,u=o.addWorksheet("Styles"),s=new Map,r=new Map;for(let[l,h]of t.package.changes)for(let[c,a]of h){if(!a.style)continue;let f=t.book.getWorksheet(l).getCell(c).style,p=JSON.stringify(f);if(!r.has(p)){let d=u.getCell(r.size+1,1);d.style=f,d.value=0,r.set(p,d.address)}s.set(`${l}:${c}`,r.get(p))}if(!s.size)return null;let n=await Ri.default.loadAsync(await excelWriteWorkbook(o)),i=await tr(n,"xl/worksheets/sheet1.xml"),e=new Map(De(pe(i,"sheetData"),"row").flatMap(l=>De(l,"c").map(h=>[h.getAttribute("r"),Number(h.getAttribute("s")??0)])));return{styles:await tr(n,"xl/styles.xml"),addresses:s,settings:e,refs:new Map}}function bu(t,o){let u=t.children.length;return t.append(t.ownerDocument.importNode(o,!0)),t.setAttribute("count",t.children.length),u}function rb(t,o,u,s){let{styles:r,addresses:n,settings:i,refs:e}=o,l=i.get(n.get(`${u}:${s}`)),h=`xf:${l}`;if(e.has(h))return e.get(h);let a=pe(r,"cellXfs").children[l].cloneNode(!0);for(let[d,g,m]of[["fontId","fonts","applyFont"],["fillId","fills","applyFill"],["borderId","borders","applyBorder"]]){let w=Number(a.getAttribute(d)??0),_=`${g}:${w}`;e.has(_)||e.set(_,bu(pe(t,g),pe(r,g).children[w])),a.setAttribute(d,e.get(_)),a.setAttribute(m,"1")}let f=Number(a.getAttribute("numFmtId"));if(f>=164){let d=`number:${f}`;if(!e.has(d)){let g=De(pe(r,"numFmts"),"numFmt").find(N=>Number(N.getAttribute("numFmtId"))===f)?.getAttribute("formatCode"),m=pe(t,"numFmts")??se(t,"numFmts",{},t.firstElementChild),w=De(m,"numFmt"),_=w.find(N=>N.getAttribute("formatCode")===g),C=_?Number(_.getAttribute("numFmtId")):w.reduce((N,B)=>Math.max(N,Number(B.getAttribute("numFmtId"))),163)+1;_||se(m,"numFmt",{numFmtId:C,formatCode:g}),m.setAttribute("count",m.children.length),e.set(d,C)}a.setAttribute("numFmtId",e.get(d))}a.setAttribute("applyNumberFormat","1"),a.setAttribute("xfId","0");let p=bu(pe(t,"cellXfs"),a);return e.set(h,p),p}function ku(t,o,u){if(u.has(o))return u.get(o);let s=pe(t,"sheetData"),r=De(s,"row").find(i=>Number(i.getAttribute("r"))>o),n=se(s,"row",{r:o},r);return u.set(o,n),n}function nb(t,o,u){if(o){for(let[s,r]of o.heights){let n=ku(t,s,u);n.setAttribute("ht",r),n.setAttribute("customHeight","1")}if(o.widths.size){let s=pe(t,"cols")??se(t,"cols",{},pe(t,"sheetData"));for(let[r,n]of o.widths){let i=De(s,"col").find(e=>Number(e.getAttribute("max"))>=r);if(!i||Number(i.getAttribute("min"))>r)i=se(s,"col",{min:r,max:r},i);else{let e=Number(i.getAttribute("min")),l=Number(i.getAttribute("max"));if(e<r){let h=i.cloneNode(!0);h.setAttribute("max",r-1),s.insertBefore(h,i)}if(l>r){let h=i.cloneNode(!0);h.setAttribute("min",r+1),s.insertBefore(h,i.nextSibling)}i.setAttribute("min",r),i.setAttribute("max",r)}i.setAttribute("width",n),i.setAttribute("customWidth","1")}}if(o.merges.size){let s=Array.from(t.children).find(n=>["phoneticPr","conditionalFormatting","dataValidations","hyperlinks","printOptions","pageMargins","pageSetup","headerFooter","rowBreaks","colBreaks","customProperties","cellWatches","ignoredErrors","smartTags","drawing","legacyDrawing","legacyDrawingHF","picture","oleObjects","controls","webPublishItems","tableParts","extLst"].includes(n.localName)),r=pe(t,"mergeCells")??se(t,"mergeCells",{},s);for(let n of o.merges)se(r,"mergeCell",{ref:n});r.setAttribute("count",r.children.length)}}}function ib(t,o,u,s,r){let n=ku(t,u.row,s);r.has(n)||r.set(n,new Map(De(n,"c").map(a=>[a.getAttribute("r"),a])));let i=r.get(n);if(i.has(o))return{node:i.get(o),row:n};let e=Array.from(n.children).find(a=>a.localName!=="c"||ze(a.getAttribute("r"))?.col>u.col),l=se(n,"c",{r:o},e);n.removeAttribute("spans"),i.set(o,l);let h=pe(t,"dimension"),c=Or(h?.getAttribute("ref"));if(c){let a=`${xr(Math.min(c.left,u.col))}${Math.min(c.top,u.row)}`,f=`${xr(Math.max(c.right,u.col))}${Math.max(c.bottom,u.row)}`;h.setAttribute("ref",a===f?a:a+":"+f)}return{node:l,row:n}}function vu(t,o,u,s,r,n,i){let e=new Map(De(pe(t,"sheetData"),"row").map(h=>[Number(h.getAttribute("r")),h])),l=new Map;nb(t,i,e);for(let[h,c]of s??[]){let a=ze(h),{node:f,row:p}=ib(t,h,a,e,l);if(c.value){let d=u.getCell(h);Qg(f,d.master===d?d.value:null)}else if(c.expanded!==void 0){let d=pe(f,"f");if(d){for(let g of["t","si","ref"])d.removeAttribute(g);d.textContent=c.expanded}}if(c.style)f.setAttribute("s",rb(o,n,u.id,h));else if(Object.keys(c.font).length){let d=De(pe(t,"cols"),"col").find(m=>Number(m.getAttribute("min"))<=a.col&&Number(m.getAttribute("max"))>=a.col),g=Number(f.getAttribute("s")??p.getAttribute("s")??d?.getAttribute("style")??0);f.setAttribute("s",tb(o,g,c.font,r))}}}function Su(t,o,u){let s=new Set(De(t,"Relationship").map(i=>i.getAttribute("Id"))),r=1;for(;s.has(`rId${r}`);)r++;let n=`rId${r}`;return se(t,"Relationship",{Id:n,Type:Oi+"/"+o,Target:u}),n}function sb(t,o,u,s,r){let n=pe(o,"sheets"),i=new Set(De(n,"sheet").map(p=>Number(p.getAttribute("sheetId")))),e=r.id;for(;i.has(e);)e++;let l=e;for(;t.file(`xl/worksheets/sheet${l}.xml`);)l++;let h=`worksheets/sheet${l}.xml`,c="xl/"+h,a=Su(u,"worksheet",h);se(n,"sheet",{name:r.name,sheetId:e}).setAttributeNS(Oi,"r:id",a),se(s,"Override",{PartName:"/"+c,ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"});let f=document.implementation.createDocument(yu,"worksheet").documentElement;return se(f,"sheetData"),{worksheet:f,partName:c}}function ob(t,o){Su(t,"styles","styles.xml"),se(o,"Override",{PartName:"/xl/styles.xml",ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"});let u=document.implementation.createDocument(yu,"styleSheet").documentElement;se(se(u,"fonts",{count:1}),"font");let s=se(u,"fills",{count:2});for(let n of["none","gray125"])se(se(s,"fill"),"patternFill",{patternType:n});se(se(u,"borders",{count:1}),"border");let r={numFmtId:0,fontId:0,fillId:0,borderId:0};return se(se(u,"cellStyleXfs",{count:1}),"xf",r),se(se(u,"cellXfs",{count:1}),"xf",{...r,xfId:0}),u}async function Eu(t){let o=t.package,u=await Ri.default.loadAsync(o.buffer),s=new Map,r=t.book.worksheets.filter(p=>!o.sheetPaths.has(p.name)),n=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.style||Object.keys(d.font).length)),i=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.value));if(!r.length&&!o.changes.size&&!o.layouts.size)return o.buffer;let e=n?await eb(t):null,l=await tr(u,Mi),h=r.length>0||n&&!o.stylesPath,c=h?await tr(u,Eo):null,a=h?await tr(u,gu):null,f=n?o.stylesPath?await tr(u,o.stylesPath):ob(c,a):null;for(let p of t.book.worksheets){let d=o.changes.get(p.id),g=o.layouts.get(p.id),m=o.sheetPaths.get(p.name);if(o.sheetPaths.has(p.name)){if(!d?.size&&!g)continue;let w=await tr(u,m);vu(w,f,p,d,s,e,g),cn(u,m,w)}else{let{worksheet:w,partName:_}=sb(u,l,c,a,p);(d?.size||g)&&vu(w,f,p,d,s,e,g),cn(u,_,w)}}if(f&&cn(u,o.stylesPath??"xl/styles.xml",f),h&&(cn(u,Eo,c),cn(u,gu,a)),r.length||i){if(i){let p=Array.from(l.children).find(g=>["oleSize","customWorkbookViews","pivotCaches","smartTagPr","smartTagTypes","webPublishing","fileRecoveryPr","webPublishObjects","extLst"].includes(g.localName)),d=pe(l,"calcPr")??se(l,"calcPr",{},p);d.setAttribute("fullCalcOnLoad","1"),d.setAttribute("forceFullCalc","1")}cn(u,Mi,l)}return u.generateAsync({type:"uint8array",compression:"DEFLATE"})}function Vr(t){let o=/^(\d+(?:\.\d+)?)(px|pt|in|cm|mm)?$/i.exec(t?.trim()??"");if(o)return Number(o[1])*({pt:4/3,in:96,cm:96/2.54,mm:96/25.4}[o[2]?.toLowerCase()]??1)}function ab(t){let o=/(?:^|;)\s*mso-number-format\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;]+)/i.exec(t??"");if(o)return o[1].trim().replace(/^(["'])(.*)\1$/s,"$2").replace(/\\([0-9a-f]{1,6})\s?/gi,(u,s)=>{let r=parseInt(s,16);return r<=1114111?String.fromCodePoint(r):""}).replace(/\\([^\da-f])/gi,"$1")}function lb(t){let o=[];for(let r of t.querySelectorAll("style"))for(let[,n,i]of r.textContent.matchAll(/([^{}]+)\{([^{}]*)\}/g)){let e=n.replace(/\/\*[\s\S]*?\*\//g,"").trim();if(!/^[\w.\s,#>+~:*\[\]="'-]+$/.test(e))continue;let l=(e.match(/[.#[:]/g)??[]).length;o.push({selector:e,declarations:i,rank:l})}o.sort((r,n)=>r.rank-n.rank);let u=document.createElement("span").style,s=new WeakMap;return function(n){if(s.has(n))return s.get(n);let e=[...o.filter(h=>{try{return n.matches(h.selector)}catch{return!1}}).map(h=>h.declarations),n.getAttribute("style")].filter(Boolean).join(";");u.cssText=e;let l={};for(let h of["font-family","font-size","font-style","font-weight","text-decoration-line","text-decoration","color","background-color","text-align","vertical-align","white-space","width","height","border-top","border-right","border-bottom","border-left"])l[h]=u.getPropertyValue(h);return l.mask=ab(e),s.set(n,l),l}}function cb(){let t=document.createElement("canvas").getContext("2d"),o=new Map;return function(s){let r=s?.trim();if(!r||r.toLowerCase()==="transparent")return;if(o.has(r))return o.get(r);t.fillStyle="#010203",t.fillStyle=r;let n=t.fillStyle,i=n==="#010203"&&!CSS.supports("color",r)?void 0:n.match(/^#([0-9a-f]{6})$/i)?.[1],e=i?{argb:("FF"+i).toUpperCase()}:void 0;return o.set(r,e),e}}function Tu(t){let o="";for(let u of t.childNodes)u.nodeType===Node.TEXT_NODE?o+=u.data:u.nodeType===Node.ELEMENT_NODE&&(u.tagName==="BR"?o+=`
+function xr(t){let o="";for(;t;)t--,o=String.fromCharCode(65+t%26)+o,t=Math.floor(t/26);return o}function ze(t){let o=t.toUpperCase().trim().match(/^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/);if(!o)return null;let u=[...o[1]].reduce((r,n)=>r*26+n.charCodeAt(0)-64,0),s=Number(o[2]);return s<=1048576&&u<=16384?{row:s,col:u}:null}function Or(t){let[o,u=o]=(t??"").split(":"),s=ze(o),r=ze(u);return!s||!r?null:{top:s.row,left:s.col,bottom:r.row,right:r.col,master:`${xr(s.col)}${s.row}`}}var Ci=mn(cu(),1);var Vg=["FFFFFF","000000","EEECE1","1F497D","4F81BD","C0504D","9BBB59","8064A2","4BACC6","F79646","0000FF","800080"],Gg="000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 800000 008000 000080 808000 800080 008080 C0C0C0 808080 9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF 000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF 00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 003366 339966 003300 333300 993300 993366 333399 333333 000000 FFFFFF".split(" ");function ko(t,o){let u=t?.argb??o?.themeColors[t?.theme]??Vg[t?.theme]??o?.indexedColors[t?.indexed]??Gg[t?.indexed];if(!/^(?:[\da-f]{2})?[\da-f]{6}$/i.test(u??""))return"";let s=Math.max(-1,Math.min(1,Number(t.tint)||0)),r=u.slice(-6);if(!s)return"#"+r;let n=r.match(/../g).map(a=>parseInt(a,16)/255),i=Math.min(...n),l=(Math.max(...n)+i)/2,h=s<0?l*(1+s):l+(1-l)*s,c=l<=.5?Math.min(h,1-h)/(l||1):Math.min(h,1-h)/(1-l||1);return"#"+n.map(a=>Math.round((h+(a-l)*c)*255).toString(16).padStart(2,"0")).join("")}function Ai(t){if(!t)return null;let o=t.value;return o&&typeof o=="object"&&("formula"in o||"sharedFormula"in o)?(o.shareType==="array"?t.result??null:excelFormulaResult(t)):o}function So(t){return t==null?"":t instanceof Date?t.toISOString().slice(0,10):typeof t=="boolean"?t?"TRUE":"FALSE":typeof t!="object"?String(t):t.text??t.error??t.richText?.map(o=>o.text).join("")??""}function Wr(t){return t.formula?"="+t.formula:So(Ai(t))}function du(t,o){let u=t.getTime()/864e5+(o?24107:25569);return!o&&u<61?u-1:u}function fu(t,o=!1){let u=t.trim();if(t==="")return null;if(u.startsWith("=")&&u.length>1)return{formula:u.slice(1)};if(/^-?(?:0|[1-9]\d*)(?:[.,]\d+)?(?:e[+-]?\d+)?$/i.test(u)){let s=Number(u.replace(",","."));if(Number.isFinite(s))return s}if(/^(true|false)$/i.test(u))return u.toLowerCase()==="true";if(o!==null&&/^\d{4}-\d{2}-\d{2}$/.test(u)){let s=new Date(u+"T00:00:00Z");if(Number.isFinite(s.getTime())&&So(s)===u)return du(s,o)}return t}function Xg(t,o,u){let s=So(t),r=o||(t instanceof Date?"yyyy-mm-dd":"");if(!r||!["number","string"].includes(typeof t)&&!(t instanceof Date))return s;let n=t instanceof Date?du(t,u):t;try{return Ci.default.format(r,n,{date1904:u})}catch{let i=r.replace(/"[^"]*"|\\.|\[[^\]]*\]|([dmy])\.(?=[dmy])/gi,(e,l)=>l?l+'"."':e);if(i!==r&&ln(r))try{return Ci.default.format(i,n,{date1904:u})}catch{}return s}}function ln(t){return!!(t&&Ci.default.is_date(t))}function uu(t,o,u){t.fontWeight=o.bold?"700":"",t.fontStyle=o.italic?"italic":"",t.textDecoration=[o.underline&&"underline",o.strike&&"line-through"].filter(Boolean).join(" "),t.color=ko(o.color,u),t.fontSize=o.size?`${o.size}pt`:"",t.fontFamily=o.name?`${JSON.stringify(o.name)}, Arial, sans-serif`:"",t.verticalAlign={superscript:"super",subscript:"sub"}[o.vertAlign]??""}function qg(t,o){if(!t?.style)return"";let u=ko(t.color,o)||"#252525";if(t.style==="double")return"3px double "+u;let s=t.style==="thick"?3:t.style.startsWith("medium")?2:1,r=/dash/i.test(t.style)?"dashed":t.style==="dotted"?"dotted":"solid";return`${s}px ${r} ${u}`}function Kg(t,o,u){let s=t?.trim().replace(/^=/,"");if(s===void 0)return;if(/^-?\d+(?:\.\d+)?$/.test(s))return Number(s);if(/^"(?:[^"]|"")*"$/.test(s))return s.slice(1,-1).replaceAll('""','"');let r=s.match(/^INDIRECT\("((?:[^"]|"")*)"\)$/i),i=(r?r[1].replaceAll('""','"'):s).match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?(\$?[A-Z]{1,3}\$?\d+)$/i);if(!i||!ze(i[3]))return;let e=i[1]?.replaceAll("''","'")??i[2];return Ai((e?u.getWorksheet(e):o)?.findCell(i[3].replaceAll("$","").toUpperCase())?.master)}function hu(t,o,u,s){if(t==null||u===null||u===void 0)return!1;let r=typeof t=="string"?t.toLowerCase():t,n=typeof u=="string"?u.toLowerCase():u;switch(o){case"equal":case"=":return r===n;case"notEqual":case"<>":return r!==n;case"greaterThan":case">":return r>n;case"greaterThanOrEqual":case">=":return r>=n;case"lessThan":case"<":return r<n;case"lessThanOrEqual":case"<=":return r<=n;case"between":return s!==void 0&&r>=n&&r<=s;case"notBetween":return s!==void 0&&(r<n||r>s);default:return!1}}function pu(t){return(t.conditionalFormattings??[]).flatMap(o=>{let u=o.ref.split(/\s+/).map(Or).filter(Boolean);return o.rules.filter(s=>s.style&&["cellIs","expression"].includes(s.type)).map(s=>({rule:s,ranges:u,expression:s.type==="expression"?s.formulae?.[0]?.match(/^\s*=?\s*(INDIRECT\("(?:[^"]|"")*"\)|\$?[A-Z]{1,3}\$?\d+)\s*(<>|>=|<=|=|<|>)\s*(.+)$/i):null}))}).sort((o,u)=>u.rule.priority-o.rule.priority)}function Zg(t,o,u,s){let r={...t.style},n=ze(t.address);for(let{rule:i,ranges:e,expression:l}of s){if(!e.some(a=>n.row>=a.top&&n.row<=a.bottom&&n.col>=a.left&&n.col<=a.right))continue;let h=a=>Kg(a,o,u.book);if(i.type==="cellIs"?hu(Ai(t),i.operator,h(i.formulae?.[0]),h(i.formulae?.[1])):l&&hu(h(l[1]),l[2],h(l[3]))){for(let a of["font","alignment","border"])i.style[a]&&(r[a]={...r[a],...i.style[a]});for(let a of["fill","numFmt"])i.style[a]&&(r[a]=i.style[a])}}return r}function mu(t,o,u,s,r){let n=Zg(o,u,s,r),i=Ai(o),e=document.createElement("div");e.className="cell-content";let l=Number(t.dataset.height);e.style.maxHeight=`${Math.max(1,l-1)}px`;let h=s.package;uu(e.style,n.font??{},h);let c=n.alignment??{},a=c.horizontal;t.style.textAlign={left:"left",center:"center",centerContinuous:"center",right:"right",justify:"justify",distributed:"justify",fill:"left"}[a]??(typeof i=="number"||i instanceof Date?"right":typeof i=="boolean"||i?.error?"center":"left"),t.style.verticalAlign={top:"top",bottom:"bottom",middle:"middle",justify:"middle",distributed:"middle"}[c.vertical]??"bottom",e.style.whiteSpace=c.wrapText?"pre-wrap":"nowrap",c.wrapText&&(e.style.overflowWrap="anywhere"),e.style.writingMode=c.textRotation==="vertical"?"vertical-rl":"";e.style.textOrientation=c.textRotation==="vertical"?"upright":"";e.style.textIndent=c.indent?`${c.indent*9}px`:"";let f=c.shrinkToFit&&!c.wrapText;f&&e.classList.add("cell-shrink"),(c.readingOrder==="rtl"||c.readingOrder==="ltr")&&(e.dir=c.readingOrder),t.style.backgroundColor=n.fill?.pattern==="solid"?ko(n.fill.fgColor??n.fill.bgColor,h):"";for(let p of["top","bottom","left","right"])t.style.setProperty("border-"+p,qg(n.border?.[p],h));if(i?.hyperlink && /^(?:https?:\/\/|mailto:|#)/i.test(i.hyperlink)){
+    const link=document.createElement("a");
+    link.textContent=i.text||i.hyperlink;
+    link.title=i.tooltip||i.hyperlink;
+    link.href=i.hyperlink;
+    if(!i.hyperlink.startsWith("#")) {link.target="_blank";link.rel="noopener noreferrer";}
+    link.style.display="block";
+    e.append(link);
+  }else if(i?.richText)for(let p of i.richText){let d=document.createElement("span");p.font&&uu(d.style,{...n.font,...p.font},h),d.textContent=p.text,e.append(d)}else e.textContent=Xg(i,n.numFmt,s.book.properties.date1904);if(t.title=e.textContent,t.replaceChildren(e),f&&e.isConnected&&e.clientWidth){let p=parseFloat(getComputedStyle(e).fontSize),d=e.clientWidth/e.scrollWidth;d<1&&(e.style.fontSize=`${Math.max(7,p*d)}px`)}}var Ri=mn(go(),1),wu=mn(xo(),1);var yu="http://schemas.openxmlformats.org/spreadsheetml/2006/main",Oi="http://schemas.openxmlformats.org/officeDocument/2006/relationships";var Yg="http://www.w3.org/XML/1998/namespace",Mi="xl/workbook.xml",Eo="xl/_rels/workbook.xml.rels",gu="[Content_Types].xml",pe=(t,o)=>Array.from(t?.children??[]).find(u=>u.localName===o),De=(t,o)=>Array.from(t?.children??[]).filter(u=>u.localName===o);function se(t,o,u={},s=null){let r=t.prefix?`${t.prefix}:`:"",n=t.ownerDocument.createElementNS(t.namespaceURI,r+o);for(let[i,e]of Object.entries(u))n.setAttribute(i,e);return t.insertBefore(n,s),n}async function tr(t,o){let u=t.file(o);if(!u)throw new Error("Missing XLSX part");let s=new DOMParser().parseFromString(await u.async("string"),"application/xml");if(s.querySelector("parsererror"))throw new Error("Invalid XLSX XML");return s.documentElement}function cn(t,o,u){t.file(o,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+new XMLSerializer().serializeToString(u))}function To(t){if(!t||t.getAttribute("TargetMode")==="External")return null;let o=t.getAttribute("Target");if(!o)return null;let u=new URL(o,"https://xlsx.invalid/"+Mi);return u.origin==="https://xlsx.invalid"?decodeURI(u.pathname.slice(1)):null}function Jg(t,o){let u=new Map(De(o,"Relationship").map(s=>[s.getAttribute("Id"),s]));return new Map(De(pe(t,"sheets"),"sheet").map(s=>[s.getAttribute("name"),To(u.get(s.getAttributeNS(Oi,"id")))]))}async function xu(t){let o=await Ri.default.loadAsync(t),[u,s]=await Promise.all([tr(o,Mi),tr(o,Eo)]),r=f=>De(s,"Relationship").find(p=>p.getAttribute("Type")===Oi+"/"+f),n=To(r("theme")),i=To(r("styles")),l=(n?await tr(o,n):null)?.getElementsByTagNameNS("*","clrScheme")[0],h=["lt1","dk1","lt2","dk2","accent1","accent2","accent3","accent4","accent5","accent6","hlink","folHlink"].map(f=>{let p=pe(l,f)?.firstElementChild;return p?.getAttribute("lastClr")??p?.getAttribute("val")}),c=i?await tr(o,i):null,a=De(pe(pe(c,"colors"),"indexedColors"),"rgbColor").map(f=>f.getAttribute("rgb"));return{buffer:t,stylesPath:i,themeColors:h,indexedColors:a,changes:new Map,layouts:new Map,sheetPaths:Jg(u,s)}}function Bn(t,o,u,s){if(!t.package)return;let{changes:r}=t.package;r.has(o.id)||r.set(o.id,new Map);let n=r.get(o.id),i=n.get(u.address);n.set(u.address,{...i,...s,font:{...i?.font,...s.font}})}function _u(t,o,u){if(!t.package||!(u.merges.length||u.heights.size||u.widths.size))return;let s=t.package.layouts.get(o.id);t.package.layouts.set(o.id,{merges:new Set([...s?.merges??[],...u.merges]),heights:new Map([...s?.heights??[],...u.heights]),widths:new Map([...s?.widths??[],...u.widths])})}function Qg(t,o){for(let s of Array.from(t.children))["f","v","is"].includes(s.localName)&&s.remove();t.removeAttribute("t");let u=pe(t,"extLst")??null;if(o!=null)if(typeof o=="number")se(t,"v",{},u).textContent=String(o);else if(typeof o=="boolean")t.setAttribute("t","b"),se(t,"v",{},u).textContent=o?"1":"0";else if(o instanceof Date)t.setAttribute("t","d"),se(t,"v",{},u).textContent=o.toISOString();else if(typeof o.formula=="string")se(t,"f",{},u).textContent=o.formula;else if(typeof o.error=="string")t.setAttribute("t","e"),se(t,"v",{},u).textContent=o.error;else{t.setAttribute("t","inlineStr");let s=se(se(t,"is",{},u),"t");s.setAttributeNS(Yg,"xml:space","preserve"),s.textContent=String(o)}}function tb(t,o,u,s){let r=pe(t,"fonts"),n=pe(t,"cellXfs"),i=n?.children[o],e=r?.children[Number(i?.getAttribute("fontId")??0)];if(!i||!e)throw new Error("Missing XLSX base font");let l=[o,u.bold,u.italic].join(":");if(s.has(l))return s.get(l);let h=e.cloneNode(!0);for(let[f,p]of[["bold","b"],["italic","i"]]){if(u[f]===void 0)continue;(pe(h,p)??se(h,p)).setAttribute("val",u[f]?"1":"0")}let c=i.cloneNode(!0);c.setAttribute("fontId",r.children.length),c.setAttribute("applyFont","1");let a=n.children.length;return n.append(c),r.append(h),n.setAttribute("count",n.children.length),r.setAttribute("count",r.children.length),s.set(l,a),a}async function eb(t){let o=new wu.default.Workbook,u=o.addWorksheet("Styles"),s=new Map,r=new Map;for(let[l,h]of t.package.changes)for(let[c,a]of h){if(!a.style)continue;let f=t.book.getWorksheet(l).getCell(c).style,p=JSON.stringify(f);if(!r.has(p)){let d=u.getCell(r.size+1,1);d.style=f,d.value=0,r.set(p,d.address)}s.set(`${l}:${c}`,r.get(p))}if(!s.size)return null;let n=await Ri.default.loadAsync(await excelWriteWorkbook(o)),i=await tr(n,"xl/worksheets/sheet1.xml"),e=new Map(De(pe(i,"sheetData"),"row").flatMap(l=>De(l,"c").map(h=>[h.getAttribute("r"),Number(h.getAttribute("s")??0)])));return{styles:await tr(n,"xl/styles.xml"),addresses:s,settings:e,refs:new Map}}function bu(t,o){let u=t.children.length;return t.append(t.ownerDocument.importNode(o,!0)),t.setAttribute("count",t.children.length),u}function rb(t,o,u,s){let{styles:r,addresses:n,settings:i,refs:e}=o,l=i.get(n.get(`${u}:${s}`)),h=`xf:${l}`;if(e.has(h))return e.get(h);let a=pe(r,"cellXfs").children[l].cloneNode(!0);for(let[d,g,m]of[["fontId","fonts","applyFont"],["fillId","fills","applyFill"],["borderId","borders","applyBorder"]]){let w=Number(a.getAttribute(d)??0),_=`${g}:${w}`;e.has(_)||e.set(_,bu(pe(t,g),pe(r,g).children[w])),a.setAttribute(d,e.get(_)),a.setAttribute(m,"1")}let f=Number(a.getAttribute("numFmtId"));if(f>=164){let d=`number:${f}`;if(!e.has(d)){let g=De(pe(r,"numFmts"),"numFmt").find(N=>Number(N.getAttribute("numFmtId"))===f)?.getAttribute("formatCode"),m=pe(t,"numFmts")??se(t,"numFmts",{},t.firstElementChild),w=De(m,"numFmt"),_=w.find(N=>N.getAttribute("formatCode")===g),C=_?Number(_.getAttribute("numFmtId")):w.reduce((N,B)=>Math.max(N,Number(B.getAttribute("numFmtId"))),163)+1;_||se(m,"numFmt",{numFmtId:C,formatCode:g}),m.setAttribute("count",m.children.length),e.set(d,C)}a.setAttribute("numFmtId",e.get(d))}a.setAttribute("applyNumberFormat","1"),a.setAttribute("xfId","0");let p=bu(pe(t,"cellXfs"),a);return e.set(h,p),p}function ku(t,o,u){if(u.has(o))return u.get(o);let s=pe(t,"sheetData"),r=De(s,"row").find(i=>Number(i.getAttribute("r"))>o),n=se(s,"row",{r:o},r);return u.set(o,n),n}function nb(t,o,u){if(o){for(let[s,r]of o.heights){let n=ku(t,s,u);n.setAttribute("ht",r),n.setAttribute("customHeight","1")}if(o.widths.size){let s=pe(t,"cols")??se(t,"cols",{},pe(t,"sheetData"));for(let[r,n]of o.widths){let i=De(s,"col").find(e=>Number(e.getAttribute("max"))>=r);if(!i||Number(i.getAttribute("min"))>r)i=se(s,"col",{min:r,max:r},i);else{let e=Number(i.getAttribute("min")),l=Number(i.getAttribute("max"));if(e<r){let h=i.cloneNode(!0);h.setAttribute("max",r-1),s.insertBefore(h,i)}if(l>r){let h=i.cloneNode(!0);h.setAttribute("min",r+1),s.insertBefore(h,i.nextSibling)}i.setAttribute("min",r),i.setAttribute("max",r)}i.setAttribute("width",n),i.setAttribute("customWidth","1")}}if(o.merges.size){let s=Array.from(t.children).find(n=>["phoneticPr","conditionalFormatting","dataValidations","hyperlinks","printOptions","pageMargins","pageSetup","headerFooter","rowBreaks","colBreaks","customProperties","cellWatches","ignoredErrors","smartTags","drawing","legacyDrawing","legacyDrawingHF","picture","oleObjects","controls","webPublishItems","tableParts","extLst"].includes(n.localName)),r=pe(t,"mergeCells")??se(t,"mergeCells",{},s);for(let n of o.merges)se(r,"mergeCell",{ref:n});r.setAttribute("count",r.children.length)}}}function ib(t,o,u,s,r){let n=ku(t,u.row,s);r.has(n)||r.set(n,new Map(De(n,"c").map(a=>[a.getAttribute("r"),a])));let i=r.get(n);if(i.has(o))return{node:i.get(o),row:n};let e=Array.from(n.children).find(a=>a.localName!=="c"||ze(a.getAttribute("r"))?.col>u.col),l=se(n,"c",{r:o},e);n.removeAttribute("spans"),i.set(o,l);let h=pe(t,"dimension"),c=Or(h?.getAttribute("ref"));if(c){let a=`${xr(Math.min(c.left,u.col))}${Math.min(c.top,u.row)}`,f=`${xr(Math.max(c.right,u.col))}${Math.max(c.bottom,u.row)}`;h.setAttribute("ref",a===f?a:a+":"+f)}return{node:l,row:n}}function vu(t,o,u,s,r,n,i){let e=new Map(De(pe(t,"sheetData"),"row").map(h=>[Number(h.getAttribute("r")),h])),l=new Map;nb(t,i,e);for(let[h,c]of s??[]){let a=ze(h),{node:f,row:p}=ib(t,h,a,e,l);if(c.value){let d=u.getCell(h);Qg(f,d.master===d?d.value:null)}else if(c.expanded!==void 0){let d=pe(f,"f");if(d){for(let g of["t","si","ref"])d.removeAttribute(g);d.textContent=c.expanded}}if(c.style)f.setAttribute("s",rb(o,n,u.id,h));else if(Object.keys(c.font).length){let d=De(pe(t,"cols"),"col").find(m=>Number(m.getAttribute("min"))<=a.col&&Number(m.getAttribute("max"))>=a.col),g=Number(f.getAttribute("s")??p.getAttribute("s")??d?.getAttribute("style")??0);f.setAttribute("s",tb(o,g,c.font,r))}}}function Su(t,o,u){let s=new Set(De(t,"Relationship").map(i=>i.getAttribute("Id"))),r=1;for(;s.has(`rId${r}`);)r++;let n=`rId${r}`;return se(t,"Relationship",{Id:n,Type:Oi+"/"+o,Target:u}),n}function sb(t,o,u,s,r){let n=pe(o,"sheets"),i=new Set(De(n,"sheet").map(p=>Number(p.getAttribute("sheetId")))),e=r.id;for(;i.has(e);)e++;let l=e;for(;t.file(`xl/worksheets/sheet${l}.xml`);)l++;let h=`worksheets/sheet${l}.xml`,c="xl/"+h,a=Su(u,"worksheet",h);se(n,"sheet",{name:r.name,sheetId:e}).setAttributeNS(Oi,"r:id",a),se(s,"Override",{PartName:"/"+c,ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"});let f=document.implementation.createDocument(yu,"worksheet").documentElement;return se(f,"sheetData"),{worksheet:f,partName:c}}function ob(t,o){Su(t,"styles","styles.xml"),se(o,"Override",{PartName:"/xl/styles.xml",ContentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"});let u=document.implementation.createDocument(yu,"styleSheet").documentElement;se(se(u,"fonts",{count:1}),"font");let s=se(u,"fills",{count:2});for(let n of["none","gray125"])se(se(s,"fill"),"patternFill",{patternType:n});se(se(u,"borders",{count:1}),"border");let r={numFmtId:0,fontId:0,fillId:0,borderId:0};return se(se(u,"cellStyleXfs",{count:1}),"xf",r),se(se(u,"cellXfs",{count:1}),"xf",{...r,xfId:0}),u}async function Eu(t){let o=t.package,u=await Ri.default.loadAsync(o.buffer),s=new Map,r=t.book.worksheets.filter(p=>!o.sheetPaths.has(p.name)),n=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.style||Object.keys(d.font).length)),i=Array.from(o.changes.values()).some(p=>Array.from(p.values()).some(d=>d.value));if(!r.length&&!o.changes.size&&!o.layouts.size)return o.buffer;let e=n?await eb(t):null,l=await tr(u,Mi),h=r.length>0||n&&!o.stylesPath,c=h?await tr(u,Eo):null,a=h?await tr(u,gu):null,f=n?o.stylesPath?await tr(u,o.stylesPath):ob(c,a):null;for(let p of t.book.worksheets){let d=o.changes.get(p.id),g=o.layouts.get(p.id),m=o.sheetPaths.get(p.name);if(o.sheetPaths.has(p.name)){if(!d?.size&&!g)continue;let w=await tr(u,m);vu(w,f,p,d,s,e,g),cn(u,m,w)}else{let{worksheet:w,partName:_}=sb(u,l,c,a,p);(d?.size||g)&&vu(w,f,p,d,s,e,g),cn(u,_,w)}}if(f&&cn(u,o.stylesPath??"xl/styles.xml",f),h&&(cn(u,Eo,c),cn(u,gu,a)),r.length||i){if(i){let p=Array.from(l.children).find(g=>["oleSize","customWorkbookViews","pivotCaches","smartTagPr","smartTagTypes","webPublishing","fileRecoveryPr","webPublishObjects","extLst"].includes(g.localName)),d=pe(l,"calcPr")??se(l,"calcPr",{},p);d.setAttribute("fullCalcOnLoad","1"),d.setAttribute("forceFullCalc","1")}cn(u,Mi,l)}return u.generateAsync({type:"uint8array",compression:"DEFLATE"})}function Vr(t){let o=/^(\d+(?:\.\d+)?)(px|pt|in|cm|mm)?$/i.exec(t?.trim()??"");if(o)return Number(o[1])*({pt:4/3,in:96,cm:96/2.54,mm:96/25.4}[o[2]?.toLowerCase()]??1)}function ab(t){let o=/(?:^|;)\s*mso-number-format\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;]+)/i.exec(t??"");if(o)return o[1].trim().replace(/^(["'])(.*)\1$/s,"$2").replace(/\\([0-9a-f]{1,6})\s?/gi,(u,s)=>{let r=parseInt(s,16);return r<=1114111?String.fromCodePoint(r):""}).replace(/\\([^\da-f])/gi,"$1")}function lb(t){let o=[];for(let r of t.querySelectorAll("style"))for(let[,n,i]of r.textContent.matchAll(/([^{}]+)\{([^{}]*)\}/g)){let e=n.replace(/\/\*[\s\S]*?\*\//g,"").trim();if(!/^[\w.\s,#>+~:*\[\]="'-]+$/.test(e))continue;let l=(e.match(/[.#[:]/g)??[]).length;o.push({selector:e,declarations:i,rank:l})}o.sort((r,n)=>r.rank-n.rank);let u=document.createElement("span").style,s=new WeakMap;return function(n){if(s.has(n))return s.get(n);let e=[...o.filter(h=>{try{return n.matches(h.selector)}catch{return!1}}).map(h=>h.declarations),n.getAttribute("style")].filter(Boolean).join(";");u.cssText=e;let l={};for(let h of["font-family","font-size","font-style","font-weight","text-decoration-line","text-decoration","color","background-color","text-align","vertical-align","white-space","width","height","border-top","border-right","border-bottom","border-left"])l[h]=u.getPropertyValue(h);return l.mask=ab(e),s.set(n,l),l}}function cb(){let t=document.createElement("canvas").getContext("2d"),o=new Map;return function(s){let r=s?.trim();if(!r||r.toLowerCase()==="transparent")return;if(o.has(r))return o.get(r);t.fillStyle="#010203",t.fillStyle=r;let n=t.fillStyle,i=n==="#010203"&&!CSS.supports("color",r)?void 0:n.match(/^#([0-9a-f]{6})$/i)?.[1],e=i?{argb:("FF"+i).toUpperCase()}:void 0;return o.set(r,e),e}}function Tu(t){let o="";for(let u of t.childNodes)u.nodeType===Node.TEXT_NODE?o+=u.data:u.nodeType===Node.ELEMENT_NODE&&(u.tagName==="BR"?o+=`
 `:["STYLE","SCRIPT","IFRAME","TEMPLATE","SVG","OBJECT","TABLE"].includes(u.tagName)||(o+=Tu(u)));return o}function ub(t,o){let u=/^(\S+)\s+(solid|dashed|dotted|double)\s+(.+)$/.exec(t);if(!u)return;let s=Vr(u[1])??1;return s?{style:u[2]==="solid"?s>=3?"thick":s>=2?"medium":"thin":u[2],color:o(u[3])}:void 0}// LibreOffice writes sdnum codes in the locale notation (uk: "# ##0,00"); Excel codes use "#,##0.00".
 const loLocales={1026:"bg",1029:"cs",1030:"da",1031:"de",1032:"el",1035:"fi",1036:"fr",1038:"hu",1040:"it",1043:"nl",1044:"nb",1045:"pl",1046:"pt-BR",1048:"ro",1049:"ru",1050:"hr",1051:"sk",1053:"sv",1055:"tr",1058:"uk",1059:"be",1060:"sl",1061:"et",1062:"lv",1063:"lt",1087:"kk",2055:"de-CH",2070:"pt-PT",3079:"de-AT",3082:"es"};
 function loNumFmt(sdnum){
@@ -12251,7 +12655,7 @@ function loWrap(cells,rows,cols){
 }
 function Au(t,o){let u=t.getData("text/html");if(u){let r=document.createElement("template");r.innerHTML=u;let n=r.content.querySelector("table");if(n){let lo=/LibreOffice|OpenOffice/i.test(r.content.querySelector("meta[name=generator]")?.content??"")||!!n.querySelector("[sdval],[sdnum]");lo&&loFontSizes(r.content);let i=lb(r.content),e=cb(),l=[],h=[],c=[],a=[],f=0;for(let p of n.querySelectorAll(":scope > col, :scope > colgroup")){let d=Vr(i(p).width||p.getAttribute("width"));for(let g of p.children.length?p.children:[p]){let m=Vr(i(g).width||g.getAttribute("width"))??d;for(let w=0;w<g.span;w++)c.push(m)}}if(Array.from(n.rows).forEach((p,d,g)=>{h[d]=Vr(i(p).height||p.getAttribute("height"));let m=0;for(let w of p.cells){for(;(a[m]??0)>d;)m++;let _=Math.min(w.rowSpan||g.length-d,g.length-d),C=w.colSpan;for(let O=0;O<C;O++)a[m+O]=d+_;let N=hb(w,i,e),B=Tu(w).replace(/\u00a0/g," "),R=fb(w,B,N.numFmt,o);!h[d]&&_===1&&(h[d]=Vr(i(w).height||w.getAttribute("height"))),!c[m]&&C===1&&(c[m]=Vr(i(w).width||w.getAttribute("width"))),l.push({row:d,col:m,down:_,across:C,value:R,style:N}),m+=C,f=Math.max(f,m)}}),l.length&&f)return lo&&loWrap(l,h,c),{cells:l,rows:h,cols:c,formatted:!0}}}let s=t.getData("text/plain");return s||t.types.includes("text/plain")?pb(s):null}var Mu=48,mb=42,Ru="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";function Ro(t=!1){let o=new Mo.default.Workbook,u=o.addWorksheet(t?"\u0412\u0438\u0442\u0440\u0430\u0442\u0438":"\u0410\u0440\u043A\u0443\u0448 1");if(t){u.addRows([["\u0421\u0442\u0430\u0442\u0442\u044F \u0432\u0438\u0442\u0440\u0430\u0442","\u041F\u043B\u0430\u043D, \u0433\u0440\u043D","\u0424\u0430\u043A\u0442, \u0433\u0440\u043D","\u0421\u0442\u0430\u0442\u0443\u0441"],["\u041C\u0430\u0442\u0435\u0440\u0456\u0430\u043B\u0438",8e3,7400,"\u0413\u043E\u0442\u043E\u0432\u043E"],["\u0414\u0438\u0437\u0430\u0439\u043D",12e3,12e3,"\u0413\u043E\u0442\u043E\u0432\u043E"],["\u0422\u0435\u0441\u0442\u0443\u0432\u0430\u043D\u043D\u044F",5500,2600,"\u0423 \u0440\u043E\u0431\u043E\u0442\u0456"],["\u0420\u0435\u0437\u0435\u0440\u0432",4500,0,"\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u043E"],["\u0420\u0430\u0437\u043E\u043C",{formula:"SUM(B2:B5)",result:3e4},{formula:"SUM(C2:C5)",result:22e3}]]),[25,16,16,19].forEach((r,n)=>{u.getColumn(n+1).width=r}),u.getRow(1).eachCell(r=>{r.font={bold:!0,color:{argb:"FF155340"}},r.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFE1F4EC"}}}),u.getRow(6).font={bold:!0};let s=o.addWorksheet("\u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0438");s.getColumn(1).width=45,s.addRow(["\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u0434\u043E \u0431\u044E\u0434\u0436\u0435\u0442\u0443"]),s.addRow(["\u0421\u0443\u043C\u0438 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u0443 \u0433\u0440\u0438\u0432\u043D\u044F\u0445."])}return o}async function Nu(t){let o=new Mo.default.Workbook,[,u]=await Promise.all([excelLoadWorkbook(o,t),xu(t)]);if(!o.worksheets.some(s=>s.state==="visible"))throw new Error("Missing worksheet");return{book:o,package:u}}async function Pu(t){return t.package?new Blob([await Eu(t)],{type:Ru}):(t.book.calcProperties.fullCalcOnLoad??=!0,new Blob([await excelWriteWorkbook(t.book)],{type:Ru}))}function Co(t){let o=t.model,u=[];for(let s of o.rows)for(let r of s.cells)if(r.shareType==="array"){let n=Or(r.ref??r.address);n&&u.push(n)}return{merges:o.merges.map(Or).filter(Boolean),arrayRanges:u,rules:pu(t)}}function Ou(t,o,u){return o>=t.top&&o<=t.bottom&&u>=t.left&&u<=t.right}function Iu(t,o,u,s){let r=[];for(let n=t;n<=u&&r.length<o;n++)s(n)||r.push(n);return r}// The grid renders a window of rows/columns; with narrow columns or low rows the default count leaves the view half empty.
 function fillAxis(start,count,max,hidden,size,target){const out=Iu(start,count,max,hidden);let px=out.reduce((sum,index)=>sum+size(index),0);for(let index=(out.at(-1)??start-1)+1;index<=max&&px<target&&out.length<count*8;index++)if(!hidden(index)){out.push(index);px+=size(index)}return out}
-function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-n])for(let e=r;e>=1&&e<=u;e+=i)if(!s(e))return e;return r}function Du(t,o){let{workspace:u,toolbar:s,stats:r,hint:n,changed:i,notify:e}=o,l=t.book,h=()=>l.worksheets.filter(z=>z.state==="visible"),c=l.getWorksheet(t.sheetId)??h()[0],a=t.position??{row:1,col:1},f=1,p=1,d=Co(c),g=[],m=[],w=new Map,_,C,N,applyClipboard=()=>!1,structuralUndo=[],structuralRedo=[],structureBusy=false,undoButton,redoButton,pendingEdit=null,suppressHeaderClick=false,axisSelection=null,rangeAnchor=null,panel=null;u.className="workspace sheet-workspace",u.innerHTML=`
+function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-n])for(let e=r;e>=1&&e<=u;e+=i)if(!s(e))return e;return r}function Du(t,o){let{workspace:u,toolbar:s,stats:r,hint:n,changed:i,notify:e}=o,l=t.book,h=()=>l.worksheets.filter(z=>z.state==="visible"),c=l.getWorksheet(t.sheetId)??h()[0],a=t.position??{row:1,col:1},f=1,p=1,d=Co(c),g=[],m=[],w=new Map,_,C,N,applyClipboard=()=>!1,structuralUndo=[],structuralRedo=[],structureBusy=false,undoButton,redoButton,pendingEdit=null,suppressHeaderClick=false,axisSelection=null,rangeAnchor=null,panel=null,previewing=false,textSelection;u.className="workspace sheet-workspace",u.innerHTML=`
     <div class="formula-bar">
       <input class="cell-address" aria-label="\u0410\u0434\u0440\u0435\u0441\u0430 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438" spellcheck="false">
       <span class="formula-symbol" aria-hidden="true">\u0192x</span>
@@ -12259,10 +12663,50 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
     </div>
     <div class="excel-sheet-body"><div class="grid-scroll"><table class="grid" role="grid" aria-label="\u041A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0430\u0440\u043A\u0443\u0448\u0430"></table></div></div>
     <div class="sheet-tabs" aria-label="\u0410\u0440\u043A\u0443\u0448\u0456"></div>`;let B=u.querySelector(".cell-address"),R=u.querySelector(".formula-input"),O=u.querySelector(".grid-scroll"),j=u.querySelector(".grid"),U=u.querySelector(".sheet-tabs"),P=()=>c.getCell(a.row,a.col).master,T=z=>c.findRow(z)?.hidden===!0,k=z=>c.getColumn(z).hidden===!0,L=(z,G)=>{mu(z,G,c,t,d.rules);queueSpill(z)},b=(z,G)=>`${xr(G)}${z}`,colPx=z=>Math.min(1790,Math.max(9,Math.round((c.getColumn(z).width??c.properties.defaultColWidth??15)*7+5))),rowPx=z=>{let G=c.findRow(z)?.height??(t.package?c.properties.defaultRowHeight:void 0);return Math.max(2,G===void 0?27:Math.round(G*4/3))};
+  // Move the row window at either edge without moving the visible rows or the selection.
+  let previousTop=0;
+  function windowStart(anchor,buffer){
+    let start=anchor;
+    while(start>1 && buffer>0){
+      --start;
+      if (!T(start)) buffer-=rowPx(start);
+    }
+    return start;
+  }
+  function scrollGrid(){
+    const top=O.scrollTop, down=top>previousTop;
+    if (top===previousTop) return;
+    previousTop=top;
+    if (printView || structureBusy || !g.length) return;
+    const edge=O.clientHeight/5;
+    if (down ? top+O.clientHeight+edge<O.scrollHeight || g.at(-1)===1048576 : top>edge || f===1) return;
+    if (C) q(true);
+    const rows=j.tBodies[0].rows;
+    const at=Array.from(rows).findIndex(row=>row.offsetTop+row.offsetHeight>top+18);
+    if(at<0)return;
+    const anchor=g[at], offset=rows[at].offsetTop-top;
+    const start=windowStart(anchor,down ? edge : O.clientHeight/2);
+    if (down ? start<=f : start>=f) return;
+    const focused=j.contains(document.activeElement);
+    f=start;
+    v();
+    O.scrollTop=rowTop(anchor)-offset;
+    previousTop=O.scrollTop;
+    paintSelection(false);
+    if (focused || document.activeElement===O) (_??O).focus({preventScroll:true});
+  }
+  O.addEventListener("keydown",event=>{
+    if(event.target!==O || !event.key.startsWith("Arrow"))return;
+    event.preventDefault();
+    x(a.row+(event.key==="ArrowDown")-(event.key==="ArrowUp"),a.col+(event.key==="ArrowRight")-(event.key==="ArrowLeft"),true);
+  });
+  O.tabIndex=-1;
+  O.style.overflowAnchor="none";
+
   function v(area){
     _=null;
     w=new Map;
-    g=area?Iu(area.first.row,area.last.row-area.first.row+1,area.last.row,T):fillAxis(f,Mu,1048576,T,rowPx,O.clientHeight-18);
+    g=area?Iu(area.first.row,area.last.row-area.first.row+1,area.last.row,T):fillAxis(f,Mu,1048576,T,rowPx,Math.max(0,O.clientHeight*2-18));
     m=area?Iu(area.first.col,area.last.col-area.first.col+1,area.last.col,k):fillAxis(p,mb,16384,k,colPx,O.clientWidth-32);
     let z=document.createElement("colgroup");function G(st){let mt=document.createElement("col");mt.style.width=`${st}px`,z.append(mt)}const headings=!area||c.pageSetup?.showRowColHeaders;
     let Z=headings?32:0,tt=headings?18:0;
@@ -12289,8 +12733,28 @@ function Ao(t,o,u,s){let r=Math.max(1,Math.min(t,u)),n=t<o?-1:1;for(let i of[n,-
   }
   function axisEnd(){return axisSelection.end??axisSelection.index}
 function axisLabel(){const first=axisSelection.index,last=axisEnd(),row=axisSelection.type==="row",name=row?String:xr;return first===last?`${row?"Рядок":"Стовпець"} ${name(first)}`:`${row?"Рядки":"Стовпці"} ${name(first)}–${name(last)}`}
-function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set,row=axisSelection.type==="row",first=axisSelection.index,last=axisEnd();for(let index of row?g:m){if(index<first||index>last)continue;for(let other of row?m:g){let td=w.get(row?b(index,other):b(other,index));if(td)cells.add(td)}j.querySelector(row?`th[data-row="${index}"]`:`th[data-col="${index}"]`)?.classList.add("axis-selected")}r.textContent=`${c.name} · ${axisLabel()}`;for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=a.row),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,0));let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();placeFillHandle();refreshFormats(tt);classicCell?.(tt)}function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),scheduleFormulaRefresh(),!0}let formulaRefreshQueued=!1;function scheduleFormulaRefresh(){excelFormulaInvalidate();if(formulaRefreshQueued)return;formulaRefreshQueued=!0;queueMicrotask(()=>{formulaRefreshQueued=!1;excelFormulaInvalidate();for(let[key,td]of w){if(td.dataset.address!==key||td.classList.contains("editing"))continue;let at=ze(key),cell=at&&c.findCell(at.row,at.col);cell?.formula&&L(td,cell)}})}function A(z,G){if(G===Wr(z))return!1;let Z=ln(z.numFmt)?!!l.properties.date1904:null;return S(z,z.numFmt==="@"?G||null:fu(G,Z))}function I(z){let G=P();A(G,z)&&_&&L(_,G)}function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;clearFormulaPick();let{input:G,td:Z}=C;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z,atEnd){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&(atEnd?G.setSelectionRange(G.value.length,G.value.length):G.select())}function E(){clearFormulaPick();R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
+function paintAxisSelection(){for(let td of j.querySelectorAll("td.axis-selected")){td.classList.remove("axis-selected");if(td!==_)td.removeAttribute("aria-selected")}for(let th of j.querySelectorAll("th.axis-selected"))th.classList.remove("axis-selected");if(!axisSelection){r.textContent=`${c.name} · ${P().address}`;return}let cells=new Set,row=axisSelection.type==="row",first=axisSelection.index,last=axisEnd();for(let index of row?g:m){if(index<first||index>last)continue;for(let other of row?m:g){let td=w.get(row?b(index,other):b(other,index));if(td)cells.add(td)}j.querySelector(row?`th[data-row="${index}"]`:`th[data-col="${index}"]`)?.classList.add("axis-selected")}r.textContent=`${c.name} · ${axisLabel()}`;for(let td of cells){td.classList.add("axis-selected");td.setAttribute("aria-selected","true")}}function x(z,G,Z=!1){textSelection=null;a={row:Ao(z,a.row,1048576,T),col:Ao(G,a.col,16384,k)},t.position=a,(!g.includes(a.row)||!m.includes(a.col))&&(g.includes(a.row)||(f=windowStart(a.row,O.clientHeight/3)),m.includes(a.col)||(p=a.col),v(),O.scrollTo(0,f===1 ? 0 : Math.max(0,rowTop(a.row)-18)));paintSelection(Z);syncPanel()}
+  function paintSelection(Z){let tt=P();_&&(_.removeAttribute("aria-selected"),_.tabIndex=-1);for(let rt of j.querySelectorAll(".active-axis"))rt.classList.remove("active-axis");j.querySelector(`th[data-row="${a.row}"]`)?.classList.add("active-axis"),j.querySelector(`th[data-col="${a.col}"]`)?.classList.add("active-axis"),_=w.get(b(a.row,a.col)),_&&(_.tabIndex=0,_.setAttribute("aria-selected","true")),B.value=tt.address,R.value=N=Wr(tt);r.textContent=`${c.name} \xB7 ${tt.address}`,Z&&_&&(_.focus({preventScroll:!0}),_.scrollIntoView({block:"nearest",inline:"nearest"})),paintAxisSelection();paintRangeSelection();placeFillHandle();refreshFormats(tt);classicCell?.(tt);refreshValidationList(tt)}
+  function y(z){let{row:G,col:Z}=ze(z.address);return d.arrayRanges.some(tt=>Ou(tt,G,Z))}function S(z,G){trackCell(z);if(Object.is(G,z.value))return!1;if(y(z))return e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0),!1;if(z.value?.shareType==="shared"){let Z=Or(z.value.ref),tt=[];Z&&c.eachRow((rt,et)=>{et<Z.top||et>Z.bottom||rt.eachCell((it,ht)=>{ht<Z.left||ht>Z.right||it.value?.sharedFormula!==z.address||tt.push([it,it.formula,it.result])})});for(let[rt,et,it]of tt)rt.value={formula:et,result:it},Bn(t,c,rt,{expanded:et})}return z.value=G,Bn(t,c,z,{value:!0}),i(),scheduleFormulaRefresh(),!0}let formulaRefreshQueued=!1;function scheduleFormulaRefresh(){excelFormulaInvalidate();if(formulaRefreshQueued)return;formulaRefreshQueued=!0;queueMicrotask(()=>{formulaRefreshQueued=!1;excelFormulaInvalidate();for(let[key,td]of w){if(td.dataset.address!==key||td.classList.contains("editing"))continue;let at=ze(key),cell=at&&c.findCell(at.row,at.col);cell?.formula&&L(td,cell)}})}
+  function A(cell,text){
+    if(text===Wr(cell))return false;
+    return S(cell,parseEntry(cell,text));
+  }
+  function I(text){
+    const cell=P();
+    if(text===Wr(cell) || !acceptEntry(cell,parseEntry(cell,text)))return;
+    if(A(cell,text) && _) L(_,cell);
+  }
+  function H(z,G){return z.top<=G.bottom&&z.bottom>=G.top&&z.left<=G.right&&z.right>=G.left}function W(z){return b(z.top,z.left)+":"+b(z.bottom,z.right)}function K(z){let G=ze(P().address),Z=z.cells.map(xt=>({...xt,top:G.row+xt.row,left:G.col+xt.col,bottom:G.row+xt.row+xt.down-1,right:G.col+xt.col+xt.across-1})),tt={top:G.row,left:G.col,bottom:G.row,right:G.col};for(let xt of Z)tt.bottom=Math.max(tt.bottom,xt.bottom),tt.right=Math.max(tt.right,xt.right);if(tt.bottom>1048576||tt.right>16384)return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0437\u0430 \u043C\u0435\u0436\u0456 \u0430\u0440\u043A\u0443\u0448\u0430.",!0),!1;let rt=Z.filter(xt=>xt.down>1||xt.across>1),et=d.merges.filter(xt=>H(xt,tt)),it=new Set(et.map(W)),ht=new Set(rt.map(W));if(d.arrayRanges.some(xt=>H(xt,tt)))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u0444\u043E\u0440\u043C\u0443\u043B\u0443 \u043C\u0430\u0441\u0438\u0432\u0443.",!0),!1;if(!(Z.length===1&&rt.length===0)&&et.some(xt=>!ht.has(W(xt))))return e("\u0414\u0456\u0430\u043F\u0430\u0437\u043E\u043D \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u0454 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C \u043E\u0431\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F\u043C.",!0),!1;let lt=c.actualRowCount===0,ft={merges:[],heights:new Map,widths:new Map};lt&&(z.rows.forEach((xt,wt)=>{if(!xt)return;let bt=c.getRow(G.row+wt);bt.height===void 0&&(trackAxis("row",bt.number),bt.height=Math.min(409,Math.round(xt*75)/100),ft.heights.set(bt.number,bt.height))}),z.cols.forEach((xt,wt)=>{if(!xt)return;let bt=c.getColumn(G.col+wt);bt.width===void 0&&(trackAxis("col",bt.number),bt.width=Math.min(255,Math.max(.5,(xt-5)/7)),ft.widths.set(bt.number,bt.width))}));for(let xt of Z){let wt=c.getCell(xt.top,xt.left).master;S(wt,xt.value),wt.style=xt.style,Bn(t,c,wt,{style:!0})}for(let xt of rt){let wt=W(xt);if(!it.has(wt)){for(let bt=xt.top;bt<=xt.bottom;bt++)for(let yt=xt.left;yt<=xt.right;yt++)(bt!==xt.top||yt!==xt.left)&&S(c.getCell(bt,yt),null);c.mergeCells(xt.top,xt.left,xt.bottom,xt.right),ft.merges.push(wt),trackMerge(wt)}}return _u(t,c,ft),i(),d=Co(c),!0}function D(z,G){axisSelection=null;let Z=d.merges.find(et=>Ou(et,a.row,a.col)),tt=!Z||!z?a.row:z>0?Z.bottom:Z.top,rt=!Z||!G?a.col:G>0?Z.right:Z.left;x(tt+z,rt+G,!0)}function q(z){if(!C)return;clearFormulaPick();let{input:G,td:Z}=C;if(z)rememberText(G);else textSelection=null;C=null,Z.classList.remove("editing"),L(Z,P()),z&&I(G.value),R.value=N=Wr(P())}function M(z,atEnd){if(C||!_)return;if(y(P())){e("\u0426\u044F \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0434\u043E \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043C\u0430\u0441\u0438\u0432\u0443. \u0417\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u0432 Excel.",!0);return}let G=document.createElement("input");G.className="cell-edit",G.setAttribute("aria-label",`\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 ${P().address}`),G.value=z??Wr(P()),C={input:G,td:_},_.classList.add("editing"),_.replaceChildren(G),G.addEventListener("blur",()=>q(!0)),G.addEventListener("keydown",textShortcut),G.addEventListener("keydown",Z=>{if(!["Enter","Tab","Escape"].includes(Z.key))return;Z.preventDefault(),Z.stopPropagation(),q(Z.key!=="Escape");let tt=Z.shiftKey?-1:1;D(Z.key==="Enter"?tt:0,Z.key==="Tab"?tt:0)}),G.focus(),z===void 0&&(atEnd?G.setSelectionRange(G.value.length,G.value.length):G.select())}function E(){clearFormulaPick();R.value!==N&&I(R.value),R.value=N=Wr(P())}function F() {
     refreshHiddenSheets();
+    let names=u.querySelector("#sheet-names");
+    if(!names){
+      names=document.createElement("datalist");
+      names.id="sheet-names";
+      B.setAttribute("list",names.id);
+      B.after(names);
+    }
+    names.replaceChildren(...l.definedNames.model.map(item=>new Option(item.ranges.join(", "),item.name)));
     U.replaceChildren(Dr("plus","Додати аркуш",addSheet));
     for (const sheet of h()) {
       const group = document.createElement("div");
@@ -12599,10 +13063,116 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     return start === end ? start : start+":"+end;
   }
 
+  function ruleValue(value,cell,proposed){
+    if(value instanceof Date)return du(value,!!l.properties.date1904);
+    if(typeof value!=="string")return value;
+    return excelFormulaEvaluate(excelFormulaParse(value.replace(/^=/,"")),c,{cell,value:proposed});
+  }
+  function listChoices(cell){
+    const source=cell.dataValidation.formulae[0];
+    if(/^".*"$/.test(source))return source.slice(1,-1).split(",");
+    const result=ruleValue(source,cell,cell.value);
+    return (result?.range ? result.values : [result]).filter(item=>item!=null).map(So);
+  }
+  function refreshValidationList(cell){
+    j.querySelector(".validation-choice")?.remove();
+    if (!_ || cell.dataValidation?.type!=="list") return;
+    let values;
+    try { values=listChoices(cell); } catch { return; }
+    const select=document.createElement("select");
+    select.className="validation-choice";
+    select.setAttribute("aria-label","Допустимі значення "+cell.address);
+    for(const value of new Set(values))select.add(new Option(value,value));
+    select.value=Wr(cell);
+    for(const type of ["pointerdown","click","dblclick","keydown"]) select.addEventListener(type,event=>event.stopPropagation());
+    select.onchange=()=>{
+      I(select.value);
+      x(a.row,a.col,true);
+    };
+    _.append(select);
+  }
+  function validEntry(cell,value,rule){
+    if(value==null || value==="")return !!rule.allowBlank;
+    if(value?.formula)value=excelFormulaScalar(ruleValue(value.formula,cell));
+    if(value instanceof Date)value=du(value,!!l.properties.date1904);
+    if(value?.richText || value?.hyperlink)value=So(value);
+    if(rule.type==="list")return listChoices(cell).some(item=>item.toUpperCase()===So(value).toUpperCase());
+    const bounds=rule.formulae.map(bound=>excelFormulaScalar(ruleValue(bound,cell,value)));
+    if(rule.type==="custom")return bounds[0]===true || typeof bounds[0]==="number" && bounds[0]!==0;
+    if(rule.type==="textLength")value=So(value).length;
+    if(rule.type==="whole" && !Number.isInteger(value) || !Number.isFinite(value))return false;
+    const [min,max]=bounds.map(excelFormulaNumber);
+    switch(rule.operator??"between"){
+      case "between":return value>=min && value<=max;
+      case "notBetween":return value<min || value>max;
+      case "equal":return value===min;
+      case "notEqual":return value!==min;
+      case "greaterThan":return value>min;
+      case "greaterThanOrEqual":return value>=min;
+      case "lessThan":return value<min;
+      case "lessThanOrEqual":return value<=min;
+      default:throw new ExcelFormulaUnsupported();
+    }
+  }
+  function acceptEntry(cell,value){
+    const rule=cell.dataValidation;
+    if(!rule || rule.type==="any" || rule.showErrorMessage===false)return true;
+    try {
+      if(validEntry(cell,value,rule))return true;
+    } catch {
+      e(cell.address+" · Не вдалося перевірити правило. Значення не змінено.",true);
+      return false;
+    }
+    const message=cell.address+" · "+(rule.error||rule.errorTitle||"Значення не відповідає правилу перевірки даних.");
+    if(["warning","information"].includes(rule.errorStyle))return confirm(message+"\nЗалишити введене значення?");
+    e(message,true);
+    return false;
+  }
+  const parseEntry=(cell,text)=>cell.numFmt==="@" ? text||null : fu(text,ln(cell.numFmt)?!!l.properties.date1904:null);
+  function pasteAllowed(data){
+    for(const item of data.cells){
+      const row=a.row+item.row, col=a.col+item.col;
+      if(row>1048576||col>16384)continue;
+      const cell=c.findCell(row,col)?.master;
+      if(!cell && !c.dataValidations.model[b(row,col)])continue;
+      const target=cell??c.getCell(row,col);
+      if(!acceptEntry(target,data.formatted?item.value:parseEntry(target,item.text)))return false;
+    }
+    return true;
+  }
+
+  function navigateTo(target){
+    try {
+      const named=excelFindName(l,target);
+      const ref=named?.ranges[0]??target;
+      const {sheetName,address}=excelNamedRangeReference(ref);
+      const owner=sheetName ? h().find(sheet=>excelSheetReferenceKey(sheet.name)===sheetName) : c;
+      if(!owner) throw Error("Аркуш не знайдено або він прихований.");
+      const {first,last}=excelRange(address,Infinity);
+      if(owner!==c) V(owner);
+      axisSelection=null;
+      rangeAnchor=first;
+      x(last.row,last.col,true);
+      if (named?.ranges.length>1) e("Виділено першу область із "+named.ranges.length+".");
+    } catch (error) { e(error.message,true); }
+  }
+
   function sheetContext(sheet = c) {
     return {book:l,sheet,address:P().address,range:selectedRange(),row:a.row,col:a.col};
   }
 
+  function syncPanel(){
+    if (!previewing && panel?.isConnected && !structureBusy) panel.followSelection?.(sheetContext());
+  }
+  function previewRange(ref){
+    let target;
+    try { target=excelRange(ref); } catch { return; }
+    axisSelection=null;
+    rangeAnchor=target.first.row!==target.last.row || target.first.col!==target.last.col ? target.first : null;
+    previewing=true;
+    try { x(target.last.row,target.last.col); _?.scrollIntoView({block:"nearest",inline:"nearest"}); }
+    finally { previewing=false; }
+  }
   function closePanel(focus = false) {
     if (!panel) return;
     panel.remove();
@@ -12616,14 +13186,14 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
       case "Додати аркуш": return {name:nextSheetName(),state:"visible"};
       case "Вигляд книги": return {views:l.views?.length ? l.views : [{}]};
       case "Вигляд аркуша й закріплення": return {views:sheet.views?.length ? sheet.views : [{state:"normal",showGridLines:true}]};
-      case "Автофільтр": return {range:sheet.autoFilter ?? range};
+      case "Автофільтр": return {range:range.includes(":") ? range : sheet.autoFilter ?? range};
       case "Значення діапазону": return {range,value:null};
       case "Матриця значень": return {start:address,rows:[]};
       case "Посилання": {
         const value = sheet.getCell(address).value;
         return {range,text:typeof value === "string" ? value : value?.text ?? "",hyperlink:value?.hyperlink ?? ""};
       }
-      case "Форматований текст": return {range,richText:sheet.getCell(address).value?.richText ?? [{text:"",font:{bold:false}},{text:"",font:{italic:false}}]};
+      case "Форматований текст": return {range,richText:sheet.getCell(address).value?.richText ?? [{text:sheet.getCell(address).text,font:{bold:false}},{text:"",font:{italic:false}}]};
       case "Формула з кешованим результатом": return {range,formula:sheet.getCell(address).formula ?? "",result:sheet.getCell(address).result};
       case "Спільна або масивна формула": return {range,formula:"",type:"shared"};
       case "Стиль клітинок": return {range,style:{}};
@@ -12663,7 +13233,7 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     q(true);
     E();
     closePanel();
-    const context = sheetContext(sheet);
+    const context = {...sheetContext(sheet), previewRange};
     const config = {...commandDefaults(name,context),...defaults};
     panel = excelWorkspacePanel(name,context,config,async (action,data,file,password)=>{
       await applyExcelCommand(action,data,file,password);
@@ -12780,10 +13350,51 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     fields.sheet.focus();
   }
 
+  function rememberText(input){
+    const start=input.selectionStart,end=input.selectionEnd;
+    textSelection=start<end ? {cell:P(),start,end,text:input.value} : null;
+  }
+  function textShortcut(event){
+    if (!(event.ctrlKey||event.metaKey) || event.altKey || event.isComposing)return;
+    const part={KeyB:"bold",KeyI:"italic",KeyU:"underline"}[event.code];
+    if (!part || event.target.selectionStart===event.target.selectionEnd) return;
+    event.preventDefault();
+    event.stopPropagation();
+    rememberText(event.target);
+    formatSelection(cell=>({font:{[part]:!cell.font?.[part]}}));
+  }
+  function formatText(selection,style){
+    const {cell,start,end,text}=selection;
+    if(cell!==P() || text!==Wr(cell) || (!cell.value?.richText && typeof cell.value!=="string"))return false;
+    const parts=cell.value.richText??[{text}];
+    const runs=[];
+    let offset=0,patch;
+    for(const run of parts){
+      const left=Math.max(0,start-offset), right=Math.min(run.text.length,end-offset);
+      offset+=run.text.length;
+      if(right<=left){runs.push(run);continue;}
+      const font={...cell.font,...run.font};
+      patch??=typeof style==="function" ? style({font}) : style;
+      if(!patch.font || Object.keys(patch).length!==1)return false;
+      if(left)runs.push({...run,text:run.text.slice(0,left)});
+      runs.push({text:run.text.slice(left,right),font:{...font,...patch.font}});
+      if(right<run.text.length)runs.push({...run,text:run.text.slice(right)});
+    }
+    if(!patch)return false;
+    void runCommand("Форматований текст",{range:cell.address,richText:runs});
+    return true;
+  }
+  R.addEventListener("keydown",textShortcut);
+  R.addEventListener("blur",()=>rememberText(R));
+  u.addEventListener("pointerdown",()=>{textSelection=null;},true);
+
   function formatSelection(style) {
     try {
       q(true);
       E();
+      const selection=textSelection;
+      textSelection=null;
+      if(selection && formatText(selection,style))return;
       const range = selectedRange();
       const activeStyle = typeof style === "function" ? style(P()) : style;
       const fontOnly = Object.keys(activeStyle).length === 1 && activeStyle.font &&
@@ -12927,7 +13538,7 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
 
   function pasteSelection(text) {
     const values = Au({types:["text/plain"],getData:type=>type === "text/plain" ? text : ""},!!l.properties.date1904);
-    if (!values) return;
+    if (!values || !pasteAllowed(values)) return;
     for (const {row,col,text} of values.cells) {
       if (a.row+row>1048576 || a.col+col>16384) continue;
       const cell = c.getCell(a.row+row,a.col+col);
@@ -13109,7 +13720,7 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
     const inside = range => range.top >= target.top && range.bottom <= target.bottom && range.left >= target.left && range.right <= target.right;
     const covered = d.merges.filter(range=>H(range,target));
     if (covered.some(range=>!inside(range))) throw Error("Не можна змінити лише частину об’єднаної клітинки.");
-    for (const range of covered) c.unMergeCells(W(range));
+    const writes=[],sizes=[];
     const size = down ? source.bottom-source.top+1 : source.right-source.left+1;
     const series = new Map();
     for (let lane = down ? source.left : source.top; lane <= (down ? source.right : source.bottom); lane++) {
@@ -13129,10 +13740,10 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
       const shift = index-from;
       if (down) {
         const height = c.findRow(from)?.height;
-        if (height !== void 0) c.getRow(index).height = height;
+        if (height !== void 0) sizes.push(()=>{c.getRow(index).height=height;});
       } else {
         const width = c.getColumn(from).width;
-        if (width !== void 0) c.getColumn(index).width = width;
+        if (width !== void 0) sizes.push(()=>{c.getColumn(index).width=width;});
       }
       for (let lane = down ? source.left : source.top; lane <= (down ? source.right : source.bottom); lane++) {
         const from_cell = down ? c.getCell(from,lane) : c.getCell(lane,from);
@@ -13142,10 +13753,13 @@ return `${inserting?"Вставлено":"Видалено"} ${target}.`
         if (run && typeof value === "number") value = Number((run.last[1]+(index-(down ? source.top : source.left)-run.last[0])*run.delta).toPrecision(15));
         else if (from_cell.master === from_cell && from_cell.formula) value = {formula:excelMoveFormula(from_cell.formula,down ? shift : 0,down ? 0 : shift)};
         else value = value == null ? null : structuredClone(value);
-        cell.value = value;
-        cell.style = structuredClone(from_cell.style);
+        if(!acceptEntry(cell,value))throw Error("Заповнення скасовано. Перевірте правило для "+cell.address+".");
+        writes.push({cell,value,style:structuredClone(from_cell.style)});
       }
     }
+    for(const resize of sizes)resize();
+    for (const range of covered) c.unMergeCells(W(range));
+    for (const {cell,value,style} of writes) {cell.value=value;cell.style=style;}
     for (const range of d.merges) {
       if (!(range.top >= source.top && range.bottom <= source.bottom && range.left >= source.left && range.right <= source.right)) continue;
       for (let step = size; ; step += size) {
@@ -13324,10 +13938,24 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
   j.addEventListener("click",event=> {
     const cell = event.target.closest("td[data-address]");
     if (!cell || C) return;
+    const link=cell.querySelector(".cell-content a");
+    if(link && !event.target.closest("a") && (event.ctrlKey||event.metaKey)){
+      link.click();
+      return;
+    }
     const position = ze(cell.dataset.visibleAddress);
     axisSelection = null;
     rangeAnchor = event.shiftKey ? rangeAnchor ?? {...a} : null;
     x(position.row,position.col,true);
+  });
+  j.addEventListener("click",event=>{
+    const link=event.target.closest(".cell-content a");
+    if(!link)return;
+    const url=link.getAttribute("href");
+    if(url.startsWith("#")){
+      event.preventDefault();
+      navigateTo(url.slice(1));
+    }
   });
   function resizeTarget(event) {
     const th = event.target.closest?.("th[data-col],th[data-row]");
@@ -13496,6 +14124,7 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
     }catch(error){e(error.message,true)}
   }
   function switchFilter(){
+    closePanel();
     const active=filterRange();
     if(active)return filterRows(active,0,null,true);
     try{
@@ -13504,7 +14133,9 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
         range=excelRange("A1:"+b(c.rowCount,Math.max(1,c.columnCount)),Infinity);
       }
       if(range.first.row===range.last.row)throw Error("Виділіть заголовки та дані під ними.");
-      return filterRows(range,0,null);
+      return filterRows(range,0,null).then(()=>{
+        if(filterRange()) e("Фільтр "+range.ref+" · Натисніть стрілку в заголовку та виберіть значення.");
+      });
     }catch(error){e(error.message,true)}
   }
   function paintFilters(){
@@ -13745,7 +14376,7 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
       selectContext(event);
     }
   });
-  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let pic=clipboardPicture(z.clipboardData.files,[...z.clipboardData.types],type=>z.clipboardData.getData(type));if(pic){z.preventDefault();void insertPicture(pic);return}applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=copiedSnapshot(z.getData("text/html"))??Au(z,!!l.properties.date1904);if(!G)return!1;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
+  j.addEventListener("dblclick",z=>{z.target.closest("td[data-address]")&&M()}),j.addEventListener("keydown",z=>{if(C||!z.target.matches("td")||z.metaKey||z.ctrlKey||z.altKey||z.isComposing)return;let G={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(G[z.key]){let[Z,tt]=G[z.key];z.preventDefault(),axisSelection=null,rangeAnchor=z.shiftKey?rangeAnchor??{...a}:null,D(Z,tt)}else["Enter","F2"].includes(z.key)?(z.preventDefault(),M(void 0,z.key==="F2")):["Delete","Backspace"].includes(z.key)?(z.preventDefault(),clearSelection()):z.key.length===1&&(z.preventDefault(),M(z.key))}),j.addEventListener("paste",z=>{if(C||!z.clipboardData)return;let pic=clipboardPicture(z.clipboardData.files,[...z.clipboardData.types],type=>z.clipboardData.getData(type));if(pic){z.preventDefault();void insertPicture(pic);return}applyClipboard(z.clipboardData)&&z.preventDefault()}),applyClipboard=z=>{let G=copiedSnapshot(z.getData("text/html"))??Au(z,!!l.properties.date1904);if(!G)return!1;if(!pasteAllowed(G))return true;if(G.formatted){if(!K(G))return!0}else{for(let{row:Z,col:tt,text:rt}of G.cells){if(a.row+Z>1048576||a.col+tt>16384)continue;let et=c.getCell(a.row+Z,a.col+tt);(Z===0&&tt===0||et.master===et)&&A(et.master,rt)}G.cells.length>1&&e("\u0412\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E \u0434\u0430\u043D\u0456. \u0411\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0456\u043D\u0443 \u043C\u0456\u0441\u0442\u0438\u0432 \u043B\u0438\u0448\u0435 \u0442\u0435\u043A\u0441\u0442.")}v(),x(a.row,a.col,!0);return!0},B.addEventListener("keydown",z=>{if(z.key!=="Enter")return;if (excelFindName(l,B.value.trim())) {navigateTo(B.value.trim());return}let G=ze(B.value);if(!G&&B.value.includes(":")){try{let selection=excelRange(B.value,Infinity);axisSelection=null;rangeAnchor=selection.first;x(selection.last.row,selection.last.col,true);return}catch{}}G?(rangeAnchor=axisSelection=null,x(G.row,G.col,!0)):(B.value=P().address,e("\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u043A\u043B\u0456\u0442\u0438\u043D\u043A\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 A1.",!0))}),R.addEventListener("blur",E),R.addEventListener("keydown",z=>{z.key==="Escape"&&(R.value=N),z.key==="Enter"&&(E(),D(1,0))}),v();
   x(a.row,a.col);
   F();
   n.textContent = "";
@@ -13754,6 +14385,7 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
   // The screen grid is virtual. Use the same cell renderer for the complete
   // selected print range, then put the viewport and keyboard focus back.
   let printView;
+  O.addEventListener("scroll",scrollGrid,{signal,passive:true});
   window.addEventListener("beforeprint",()=>{
     if (printView || !c.pageSetup?.printArea) return;
     q(true);E();
@@ -13904,10 +14536,17 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
         for(let r=first.row;r<=last.row;r++)for(let col=first.col;col<=last.col;col++){
           const cell=sheet.getCell(r,col);
           if(cell.isMerged||cell.model.shareType||cell.model.sharedFormula||cell.model.ref)throw Error("Виділіть клітинки без об’єднань і спільних формул.");
-          if(random){cell.value=min+Math.floor(Math.random()*(max-min+1));continue}
+          if(random){
+            const value=min+Math.floor(Math.random()*(max-min+1));
+            if(!acceptEntry(cell,value))throw Error("Заповнення скасовано. Перевірте правило для "+cell.address+".");
+            cell.value=value;
+            continue;
+          }
           const src=vertical?sheet.getCell(dir==="down"?first.row:last.row,col):sheet.getCell(r,dir==="right"?first.col:last.col);
           if(src===cell)continue;
-          cell.value=src.formula?{formula:excelMoveFormula(src.formula,r-src.row,col-src.col)}:structuredClone(src.value);
+          const value=src.formula?{formula:excelMoveFormula(src.formula,r-src.row,col-src.col)}:structuredClone(src.value);
+          if(!acceptEntry(cell,value))throw Error("Заповнення скасовано. Перевірте правило для "+cell.address+".");
+          cell.value=value;
           cell.style=structuredClone(src.style);
         }
       }});
@@ -14061,7 +14700,7 @@ async function performStructure(kind,change){if(structureBusy)return;closePanel(
   sep(format);for(const [icon,dir] of [["incrementindent",1],["decrementindent",-1]])fmt(icon,dir>0?"Збільшити відступ":"Зменшити відступ",()=>align({indent:Math.min(250,Math.max(0,(P().alignment?.indent||0)+dir))}));sep(format);
   let edgeStyle="thin",edgeColor="#000000";
   const border=sides=>formatSelection({border:Object.fromEntries((sides.length?sides:["top","right","bottom","left"]).map(k=>[k,sides.length?{style:edgeStyle,color:{argb:"FF"+edgeColor.slice(1).toUpperCase()}}:{}]))});
-  const borders=[["Усі межі",()=>border(["top","right","bottom","left"])],["Нижня межа",()=>border(["bottom"])],["Верхня межа",()=>border(["top"])],["Прибрати межі",()=>border([])]];
+  const borders=[["Усі межі",()=>border(["top","right","bottom","left"])],["Ліва межа",()=>border(["left"])],["Права межа",()=>border(["right"])],["Нижня межа",()=>border(["bottom"])],["Верхня межа",()=>border(["top"])],["Прибрати межі",()=>border([])]];
   fmt("setborderstyle","Межі клітинок",borders[0][1],borders);
   const styles=[["Тонка","thin"],["Середня","medium"],["Подвійна","double"],["Пунктирна","dashed"]].map(([label,v])=>[label,()=>{edgeStyle=v;borders[0][1]()}]);
   fmt("linestyle","Стиль лінії",styles,styles);
