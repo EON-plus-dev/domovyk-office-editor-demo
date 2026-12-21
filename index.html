@@ -340,7 +340,16 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .paper select[data-control],.paper input[data-control]{font:inherit; max-width:100%; vertical-align:middle;}
 .paper img[data-word-preview]{height:auto;max-width:100%;display:block;margin:6px 0;}
 .paper img[data-word-inline-image]{display:inline-block;margin:0;vertical-align:middle;}
-.paper img[data-word-picture-path]{cursor:pointer;}
+.paper img[data-word-picture-path]{cursor:move;}
+.paper img[data-word-picture-path][data-fixed-page]{max-width:none;}
+.word-picture-selection .word-rotate{left:50%;top:-32px;width:24px;height:24px;border-radius:50%;color:#443ab7;font:bold 17px/18px sans-serif;cursor:grab;}
+.word-picture-selection .word-rotate::after{content:"";position:absolute;left:9px;top:21px;height:21px;border-left:2px solid #4d43c5;}
+.word-picture-selection .word-rotate:active{cursor:grabbing;}
+.word-picture-selection .word-drag-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.94;}
+.word-object-tools [data-picture-tools]:not([hidden]){display:flex;align-items:center;gap:3px}
+.word-object-tools [data-picture-tools] button{font:18px/18px sans-serif;padding:2px 6px}
+.word-object-tools [data-picture-tools] input{width:63px;font:inherit;padding:2px}
+.word-object-tools [data-picture-tools] button[aria-pressed=true]{background:#d7eaff;border-color:#427fb8}
 .word-picture-selection{position:absolute;z-index:16;outline:2px solid #4d43c5;pointer-events:none;}
 .word-picture-selection button{position:absolute;width:14px;height:14px;padding:0;border:2px solid #4d43c5;border-radius:3px;background:#fff;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);}
 .word-picture-selection [data-corner="nw"]{left:0;top:0;cursor:nwse-resize;}
@@ -352,6 +361,7 @@ main { min-height: 0; min-width: 0; display: flex; flex-direction: column; posit
 .word-object-tools button{border:1px solid #aaa;padding:3px 8px;background:#fafafa;font:inherit}
 .paper [data-word-picture-path]{cursor:pointer;touch-action:none;}
 .paper [data-word-picture-path].word-object-moving{opacity:.45;}
+.paper img[data-rotation].word-object-moving{opacity:0;}
 .paper [data-word-wrap="square"],.paper [data-word-wrap="tight"],.paper [data-word-wrap="through"]{float:left;display:block;margin:0 12px 6px 0;}
 .paper [data-word-wrap="topBottom"]{display:block;margin:6px 0;}
 .paper [data-word-wrap="behind"],.paper [data-word-wrap="front"]{position:absolute;margin:0;}
@@ -3879,12 +3889,58 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 <ol><li><strong>\u041F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0438\u043C\u043E\u0433\u0438 \u0442\u0430 \u043F\u043E\u0433\u043E\u0434\u0438\u0442\u0438 \u043F\u0440\u0456\u043E\u0440\u0438\u0442\u0435\u0442\u0438.</li><li><strong>\u0412\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F.</strong> \u0420\u043E\u0437\u043F\u043E\u0434\u0456\u043B\u0438\u0442\u0438 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E.</li><li><strong>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0442\u0430 \u0437\u0430\u0444\u0456\u043A\u0441\u0443\u0432\u0430\u0442\u0438 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.</li></ol>
 <h2>\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u0437\u0443\u0441\u0442\u0440\u0456\u0447</h2>
 <p>\u041F\u043E\u043A\u0430\u0436\u0435\u043C\u043E \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E \u0442\u0430 \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u043C\u043E, \u0449\u043E \u0432\u0445\u043E\u0434\u0438\u0442\u044C \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0435\u0442\u0430\u043F\u0443.</p>`,jg={H1:xi.HEADING_1,H2:xi.HEADING_2,H3:xi.HEADING_3};function hr(t,o){return t?.getElementsByTagNameNS(yr,o)[0]}function an(t,o="val"){return t?.getAttributeNS(yr,o)}function Hr(t,o){return t.createElementNS(yr,`w:${o}`)}function ru(t,o){t.setAttributeNS(yr,"w:val",o)}function wo(t,o={},u=[]){if(t.nodeType===Node.TEXT_NODE)return t.nodeValue&&u.push({...o,text:t.nodeValue}),u;if(!(t instanceof HTMLElement)||["UL","OL"].includes(t.tagName))return u;if(t.tagName==="BR")return u.push({...o,lineBreak:!0}),u;let s={...o};t.dataset.run!==void 0&&(s.source=Number(t.dataset.run)),["B","STRONG"].includes(t.tagName)&&(s.bold=!0),["I","EM"].includes(t.tagName)&&(s.italics=!0),t.tagName==="U"&&(s.underline=!0),t.style.fontWeight&&(s.bold=/^(bold|[6-9]00)$/.test(t.style.fontWeight)),t.style.fontStyle&&(s.italics=t.style.fontStyle==="italic"),t.style.textDecorationLine&&(s.underline=t.style.textDecorationLine.includes("underline"));for(let r of t.childNodes)wo(r,s,u);return u}
+// Register faces only for the current document. Use private family names so a
+// document cannot replace fonts in the toolbar or in the next document.
+async function wordEmbeddedFaces(zip,table,path) {
+  const faces = new Map();
+  if (!table || !window.FontFace || !table.querySelector("embedRegular,embedBold,embedItalic,embedBoldItalic")) return faces;
+  const rels = await wordPart(zip,wordRelationshipPart(path)).catch(()=>null);
+  const links = new Map();
+  for (const link of rels?.documentElement.children ?? []) {
+    if (link.getAttribute("Type")===wordRelationshipNS+"/font" && link.getAttribute("TargetMode")!=="External")
+      links.set(link.getAttribute("Id"),link.getAttribute("Target"));
+  }
+  for (const font of table.children) {
+    const name = an(font,"name");
+    if (!name) continue;
+    const family = "docx-"+faces.size;
+    const loaded = [];
+    for (const part of font.children) {
+      if (!["embedRegular","embedBold","embedItalic","embedBoldItalic"].includes(part.localName)) continue;
+      const target = links.get(part.getAttributeNS(wordRelationshipNS,"id"));
+      if (!target) continue;
+      try {
+        const file = zip.file(wordResolvePart(path,target));
+        if (!file || file._data?.uncompressedSize>16*1024*1024) continue;
+        const bytes = await file.async("uint8array");
+        // OOXML stores the first 32 bytes of an ODTTF with the fontKey in reverse GUID order.
+        const key = an(part,"fontKey")?.replace(/[{}-]/g,"");
+        if (key && /^[a-f\d]{32}$/i.test(key) && bytes.length>=32) {
+          const guid = key.match(/../g).reverse().map(pair=>parseInt(pair,16));
+          for (let i=0;i<32;i++) bytes[i]^=guid[i%16];
+        }
+        const face = new FontFace(family,bytes,{
+          weight:part.localName.includes("Bold")?"700":"400",
+          style:part.localName.includes("Italic")?"italic":"normal"
+        });
+        loaded.push(await face.load());
+      } catch {
+        // A missing or unreadable optional face must not block opening the document.
+      }
+    }
+    if (loaded.length) faces.set(name,{family,loaded});
+  }
+  return faces;
+}
+
 async function wordPreviewStyles(zip, relationships) {
   const links = Array.from(relationships?.documentElement.children ?? []);
+  let fontPath;
   async function read(type, path) {
     try {
       const link = links.find(item=>item.getAttribute("Type")===wordRelationshipNS+"/"+type && item.getAttribute("TargetMode")!=="External");
       if (link) path = wordResolvePart(tu,link.getAttribute("Target"));
+      if (type==="fontTable") fontPath = path;
       return (await wordPart(zip,path)).documentElement;
     } catch { return null; }
   }
@@ -3898,6 +3954,7 @@ async function wordPreviewStyles(zip, relationships) {
     return [role,scheme?.getElementsByTagNameNS(wordDrawingNS,"latin")[0]?.getAttribute("typeface")];
   }));
   const fontInfo = new Map(Array.from(fontTable?.children ?? [],font=>[an(font,"name"),font]));
+  const embedded = await wordEmbeddedFaces(zip,fontTable,fontPath);
   const styles = new Map();
   const defaults = new Map();
   for (const style of root?.children ?? []) {
@@ -3913,7 +3970,7 @@ async function wordPreviewStyles(zip, relationships) {
   const chains = new Map();
   return {
     colors:new Map(Array.from(theme?.getElementsByTagNameNS(wordDrawingNS,"clrScheme")[0]?.children??[],node=>[node.localName,node.firstElementChild?.getAttribute("val")])),
-    theme,themeFonts,
+    theme,themeFonts,embedded,
     paragraph:wordFind(wordFind(docDefaults,"pPrDefault"),"pPr"),
     run:wordFind(wordFind(docDefaults,"rPrDefault"),"rPr"),
     font(layers) {
@@ -3928,7 +3985,8 @@ async function wordPreviewStyles(zip, relationships) {
         const generic = an(wordFind(metadata,"pitch"))==="fixed" ? "monospace" :
           ({roman:"serif",modern:"monospace",script:"cursive",decorative:"fantasy"}[family] ?? "sans-serif");
         const names = [themed,direct,an(wordFind(metadata,"altName"))].filter(Boolean);
-        return [...new Set(names)].map(name=>CSS.escape(name)).concat(generic).join(", ");
+        return [...new Set(names)].flatMap(name=>embedded.has(name)
+          ? [embedded.get(name).family,CSS.escape(name)] : [CSS.escape(name)]).concat(generic).join(", ");
       }
     },
     chain(type, id) {
@@ -4531,6 +4589,7 @@ async function iu(t) {
   n.relations = new Map(Array.from(relationships?.documentElement.children??[],item=>[item.getAttribute("Id"),item.getAttribute("Target")]));
   const preview = document.createElement("div");
   const styles = await wordPreviewStyles(o,relationships);
+  n.embedded = styles.embedded;
   n.theme = {name:styles.theme?.getAttribute("name")??"",headings:styles.themeFonts.get("major")??"",body:styles.themeFonts.get("minor")??""};
   for (const [name,color] of styles.colors) if (/^[A-Fa-f0-9]{6}$/.test(color)) n.theme[name] = color;
   n.pageNumber = {};
@@ -4648,6 +4707,7 @@ function bo(t,o={}){let u=t.tagName,s=t.classList?.contains("eyebrow")?{bold:!0,
 const wordRelationshipNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const wordPackageRelNS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const wordMimeNS = "http://schemas.openxmlformats.org/package/2006/content-types";
+const wordPictureNS = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const wordDrawingNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const wordDrawingLayoutNS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const wordDrawingSvgNS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
@@ -6610,7 +6670,12 @@ async function wordInsertTable(context,values) {
       children:Array.from({length:columns},()=>new WordLib.TableCell({children:[new Ge("")]}))
     }))
   });
-  return wordPatch(context,[table,new Ge("")],{level:"file"});
+  // File-level patches insert after the whole top-level block, including a
+  // containing table. Never send early keystrokes to an existing adjacent cell.
+  const block = wordBlock(context.paragraph);
+  const paragraphs = wordBodyParagraphs(context.xml);
+  const focusParagraph = paragraphs.findLastIndex(p=>block.contains(p))+1;
+  return {focusParagraph,blob:await wordPatch(context,[table,new Ge("")],{level:"file"})};
 }
 
 async function wordNote(context,values,kind) {
@@ -9251,7 +9316,8 @@ function wordDrawPosition(element,layout) {
     element.style.cssFloat = "right";
     element.style.margin = "0 0 6px 12px";
   }
-  if (h?.getAttribute("relativeFrom")==="page" && v?.getAttribute("relativeFrom")==="page" && ["front","behind"].includes(mode)) {
+  if (h?.getAttribute("relativeFrom")==="page" && v?.getAttribute("relativeFrom")==="page" &&
+      h.firstElementChild?.localName==="posOffset" && v.firstElementChild?.localName==="posOffset") {
     const x = Number(h.textContent)/9525, y = Number(v.textContent)/9525;
     if (Number.isFinite(x) && Number.isFinite(y)) {
       element.style.position = "absolute";
@@ -9272,15 +9338,40 @@ function wordPositionDrawing(layout,point) {
     child.textContent = String(value);
     node.replaceChildren(child);
   };
-  if (["front","behind"].includes(wordDrawingWrap(layout))) {
-    set("H","page","posOffset",Math.round(point.x*9525));
-    set("V","page","posOffset",Math.round(point.y*9525));
-    layout.setAttribute("locked","1");
-  } else {
-    set("H","column","align",point.right?"right":"left");
-    set("V","paragraph","posOffset",0);
-    layout.setAttribute("locked","0");
+  set("H","page","posOffset",Math.round(point.x*9525));
+  set("V","page","posOffset",Math.round(point.y*9525));
+  layout.setAttribute("locked","1");
+}
+
+// DrawingML stores angles in 1/60000 degree, clockwise.
+function wordPictureAngle(units) {
+  return Number.isFinite(units) ? (Math.round(units)%21600000+21600000)%21600000/60000 : 0;
+}
+
+function wordPictureOrientation(image) {
+  return {angle:Number(image.dataset.rotation)||0,flipH:image.hasAttribute("data-flip-h"),flipV:image.hasAttribute("data-flip-v")};
+}
+
+function wordPictureTurn(paragraph,path,{angle,flipH,flipV}) {
+  const layout = wordDrawingAt(paragraph,path);
+  const props = layout.getElementsByTagNameNS(wordPictureNS,"spPr")[0];
+  if (!props) throw Error("Цей об’єкт не підтримує поворот.");
+  let transform = props.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
+  if (!transform) {
+    const make = name=>layout.ownerDocument.createElementNS(wordDrawingNS,"a:"+name);
+    const extent = layout.getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
+    transform = make("xfrm");
+    const off = make("off"), size = make("ext");
+    for (const axis of ["x","y"]) {
+      off.setAttribute(axis,"0");
+      size.setAttribute("c"+axis,extent.getAttribute("c"+axis));
+    }
+    transform.append(off,size);
+    props.prepend(transform);
   }
+  transform.setAttribute("rot",String(Math.round(angle*60000)));
+  transform.setAttribute("flipH",flipH?"1":"0");
+  transform.setAttribute("flipV",flipV?"1":"0");
 }
 
 function wordDrawRunImages(node,host,model) {
@@ -9299,6 +9390,18 @@ function wordDrawRunImages(node,host,model) {
     else wordDrawPosition(image,layout);
     const extent = (layout ?? node).getElementsByTagNameNS(wordDrawingLayoutNS,"extent")[0];
     wordSetPictureExtent(image,extent);
+    const props = layout?.getElementsByTagNameNS(wordPictureNS,"spPr")[0];
+    if (props) {
+      const transform = props.getElementsByTagNameNS(wordDrawingNS,"xfrm")[0];
+      const rotation = Number(transform?.getAttribute("rot"));
+      image.dataset.rotation = String(wordPictureAngle(rotation));
+      for (const axis of ["H","V"]) {
+        if (["1","on","true"].includes(transform?.getAttribute("flip"+axis))) image.dataset["flip"+axis] = "";
+      }
+      const {angle,flipH,flipV} = wordPictureOrientation(image);
+      if (angle || flipH || flipV) image.style.transform = "rotate("+angle+"deg) scale("+(flipH?-1:1)+","+(flipV?-1:1)+")";
+      if (image.width && image.height) image.style.aspectRatio = image.width+" / "+image.height;
+    }
     if (layout && !wordLockedControlAncestor(layout) && image.hasAttribute("width") && image.hasAttribute("height") && layout.getElementsByTagNameNS(wordDrawingNS,"blip").length===1) {
       image.dataset.wordPicturePath = wordDrawingPath(layout);
       image.tabIndex = 0;
@@ -9516,12 +9619,35 @@ function wordPictureSelection(shell,paper,signal,actions) {
     handle.title = "Перетягніть або скористайтеся стрілками";
     frame.append(handle);
   }
+  const rotate = document.createElement("button");
+  rotate.type = "button";
+  rotate.tabIndex = -1;
+  rotate.className = "word-rotate";
+  rotate.title = "Перетягніть, щоб повернути. Shift — крок 15°";
+  rotate.setAttribute("aria-label","Повернути рисунок");
+  rotate.textContent = "↻";
+  frame.append(rotate);
   const handles = Array.from(frame.children);
+  const preview = document.createElement("img");
+  preview.className = "word-drag-preview";
+  preview.alt = "";
+  preview.hidden = true;
+  frame.prepend(preview);
   const tools = document.createElement("div");
   tools.className = "word-object-tools";
   tools.setAttribute("role","toolbar");
   tools.setAttribute("aria-label","Дії з об’єктом");
   tools.innerHTML = '<label>Обтікання <select data-object-wrap></select></label><button type="button" data-object-delete>Видалити</button>';
+  const pictureTools = document.createElement("span");
+  pictureTools.dataset.pictureTools = "";
+  pictureTools.innerHTML = '<button type="button" data-turn="-90" title="Повернути ліворуч на 90°">↶</button>'+
+    '<label>Кут <input type="number" step="any" aria-label="Кут повороту рисунка">°</label>'+
+    '<button type="button" data-turn="90" title="Повернути праворуч на 90°">↷</button>'+
+    '<button type="button" data-flip="flipH" title="Віддзеркалити по горизонталі">⇆</button>'+
+    '<button type="button" data-flip="flipV" title="Віддзеркалити по вертикалі">⇅</button>';
+  const degrees = pictureTools.querySelector("input");
+  for (const button of pictureTools.querySelectorAll("button")) button.setAttribute("aria-label",button.title);
+  tools.querySelector("[data-object-delete]").before(pictureTools);
   const wrapChoice = tools.querySelector("[data-object-wrap]");
   for (const [value,name] of Object.entries(wordWrapModes)) wrapChoice.append(new Option(name,value));
   tools.addEventListener("keydown",event=>{
@@ -9535,22 +9661,73 @@ function wordPictureSelection(shell,paper,signal,actions) {
   let move = null;
   const objectSelector = "[data-word-picture-path]";
 
+  function geometry() {
+    const rect = selected.getBoundingClientRect();
+    const zoom = actions.zoom();
+    return {cx:rect.left+rect.width/2,cy:rect.top+rect.height/2,
+      width:selected.offsetWidth*zoom,height:selected.offsetHeight*zoom,angle:wordPictureOrientation(selected).angle};
+  }
   function draw() {
     if (!selected?.isConnected) { frame.hidden = true; return; }
-    const {left,top,width,height} = selected.getBoundingClientRect();
+    const {cx,cy,width,height,angle} = geometry();
     const origin = shell.getBoundingClientRect();
-    const {factor=1,horizontal=1,vertical=1} = drag ?? {};
+    const {factor=1,dx=0,dy=0,rotation=angle} = drag ?? (move?.active?move:{});
     frame.hidden = !width || !height;
-    frame.style.left = left - origin.left + (horizontal<0 ? width*(1-factor) : 0) + "px";
-    frame.style.top = top - origin.top + (vertical<0 ? height*(1-factor) : 0) + "px";
+    frame.style.left = cx - origin.left + dx - width*factor/2 + "px";
+    frame.style.top = cy - origin.top + dy - height*factor/2 + "px";
     frame.style.width = width*factor + "px";
     frame.style.height = height*factor + "px";
-    frame.style.transform = move?.active ? "translate("+move.dx+"px,"+move.dy+"px)" : "";
+    frame.style.transform = "rotate("+rotation+"deg)";
+    if (document.activeElement!==degrees) degrees.value = String(Math.round(rotation*100)/100);
+    if (!pictureTools.hidden && (move?.active || drag)) {
+      if (preview.hidden) {
+        preview.src = selected.src;
+        preview.hidden = false;
+        selected.classList.add("word-object-moving");
+        const {flipH,flipV} = wordPictureOrientation(selected);
+        preview.style.transform = "scale("+(flipH?-1:1)+","+(flipV?-1:1)+")";
+      }
+    } else {
+      preview.hidden = true;
+      preview.removeAttribute("src");
+      if (!move?.active) selected.classList.remove("word-object-moving");
+    }
   }
+
+  function turn(value,flip) {
+    if (!selected || pictureTools.hidden || !Number.isFinite(value)) return;
+    const orientation = wordPictureOrientation(selected);
+    const angle = wordPictureAngle((value%360)*60000);
+    degrees.value = String(angle);
+    if (flip) orientation[flip] = !orientation[flip];
+    else if (orientation.angle===angle) return;
+    actions.turn(selected,{...orientation,angle});
+  }
+  pictureTools.addEventListener("click",event=>{
+    const button = event.target.closest("button");
+    if (selected && button) turn(wordPictureOrientation(selected).angle+Number(button.dataset.turn||0),button.dataset.flip);
+  },{signal});
+  degrees.addEventListener("keydown",event=>{
+    if (event.key==="Enter") { event.preventDefault(); degrees.blur(); }
+    if (event.key==="Escape" && selected) degrees.value = String(wordPictureOrientation(selected).angle);
+  },{signal});
+  degrees.addEventListener("change",()=>{
+    if (selected) turn(degrees.valueAsNumber || 0);
+  },{signal});
 
   const observer = new ResizeObserver(draw);
   function select(image) {
     observer.disconnect();
+    selected?.classList.remove("word-object-moving");
+    preview.hidden = true;
+    preview.removeAttribute("src");
+    pictureTools.hidden = rotate.hidden = !image?.hasAttribute("data-rotation");
+    if (image) {
+      const orientation = wordPictureOrientation(image);
+      for (const button of pictureTools.querySelectorAll("[data-flip]")) {
+        button.setAttribute("aria-pressed",String(orientation[button.dataset.flip]));
+      }
+    }
     selected = image;
     if(image){
       const format=ye("toolbar").querySelector(".lo-format");
@@ -9570,15 +9747,18 @@ function wordPictureSelection(shell,paper,signal,actions) {
   function clamp(factor) {
     const size = Math.max(selected.clientWidth,selected.clientHeight);
     const paragraph = selected.closest("[data-word-index]");
-    const available = paragraph ? paragraph.clientWidth/selected.clientWidth : Infinity;
+    const available = !pictureTools.hidden && drag ? paper.clientWidth/selected.clientWidth :
+      paragraph ? paragraph.clientWidth/selected.clientWidth : Infinity;
     return Math.max(12/size,Math.min(3000/size,available,factor));
   }
 
-  function commit(factor) {
+  function commit(factor,gesture) {
     if (Math.abs(factor-1)<=0.001) return;
     const natural = Number(selected.getAttribute("width"));
     const visibleScale = natural>0 ? Math.min(1,selected.clientWidth/natural) : 1;
-    actions.resize(selected,factor*visibleScale);
+    if (gesture && !pictureTools.hidden) {
+      actions.place(selected,gesture.dx,gesture.dy,factor,factor*visibleScale);
+    } else actions.resize(selected,factor*visibleScale);
   }
 
   function caretAt(x,y) {
@@ -9611,13 +9791,15 @@ function wordPictureSelection(shell,paper,signal,actions) {
     event.preventDefault();
     target.focus({preventScroll:true});
     if (selected!==target) select(target);
-    move = {id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,active:false,target};
+    const box = target.getBoundingClientRect();
+    move = {id:event.pointerId,x:event.clientX-box.left,y:event.clientY-box.top,dx:0,dy:0,active:false,target};
     target.setPointerCapture(event.pointerId);
   },{signal});
   paper.addEventListener("pointermove",event=>{
     if (!move || move.id!==event.pointerId) return;
-    move.dx = event.clientX-move.x;
-    move.dy = event.clientY-move.y;
+    const box = move.target.getBoundingClientRect();
+    move.dx = event.clientX-box.left-move.x;
+    move.dy = event.clientY-box.top-move.y;
     if (!move.active && Math.hypot(move.dx,move.dy)<5) return;
     move.active = true;
     move.target.classList.add("word-object-moving");
@@ -9625,11 +9807,17 @@ function wordPictureSelection(shell,paper,signal,actions) {
   },{signal});
   const finishMove = (event,drop)=>{
     if (!move || move.id!==event.pointerId) return;
-    const {active,target,dx,dy} = move;
+    const {active,target,x,y} = move;
+    const box = target.getBoundingClientRect();
+    const dx = event.clientX-box.left-x, dy = event.clientY-box.top-y;
     target.classList.remove("word-object-moving");
     move = null;
     draw();
     if (!active || !drop) return;
+    if (target.hasAttribute("data-rotation")) {
+      actions.place(target,dx,dy);
+      return;
+    }
     const hidden = target.style.visibility;
     target.style.visibility = "hidden";
     const range = caretAt(event.clientX,event.clientY);
@@ -9646,7 +9834,7 @@ function wordPictureSelection(shell,paper,signal,actions) {
         event.preventDefault();
         handles[0].focus();
       } else if (current>=0) {
-        const next = handles[current+(event.shiftKey?-1:1)];
+        const next = handles.filter(handle=>!handle.hidden)[current+(event.shiftKey?-1:1)];
         if (next || event.shiftKey) event.preventDefault();
         (next ?? selected).focus({preventScroll:true});
       }
@@ -9668,30 +9856,46 @@ function wordPictureSelection(shell,paper,signal,actions) {
   frame.addEventListener("keydown",event=>{
     if (!selected || !handles.includes(event.target) || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    commit(clamp(["ArrowLeft","ArrowDown"].includes(event.key)?0.95:1.05));
+    const decrease = ["ArrowLeft","ArrowDown"].includes(event.key);
+    if (event.target===rotate) turn(wordPictureOrientation(selected).angle+(event.shiftKey?15:1)*(decrease?-1:1));
+    else commit(clamp(decrease?0.95:1.05));
   },{signal});
   frame.addEventListener("pointerdown",event=>{
     const {corner} = event.target.dataset;
-    if (!selected || !corner || event.button!==0) return;
+    if (!selected || (!corner && event.target!==rotate) || event.button!==0) return;
     event.preventDefault();
     event.target.setPointerCapture(event.pointerId);
-    const {width,height} = selected.getBoundingClientRect();
-    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,width,height,factor:1,
-      horizontal:corner.endsWith("w")?-1:1,vertical:corner.startsWith("n")?-1:1};
+    const {cx,cy,width,height,angle} = geometry();
+    const radians = angle*Math.PI/180;
+    const x = width*(corner?.endsWith("w")?-1:1), y = height*(corner?.startsWith("n")?-1:1);
+    // Project the pointer onto the rotated diagonal, holding the opposite corner fixed.
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,cx,cy,angle,factor:1,
+      vx:x*Math.cos(radians)-y*Math.sin(radians),vy:x*Math.sin(radians)+y*Math.cos(radians),
+      start:Math.atan2(event.clientY-cy,event.clientX-cx),rotating:event.target===rotate};
   },{signal});
   frame.addEventListener("pointermove",event=>{
     if (!drag || drag.id!==event.pointerId) return;
-    const {x,y,width,height,horizontal,vertical} = drag;
-    const delta = (event.clientX-x)*width*horizontal + (event.clientY-y)*height*vertical;
-    drag.factor = clamp(1+delta/(width*width+height*height));
+    const {x,y,cx,cy,angle,vx,vy,start} = drag;
+    if (drag.rotating) {
+      const delta = Math.atan2(event.clientY-cy,event.clientX-cx)-start;
+      const step = event.shiftKey?15:0.1;
+      const value = Math.round((angle+delta*180/Math.PI)/step)*step;
+      drag.rotation = Math.round(((value%360+360)%360)*10)/10;
+    } else {
+      const delta = (event.clientX-x)*vx + (event.clientY-y)*vy;
+      drag.factor = clamp(1+delta/(vx*vx+vy*vy));
+      drag.dx = vx*(drag.factor-1)/2;
+      drag.dy = vy*(drag.factor-1)/2;
+    }
     draw();
   },{signal});
   frame.addEventListener("pointerup",event=>{
     if (!drag || drag.id!==event.pointerId) return;
-    const {factor} = drag;
+    const gesture = drag;
     drag = null;
     draw();
-    commit(factor);
+    if (gesture.rotating) turn(gesture.rotation);
+    else commit(gesture.factor,gesture);
   },{signal});
   frame.addEventListener("lostpointercapture",()=>{ if (drag) { drag = null; draw(); } },{signal});
   window.addEventListener("resize",draw,{signal});
@@ -10612,6 +10816,13 @@ function ou(model, options) {
   // The DOCX copy shown before the user started typing, so undo can return past typed text.
   let typingBaseline = null;
   const history = model.wordHistory ??= {undo:[],redo:[]};
+  let activeFonts = [];
+  function useFonts(embedded) {
+    for (const face of activeFonts) document.fonts.delete(face);
+    activeFonts = Array.from(embedded?.values() ?? []).flatMap(entry=>entry.loaded);
+    for (const face of activeFonts) document.fonts.add(face);
+  }
+  signal.addEventListener("abort",()=>useFonts(null));
   function objectAction(image,action) {
     if (pendingChange) {
       notify("Дочекайтеся завершення попередньої дії.",true);
@@ -10628,16 +10839,53 @@ function ou(model, options) {
     object.focus({preventScroll:true});
     pictureSelection.select(object);
   }
-  function drawingPoint(image,dx=0,dy=0) {
+  function drawingPoint(image,dx=0,dy=0,factor=1) {
     const frame = paper.getBoundingClientRect(), rect = image.getBoundingClientRect();
     const zoom = scale/100;
     const centerX = rect.left+rect.width/2+dx-frame.left;
     const centerY = rect.top+rect.height/2+dy-frame.top;
-    const x = Math.max(0,Math.min(frame.width/zoom-image.offsetWidth,centerX/zoom-image.offsetWidth/2-paper.clientLeft));
-    const y = Math.max(0,Math.min(frame.height/zoom-image.offsetHeight,centerY/zoom-image.offsetHeight/2-paper.clientTop));
-    return {x,y,right:centerX>frame.width/2};
+    const page = pageStride ? Math.max(0,Math.min(pageCount-1,Math.floor(centerY/zoom/pageStride))) : 0;
+    const axis = (center,room,size,span)=>{
+      const half = Math.min(room,span*factor)/2;
+      return Math.max(half,Math.min(room-half,center))-size*factor/2;
+    };
+    const x = axis(centerX/zoom-paper.clientLeft,paper.clientWidth,image.offsetWidth,rect.width/zoom);
+    const y = axis(centerY/zoom-paper.clientTop-page*pageStride,pageStride? pageStride-PAGE_GAP : paper.clientHeight,image.offsetHeight,rect.height/zoom);
+    return {x,y,page};
   }
   const pictureSelection = wordPictureSelection(shell,paper,signal,{
+    zoom:()=>scale/100,
+    turn:(image,orientation)=>objectAction(image,(index,path)=>perform({apply:({xml})=>{
+      wordPictureTurn(wordBodyParagraphs(xml)[index],path,orientation);
+      return {focusDrawing:{index,path}};
+    }})),
+    place:(image,dx,dy,factor=1,resize=1)=>objectAction(image,(index,path)=>{
+      const point = drawingPoint(image,dx,dy,factor);
+      const top = paper.getBoundingClientRect().top;
+      const onPage = block=>Math.floor((block.getBoundingClientRect().top-top)/(scale/100)/pageStride)===point.page;
+      // A floating picture still needs a paragraph anchor on its destination page.
+      let destination = index;
+      if (pageStride && !onPage(image.closest("[data-word-index]"))) {
+        const blocks = Array.from(paper.querySelectorAll("[data-word-index]")).filter(onPage);
+        const block = blocks.find(node=>!node.closest("td")) ?? blocks[0];
+        if (!block) return notify("На цій сторінці немає абзацу для прив’язки рисунка.",true);
+        destination = Number(block.dataset.wordIndex);
+      }
+      const mode = image.dataset.wordWrap || "front";
+      const natural = Number(image.getAttribute("width"));
+      if (factor===1 && natural>image.clientWidth) resize = image.clientWidth/natural;
+      return perform({apply:context=>{
+        const paragraph = wordBodyParagraphs(context.xml)[destination];
+        if (destination!==index) {
+          const moved = wordMoveDrawing({...context,paragraph,selection:{start:0,end:0}},index,path);
+          path = moved.focusDrawing.path;
+        }
+        wordSetDrawingWrap(paragraph,path,mode);
+        if (resize!==1) wordResizeDrawing(paragraph,path,resize);
+        wordPositionDrawing(wordDrawingAt(paragraph,path),point);
+        return {focusDrawing:{index:destination,path}};
+      }});
+    }),
     resize:(image,factor)=>objectAction(image,(index,path)=>perform({resizePicture:image.tagName==="IMG"?image:null,
       apply:({xml})=>{
         const extent = wordResizeDrawing(wordBodyParagraphs(xml)[index],path,factor);
@@ -10659,7 +10907,7 @@ function ou(model, options) {
     move:(image,range,dx,dy)=>objectAction(image,(index,path)=>{
       const mode = image.dataset.wordWrap;
       const point = drawingPoint(image,dx,dy);
-      if (mode==="front" || mode==="behind") {
+      if ((mode==="front" || mode==="behind") && point.page===drawingPoint(image).page) {
         return perform({apply:({xml})=>{
           wordPositionDrawing(wordDrawingAt(wordBodyParagraphs(xml)[index],path),point);
           return {focusDrawing:{index,path}};
@@ -10728,6 +10976,7 @@ function ou(model, options) {
     const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection],[data-word-page-push]") ? paper.cloneNode(true) : paper;
     if (clone!==paper) {
       wordRestorePagination(clone);
+      for (const image of clone.querySelectorAll("[data-fixed-page]")) image.style.translate = "";
       for (const cell of clone.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
       for (const display of clone.querySelectorAll("[data-word-preview]")) {
         if (display.matches("img[data-word-media]")) display.removeAttribute("src");
@@ -10836,6 +11085,7 @@ function ou(model, options) {
     selectedControl = null;
     pictureSelection.select(null);
     tableSelection.clear();
+    useFonts(model.imported?.embedded);
     paper.innerHTML = model.html;
     updateContents();
     for (const cell of paper.querySelectorAll("td:not(:last-child)")) {
@@ -10957,7 +11207,8 @@ function ou(model, options) {
       const view = workspace;
       const rect = block.getBoundingClientRect();
       const bounds = view.getBoundingClientRect();
-      if (!show && position.top>=bounds.top && position.top<bounds.bottom) view.scrollTop+=rect.top-position.top;
+      if (position.scrollTop!==undefined) view.scrollTop = position.scrollTop;
+      else if (!show && position.top>=bounds.top && position.top<bounds.bottom) view.scrollTop+=rect.top-position.top;
       else if (show || rect.top<bounds.top || rect.bottom>bounds.bottom) block.scrollIntoView({block:"nearest",inline:"nearest"});
       currentPage = pageAtPoint(block.getBoundingClientRect().top+1);
       showStats();
@@ -10974,15 +11225,28 @@ function ou(model, options) {
   async function perform(command,values={}) {
     if (pendingChange) throw Error("Дочекайтеся завершення попередньої дії.");
     if (command.ui) {
+      const next = wordInt(values.scale,60,160);
+      // The settings row displaces the workspace while it is open.
+      closePanel();
       const position = currentPosition();
-      scale = wordInt(values.scale,60,160);
+      if (next===scale) position.scrollTop = workspace.scrollTop;
+      scale = next;
       model.scale = scale;
       setZoom();
-      closePanel();
       restorePosition(position);
       pictureSelection.draw();
       schedulePagination();
       return;
+    }
+    // Keep an actual editing target while the asynchronous DOCX patch builds the table.
+    // Native input also handles pasted text, keyboard layouts and Backspace.
+    let firstCellInput;
+    if (command.apply===wordInsertTable) {
+      firstCellInput = document.createElement("textarea");
+      firstCellInput.setAttribute("aria-label","Введення в першу клітинку нової таблиці");
+      firstCellInput.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      shell.append(firstCellInput);
+      firstCellInput.focus({preventScroll:true});
     }
     return trackDocumentChange(async()=>{
       const anchor = currentPosition();
@@ -10993,8 +11257,7 @@ function ou(model, options) {
       const snapshot = await wordReadPackage(before);
       const context = packageContext(snapshot,anchor,index);
       context.cells = ["Видалити рядок","Видалити стовпець"].includes(command.name) ? tableSelection.selected() : null;
-      let outcome = await command.apply(context,values);
-      if (command.name==="Вставити таблицю") outcome = {focusParagraph:index+1,blob:outcome};
+      const outcome = await command.apply(context,values);
       if (signal.aborted) return;
       const output = outcome?.blob ?? outcome;
       if (!(output instanceof Blob)) wordStore(context.zip,tu,context.xml);
@@ -11003,7 +11266,6 @@ function ou(model, options) {
       if (model.html!==submittedHtml) throw Error("Текст документа змінився під час дії. Застосуйте команду ще раз.");
       if (textChangedSinceCommand && typingBaseline && typingBaseline.html!==submittedHtml) history.undo.push(typingBaseline.blob);
       history.undo.push(before);
-      while (history.undo.length>50) history.undo.shift();
       history.redo.length = 0;
       Object.assign(model,after);
       textChangedSinceCommand = false;
@@ -11030,10 +11292,13 @@ function ou(model, options) {
             document.getSelection().addRange(caret);
             selectedBlock = outcome.focusParagraph;
             restorePosition({index:outcome.focusParagraph,start:0},true);
+            if (firstCellInput?.value && editor.closest("td,th")) {
+              document.execCommand("insertText",false,firstCellInput.value);
+            }
           }
         }
       }
-    });
+    }).finally(()=>firstCellInput?.remove());
   }
 
   async function moveHistory(direction) {
@@ -11735,6 +12000,64 @@ function ou(model, options) {
       host.replaceChildren(toc);
     }
   }
+  // Drawing coordinates are relative to the sheet. A separate CSS shape keeps
+  // text out of each wrapped rectangle, even when the anchor paragraph moves.
+  function layoutDrawings(stride,top,zoom,box,computed) {
+    const images = paper.querySelectorAll("[data-fixed-page]");
+    const old = paper.querySelectorAll(":scope > [data-word-exclusion]");
+    if (!images.length && !old.length) return false;
+    const left = parseFloat(computed.paddingLeft), right = parseFloat(computed.paddingRight);
+    const width = paper.clientWidth-left-right;
+    const zones = [];
+    for (const image of images) {
+      const anchor = image.closest("[data-word-index]");
+      if (!anchor) continue;
+      const page = Math.max(0,Math.floor((anchor.getBoundingClientRect().top-box.top)/zoom/stride));
+      // A positioned table cell can be the CSS containing block instead of the sheet.
+      const parent = image.offsetParent;
+      const cell = parent && parent!==paper ? parent.getBoundingClientRect() : null;
+      const xOffset = cell ? (box.left-cell.left)/zoom+paper.clientLeft-parent.clientLeft : 0;
+      const yOffset = cell ? (box.top-cell.top)/zoom+paper.clientTop-parent.clientTop : 0;
+      image.style.translate = xOffset || yOffset || page ? xOffset+"px "+(page*stride+yOffset)+"px" : "";
+      if (["front","behind"].includes(image.dataset.wordWrap)) continue;
+      const rect = image.getBoundingClientRect();
+      const y = Math.max(0,(rect.top-box.top)/zoom-top-4);
+      const end = (rect.bottom-box.top)/zoom-top+6;
+      const x = (rect.left-box.left)/zoom-left-paper.clientLeft;
+      const x2 = x+rect.width/zoom;
+      if (end<=y || x2<=0 || x>=width) continue;
+      const full = image.dataset.wordWrap==="topBottom";
+      zones.push({y,end,left:full?width:Math.min(width,x2+12),right:full?width:Math.min(width,width-x+12)});
+    }
+    for (const item of old) item.remove();
+    // A single outline per side allows multiple pictures at different heights.
+    const groups = {left:[],right:[]};
+    for (const zone of zones) groups[zone.left<=zone.right?"left":"right"].push(zone);
+    const widest = side=>Math.max(0,...groups[side].map(zone=>zone[side]));
+    if (widest("left")+widest("right")>width) {
+      groups.left = zones;
+      groups.right = [];
+    }
+    for (const side of ["left","right"]) {
+      const items = groups[side];
+      if (!items.length) continue;
+      const w = widest(side);
+      const points = [];
+      const edge = distance=>side==="left" ? distance : w-distance;
+      for (const zone of items) {
+        const a = edge(0)+"px ", b = edge(zone[side])+"px ";
+        points.push(a+zone.y+"px",b+zone.y+"px",b+zone.end+"px",a+zone.end+"px");
+      }
+      const spacer = document.createElement("span");
+      spacer.dataset.wordPreview = "";
+      spacer.dataset.wordExclusion = "";
+      spacer.setAttribute("aria-hidden","true");
+      Object.assign(spacer.style,{cssFloat:side,width:w+"px",height:Math.max(...items.map(zone=>zone.end))+"px",
+        shapeOutside:"polygon(nonzero,"+points.join(",")+")",pointerEvents:"none",userSelect:"none"});
+      paper.prepend(spacer);
+    }
+    return !!(old.length || zones.length);
+  }
   function schedulePagination() {
     if (!paginateFrame && !signal.aborted) paginateFrame = requestAnimationFrame(paginate);
   }
@@ -11775,6 +12098,7 @@ function ou(model, options) {
       return null;
     };
     const skipped = element=>{
+      if (element.hasAttribute("data-word-exclusion")) return true;
       const style = getComputedStyle(element);
       return style.display==="none" || style.position==="absolute" || style.position==="fixed";
     };
@@ -11833,6 +12157,12 @@ function ou(model, options) {
       last = Math.max(last,local(rect.bottom));
     };
     for (const child of paper.children) place(child);
+    if (layoutDrawings(stride,top,zoom,box,computed)) {
+      wordRestorePagination(paper);
+      last = -Infinity;
+      covers.clear();
+      for (const child of paper.children) place(child);
+    }
     const count = last>-Infinity ? pageAt(last-.5)+1 : 1;
     paper.style.minHeight = count*stride-PAGE_GAP+"px";
     pageStride = stride;
@@ -11921,6 +12251,7 @@ function ou(model, options) {
       if (heading && number) number.textContent = wordPageLabel(firstNumber+pageAt(local(heading.getBoundingClientRect().top)),format);
     }
     pageGaps.replaceChildren(...parts);
+    pictureSelection.draw();
     pageObserver.takeRecords();
   }
   const pageObserver = new MutationObserver(schedulePagination);
@@ -12011,7 +12342,9 @@ function ou(model, options) {
   const spell=()=>{paper.spellcheck=!paper.querySelector("[contenteditable=true]")?.spellcheck;for(const p of paper.querySelectorAll("[contenteditable=true]"))p.spellcheck=paper.spellcheck;paper.lang="uk";toggle("spellingandgrammardialog",paper.spellcheck);notify(paper.spellcheck?"Перевірку правопису браузера ввімкнено.":"Перевірку правопису вимкнено.")};
   function formatting(){
     const css=getComputedStyle(textElement());
-    return {font:css.fontFamily.split(",")[0].replace(/["']/g,""),size:Math.round(parseFloat(css.fontSize)*1.5)/2,
+    const family = css.fontFamily.split(",")[0].replace(/["']/g,"");
+    const font = Array.from(model.imported?.embedded ?? []).find(([,entry])=>entry.family===family)?.[0] ?? family;
+    return {font,size:Math.round(parseFloat(css.fontSize)*1.5)/2,
       color:"#"+(css.color.match(/\d+/g)||[]).slice(0,3).map(v=>(+v).toString(16).padStart(2,"0")).join(""),
       bold:+css.fontWeight>=600,italic:css.fontStyle==="italic",alignment:getComputedStyle(block()||paper).textAlign};
   }
