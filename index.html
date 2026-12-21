@@ -9340,6 +9340,8 @@ function wordPositionDrawing(layout,point) {
   };
   set("H","page","posOffset",Math.round(point.x*9525));
   set("V","page","posOffset",Math.round(point.y*9525));
+  // Writer otherwise adds the origin of the anchor cell to page-relative offsets.
+  if (layout.getElementsByTagNameNS(wordPictureNS,"spPr").length) layout.setAttribute("layoutInCell","0");
   layout.setAttribute("locked","1");
 }
 
