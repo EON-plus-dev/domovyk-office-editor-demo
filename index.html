@@ -3818,12 +3818,58 @@ var Dg="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 <ol><li><strong>\u041F\u0456\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0438\u043C\u043E\u0433\u0438 \u0442\u0430 \u043F\u043E\u0433\u043E\u0434\u0438\u0442\u0438 \u043F\u0440\u0456\u043E\u0440\u0438\u0442\u0435\u0442\u0438.</li><li><strong>\u0412\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F.</strong> \u0420\u043E\u0437\u043F\u043E\u0434\u0456\u043B\u0438\u0442\u0438 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E.</li><li><strong>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430.</strong> \u0417\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0442\u0430 \u0437\u0430\u0444\u0456\u043A\u0441\u0443\u0432\u0430\u0442\u0438 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.</li></ol>
 <h2>\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u0437\u0443\u0441\u0442\u0440\u0456\u0447</h2>
 <p>\u041F\u043E\u043A\u0430\u0436\u0435\u043C\u043E \u043F\u0435\u0440\u0448\u0443 \u0432\u0435\u0440\u0441\u0456\u044E \u0442\u0430 \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u043C\u043E, \u0449\u043E \u0432\u0445\u043E\u0434\u0438\u0442\u044C \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0435\u0442\u0430\u043F\u0443.</p>`,jg={H1:xi.HEADING_1,H2:xi.HEADING_2,H3:xi.HEADING_3};function hr(t,o){return t?.getElementsByTagNameNS(yr,o)[0]}function an(t,o="val"){return t?.getAttributeNS(yr,o)}function Hr(t,o){return t.createElementNS(yr,`w:${o}`)}function ru(t,o){t.setAttributeNS(yr,"w:val",o)}function wo(t,o={},u=[]){if(t.nodeType===Node.TEXT_NODE)return t.nodeValue&&u.push({...o,text:t.nodeValue}),u;if(!(t instanceof HTMLElement)||["UL","OL"].includes(t.tagName))return u;if(t.tagName==="BR")return u.push({...o,lineBreak:!0}),u;let s={...o};t.dataset.run!==void 0&&(s.source=Number(t.dataset.run)),["B","STRONG"].includes(t.tagName)&&(s.bold=!0),["I","EM"].includes(t.tagName)&&(s.italics=!0),t.tagName==="U"&&(s.underline=!0),t.style.fontWeight&&(s.bold=/^(bold|[6-9]00)$/.test(t.style.fontWeight)),t.style.fontStyle&&(s.italics=t.style.fontStyle==="italic"),t.style.textDecorationLine&&(s.underline=t.style.textDecorationLine.includes("underline"));for(let r of t.childNodes)wo(r,s,u);return u}
+// Register faces only for the current document. Use private family names so a
+// document cannot replace fonts in the toolbar or in the next document.
+async function wordEmbeddedFaces(zip,table,path) {
+  const faces = new Map();
+  if (!table || !window.FontFace || !table.querySelector("embedRegular,embedBold,embedItalic,embedBoldItalic")) return faces;
+  const rels = await wordPart(zip,wordRelationshipPart(path)).catch(()=>null);
+  const links = new Map();
+  for (const link of rels?.documentElement.children ?? []) {
+    if (link.getAttribute("Type")===wordRelationshipNS+"/font" && link.getAttribute("TargetMode")!=="External")
+      links.set(link.getAttribute("Id"),link.getAttribute("Target"));
+  }
+  for (const font of table.children) {
+    const name = an(font,"name");
+    if (!name) continue;
+    const family = "docx-"+faces.size;
+    const loaded = [];
+    for (const part of font.children) {
+      if (!["embedRegular","embedBold","embedItalic","embedBoldItalic"].includes(part.localName)) continue;
+      const target = links.get(part.getAttributeNS(wordRelationshipNS,"id"));
+      if (!target) continue;
+      try {
+        const file = zip.file(wordResolvePart(path,target));
+        if (!file || file._data?.uncompressedSize>16*1024*1024) continue;
+        const bytes = await file.async("uint8array");
+        // OOXML stores the first 32 bytes of an ODTTF with the fontKey in reverse GUID order.
+        const key = an(part,"fontKey")?.replace(/[{}-]/g,"");
+        if (key && /^[a-f\d]{32}$/i.test(key) && bytes.length>=32) {
+          const guid = key.match(/../g).reverse().map(pair=>parseInt(pair,16));
+          for (let i=0;i<32;i++) bytes[i]^=guid[i%16];
+        }
+        const face = new FontFace(family,bytes,{
+          weight:part.localName.includes("Bold")?"700":"400",
+          style:part.localName.includes("Italic")?"italic":"normal"
+        });
+        loaded.push(await face.load());
+      } catch {
+        // A missing or unreadable optional face must not block opening the document.
+      }
+    }
+    if (loaded.length) faces.set(name,{family,loaded});
+  }
+  return faces;
+}
+
 async function wordPreviewStyles(zip, relationships) {
   const links = Array.from(relationships?.documentElement.children ?? []);
+  let fontPath;
   async function read(type, path) {
     try {
       const link = links.find(item=>item.getAttribute("Type")===wordRelationshipNS+"/"+type && item.getAttribute("TargetMode")!=="External");
       if (link) path = wordResolvePart(tu,link.getAttribute("Target"));
+      if (type==="fontTable") fontPath = path;
       return (await wordPart(zip,path)).documentElement;
     } catch { return null; }
   }
@@ -3837,6 +3883,7 @@ async function wordPreviewStyles(zip, relationships) {
     return [role,scheme?.getElementsByTagNameNS(wordDrawingNS,"latin")[0]?.getAttribute("typeface")];
   }));
   const fontInfo = new Map(Array.from(fontTable?.children ?? [],font=>[an(font,"name"),font]));
+  const embedded = await wordEmbeddedFaces(zip,fontTable,fontPath);
   const styles = new Map();
   const defaults = new Map();
   for (const style of root?.children ?? []) {
@@ -3852,7 +3899,7 @@ async function wordPreviewStyles(zip, relationships) {
   const chains = new Map();
   return {
     colors:new Map(Array.from(theme?.getElementsByTagNameNS(wordDrawingNS,"clrScheme")[0]?.children??[],node=>[node.localName,node.firstElementChild?.getAttribute("val")])),
-    theme,themeFonts,
+    theme,themeFonts,embedded,
     paragraph:wordFind(wordFind(docDefaults,"pPrDefault"),"pPr"),
     run:wordFind(wordFind(docDefaults,"rPrDefault"),"rPr"),
     font(layers) {
@@ -3867,7 +3914,8 @@ async function wordPreviewStyles(zip, relationships) {
         const generic = an(wordFind(metadata,"pitch"))==="fixed" ? "monospace" :
           ({roman:"serif",modern:"monospace",script:"cursive",decorative:"fantasy"}[family] ?? "sans-serif");
         const names = [themed,direct,an(wordFind(metadata,"altName"))].filter(Boolean);
-        return [...new Set(names)].map(name=>CSS.escape(name)).concat(generic).join(", ");
+        return [...new Set(names)].flatMap(name=>embedded.has(name)
+          ? [embedded.get(name).family,CSS.escape(name)] : [CSS.escape(name)]).concat(generic).join(", ");
       }
     },
     chain(type, id) {
@@ -4470,6 +4518,7 @@ async function iu(t) {
   n.relations = new Map(Array.from(relationships?.documentElement.children??[],item=>[item.getAttribute("Id"),item.getAttribute("Target")]));
   const preview = document.createElement("div");
   const styles = await wordPreviewStyles(o,relationships);
+  n.embedded = styles.embedded;
   n.theme = {name:styles.theme?.getAttribute("name")??"",headings:styles.themeFonts.get("major")??"",body:styles.themeFonts.get("minor")??""};
   for (const [name,color] of styles.colors) if (/^[A-Fa-f0-9]{6}$/.test(color)) n.theme[name] = color;
   n.pageNumber = {};
@@ -6549,7 +6598,12 @@ async function wordInsertTable(context,values) {
       children:Array.from({length:columns},()=>new WordLib.TableCell({children:[new Ge("")]}))
     }))
   });
-  return wordPatch(context,[table,new Ge("")],{level:"file"});
+  // File-level patches insert after the whole top-level block, including a
+  // containing table. Never send early keystrokes to an existing adjacent cell.
+  const block = wordBlock(context.paragraph);
+  const paragraphs = wordBodyParagraphs(context.xml);
+  const focusParagraph = paragraphs.findLastIndex(p=>block.contains(p))+1;
+  return {focusParagraph,blob:await wordPatch(context,[table,new Ge("")],{level:"file"})};
 }
 
 async function wordNote(context,values,kind) {
@@ -9190,7 +9244,8 @@ function wordDrawPosition(element,layout) {
     element.style.cssFloat = "right";
     element.style.margin = "0 0 6px 12px";
   }
-  if (h?.getAttribute("relativeFrom")==="page" && v?.getAttribute("relativeFrom")==="page" && ["front","behind"].includes(mode)) {
+  if (h?.getAttribute("relativeFrom")==="page" && v?.getAttribute("relativeFrom")==="page" &&
+      h.firstElementChild?.localName==="posOffset" && v.firstElementChild?.localName==="posOffset") {
     const x = Number(h.textContent)/9525, y = Number(v.textContent)/9525;
     if (Number.isFinite(x) && Number.isFinite(y)) {
       element.style.position = "absolute";
@@ -9211,15 +9266,9 @@ function wordPositionDrawing(layout,point) {
     child.textContent = String(value);
     node.replaceChildren(child);
   };
-  if (["front","behind"].includes(wordDrawingWrap(layout))) {
-    set("H","page","posOffset",Math.round(point.x*9525));
-    set("V","page","posOffset",Math.round(point.y*9525));
-    layout.setAttribute("locked","1");
-  } else {
-    set("H","column","align",point.right?"right":"left");
-    set("V","paragraph","posOffset",0);
-    layout.setAttribute("locked","0");
-  }
+  set("H","page","posOffset",Math.round(point.x*9525));
+  set("V","page","posOffset",Math.round(point.y*9525));
+  layout.setAttribute("locked","1");
 }
 
 function wordDrawRunImages(node,host,model) {
@@ -10551,6 +10600,13 @@ function ou(model, options) {
   // The DOCX copy shown before the user started typing, so undo can return past typed text.
   let typingBaseline = null;
   const history = model.wordHistory ??= {undo:[],redo:[]};
+  let activeFonts = [];
+  function useFonts(embedded) {
+    for (const face of activeFonts) document.fonts.delete(face);
+    activeFonts = Array.from(embedded?.values() ?? []).flatMap(entry=>entry.loaded);
+    for (const face of activeFonts) document.fonts.add(face);
+  }
+  signal.addEventListener("abort",()=>useFonts(null));
   function objectAction(image,action) {
     if (pendingChange) {
       notify("Дочекайтеся завершення попередньої дії.",true);
@@ -10574,7 +10630,8 @@ function ou(model, options) {
     const centerY = rect.top+rect.height/2+dy-frame.top;
     const x = Math.max(0,Math.min(frame.width/zoom-image.offsetWidth,centerX/zoom-image.offsetWidth/2-paper.clientLeft));
     const y = Math.max(0,Math.min(frame.height/zoom-image.offsetHeight,centerY/zoom-image.offsetHeight/2-paper.clientTop));
-    return {x,y,right:centerX>frame.width/2};
+    const page = pageStride ? Math.max(0,Math.floor(centerY/zoom/pageStride)) : 0;
+    return {x,y:Math.max(0,y-page*pageStride),page};
   }
   const pictureSelection = wordPictureSelection(shell,paper,signal,{
     resize:(image,factor)=>objectAction(image,(index,path)=>perform({resizePicture:image.tagName==="IMG"?image:null,
@@ -10598,7 +10655,7 @@ function ou(model, options) {
     move:(image,range,dx,dy)=>objectAction(image,(index,path)=>{
       const mode = image.dataset.wordWrap;
       const point = drawingPoint(image,dx,dy);
-      if (mode==="front" || mode==="behind") {
+      if ((mode==="front" || mode==="behind") && point.page===drawingPoint(image).page) {
         return perform({apply:({xml})=>{
           wordPositionDrawing(wordDrawingAt(wordBodyParagraphs(xml)[index],path),point);
           return {focusDrawing:{index,path}};
@@ -10667,6 +10724,7 @@ function ou(model, options) {
     const clone = paper.querySelector("[data-word-preview],[data-word-cell-selection],[data-word-page-push]") ? paper.cloneNode(true) : paper;
     if (clone!==paper) {
       wordRestorePagination(clone);
+      for (const image of clone.querySelectorAll("[data-fixed-page]")) image.style.translate = "";
       for (const cell of clone.querySelectorAll("[data-word-cell-selection]")) cell.removeAttribute("data-word-cell-selection");
       for (const display of clone.querySelectorAll("[data-word-preview]")) {
         if (display.matches("img[data-word-media]")) display.removeAttribute("src");
@@ -10775,6 +10833,7 @@ function ou(model, options) {
     selectedControl = null;
     pictureSelection.select(null);
     tableSelection.clear();
+    useFonts(model.imported?.embedded);
     paper.innerHTML = model.html;
     updateContents();
     for (const cell of paper.querySelectorAll("td:not(:last-child)")) {
@@ -10896,7 +10955,8 @@ function ou(model, options) {
       const view = workspace;
       const rect = block.getBoundingClientRect();
       const bounds = view.getBoundingClientRect();
-      if (!show && position.top>=bounds.top && position.top<bounds.bottom) view.scrollTop+=rect.top-position.top;
+      if (position.scrollTop!==undefined) view.scrollTop = position.scrollTop;
+      else if (!show && position.top>=bounds.top && position.top<bounds.bottom) view.scrollTop+=rect.top-position.top;
       else if (show || rect.top<bounds.top || rect.bottom>bounds.bottom) block.scrollIntoView({block:"nearest",inline:"nearest"});
       currentPage = pageAtPoint(block.getBoundingClientRect().top+1);
       showStats();
@@ -10913,15 +10973,28 @@ function ou(model, options) {
   async function perform(command,values={}) {
     if (pendingChange) throw Error("Дочекайтеся завершення попередньої дії.");
     if (command.ui) {
+      const next = wordInt(values.scale,60,160);
+      // The settings row displaces the workspace while it is open.
+      closePanel();
       const position = currentPosition();
-      scale = wordInt(values.scale,60,160);
+      if (next===scale) position.scrollTop = workspace.scrollTop;
+      scale = next;
       model.scale = scale;
       setZoom();
-      closePanel();
       restorePosition(position);
       pictureSelection.draw();
       schedulePagination();
       return;
+    }
+    // Keep an actual editing target while the asynchronous DOCX patch builds the table.
+    // Native input also handles pasted text, keyboard layouts and Backspace.
+    let firstCellInput;
+    if (command.apply===wordInsertTable) {
+      firstCellInput = document.createElement("textarea");
+      firstCellInput.setAttribute("aria-label","Введення в першу клітинку нової таблиці");
+      firstCellInput.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      shell.append(firstCellInput);
+      firstCellInput.focus({preventScroll:true});
     }
     return trackDocumentChange(async()=>{
       const anchor = currentPosition();
@@ -10932,8 +11005,7 @@ function ou(model, options) {
       const snapshot = await wordReadPackage(before);
       const context = packageContext(snapshot,anchor,index);
       context.cells = ["Видалити рядок","Видалити стовпець"].includes(command.name) ? tableSelection.selected() : null;
-      let outcome = await command.apply(context,values);
-      if (command.name==="Вставити таблицю") outcome = {focusParagraph:index+1,blob:outcome};
+      const outcome = await command.apply(context,values);
       if (signal.aborted) return;
       const output = outcome?.blob ?? outcome;
       if (!(output instanceof Blob)) wordStore(context.zip,tu,context.xml);
@@ -10942,7 +11014,6 @@ function ou(model, options) {
       if (model.html!==submittedHtml) throw Error("Текст документа змінився під час дії. Застосуйте команду ще раз.");
       if (textChangedSinceCommand && typingBaseline && typingBaseline.html!==submittedHtml) history.undo.push(typingBaseline.blob);
       history.undo.push(before);
-      while (history.undo.length>50) history.undo.shift();
       history.redo.length = 0;
       Object.assign(model,after);
       textChangedSinceCommand = false;
@@ -10969,10 +11040,13 @@ function ou(model, options) {
             document.getSelection().addRange(caret);
             selectedBlock = outcome.focusParagraph;
             restorePosition({index:outcome.focusParagraph,start:0},true);
+            if (firstCellInput?.value && editor.closest("td,th")) {
+              document.execCommand("insertText",false,firstCellInput.value);
+            }
           }
         }
       }
-    });
+    }).finally(()=>firstCellInput?.remove());
   }
 
   async function moveHistory(direction) {
@@ -11674,6 +11748,59 @@ function ou(model, options) {
       host.replaceChildren(toc);
     }
   }
+  // Drawing coordinates are relative to the sheet. A separate CSS shape keeps
+  // text out of each wrapped rectangle, even when the anchor paragraph moves.
+  function layoutDrawings(stride,top,zoom,box,computed) {
+    const images = paper.querySelectorAll("[data-fixed-page]");
+    const old = paper.querySelectorAll(":scope > [data-word-exclusion]");
+    if (!images.length && !old.length) return false;
+    const left = parseFloat(computed.paddingLeft), right = parseFloat(computed.paddingRight);
+    const width = paper.clientWidth-left-right;
+    const zones = [];
+    for (const image of images) {
+      const anchor = image.closest("[data-word-index]");
+      if (!anchor) continue;
+      const page = Math.max(0,Math.floor((anchor.getBoundingClientRect().top-box.top)/zoom/stride));
+      image.style.translate = page ? "0 "+page*stride+"px" : "";
+      if (["front","behind"].includes(image.dataset.wordWrap)) continue;
+      const rect = image.getBoundingClientRect();
+      const y = Math.max(0,(rect.top-box.top)/zoom-top-4);
+      const end = (rect.bottom-box.top)/zoom-top+6;
+      const x = (rect.left-box.left)/zoom-left-paper.clientLeft;
+      const x2 = x+rect.width/zoom;
+      if (end<=y || x2<=0 || x>=width) continue;
+      const full = image.dataset.wordWrap==="topBottom";
+      zones.push({y,end,left:full?width:Math.min(width,x2+12),right:full?width:Math.min(width,width-x+12)});
+    }
+    for (const item of old) item.remove();
+    // A single outline per side allows multiple pictures at different heights.
+    const groups = {left:[],right:[]};
+    for (const zone of zones) groups[zone.left<=zone.right?"left":"right"].push(zone);
+    const widest = side=>Math.max(0,...groups[side].map(zone=>zone[side]));
+    if (widest("left")+widest("right")>width) {
+      groups.left = zones;
+      groups.right = [];
+    }
+    for (const side of ["left","right"]) {
+      const items = groups[side];
+      if (!items.length) continue;
+      const w = widest(side);
+      const points = [];
+      const edge = distance=>side==="left" ? distance : w-distance;
+      for (const zone of items) {
+        const a = edge(0)+"px ", b = edge(zone[side])+"px ";
+        points.push(a+zone.y+"px",b+zone.y+"px",b+zone.end+"px",a+zone.end+"px");
+      }
+      const spacer = document.createElement("span");
+      spacer.dataset.wordPreview = "";
+      spacer.dataset.wordExclusion = "";
+      spacer.setAttribute("aria-hidden","true");
+      Object.assign(spacer.style,{cssFloat:side,width:w+"px",height:Math.max(...items.map(zone=>zone.end))+"px",
+        shapeOutside:"polygon(nonzero,"+points.join(",")+")",pointerEvents:"none",userSelect:"none"});
+      paper.prepend(spacer);
+    }
+    return !!(old.length || zones.length);
+  }
   function schedulePagination() {
     if (!paginateFrame && !signal.aborted) paginateFrame = requestAnimationFrame(paginate);
   }
@@ -11714,6 +11841,7 @@ function ou(model, options) {
       return null;
     };
     const skipped = element=>{
+      if (element.hasAttribute("data-word-exclusion")) return true;
       const style = getComputedStyle(element);
       return style.display==="none" || style.position==="absolute" || style.position==="fixed";
     };
@@ -11772,6 +11900,12 @@ function ou(model, options) {
       last = Math.max(last,local(rect.bottom));
     };
     for (const child of paper.children) place(child);
+    if (layoutDrawings(stride,top,zoom,box,computed)) {
+      wordRestorePagination(paper);
+      last = -Infinity;
+      covers.clear();
+      for (const child of paper.children) place(child);
+    }
     const count = last>-Infinity ? pageAt(last-.5)+1 : 1;
     paper.style.minHeight = count*stride-PAGE_GAP+"px";
     pageStride = stride;
@@ -11950,7 +12084,9 @@ function ou(model, options) {
   const spell=()=>{paper.spellcheck=!paper.querySelector("[contenteditable=true]")?.spellcheck;for(const p of paper.querySelectorAll("[contenteditable=true]"))p.spellcheck=paper.spellcheck;paper.lang="uk";toggle("spellingandgrammardialog",paper.spellcheck);notify(paper.spellcheck?"Перевірку правопису браузера ввімкнено.":"Перевірку правопису вимкнено.")};
   function formatting(){
     const css=getComputedStyle(textElement());
-    return {font:css.fontFamily.split(",")[0].replace(/["']/g,""),size:Math.round(parseFloat(css.fontSize)*1.5)/2,
+    const family = css.fontFamily.split(",")[0].replace(/["']/g,"");
+    const font = Array.from(model.imported?.embedded ?? []).find(([,entry])=>entry.family===family)?.[0] ?? family;
+    return {font,size:Math.round(parseFloat(css.fontSize)*1.5)/2,
       color:"#"+(css.color.match(/\d+/g)||[]).slice(0,3).map(v=>(+v).toString(16).padStart(2,"0")).join(""),
       bold:+css.fontWeight>=600,italic:css.fontStyle==="italic",alignment:getComputedStyle(block()||paper).textAlign};
   }
